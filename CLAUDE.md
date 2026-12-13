@@ -1,5 +1,29 @@
 # Claude Code Directives for Badminton Queue App
 
+## ☁️ Cloud identity — read before any database or deploy work
+
+Three names identify this app. Check a tool's target against them before writing anything:
+
+| Surface | Value |
+|---|---|
+| GitHub | `Nayzjuan/badminton-app` |
+| Vercel | project `badminton-app` — `prj_XIYCUpx5pRp8znySB3fT6zuXe59D`, team `team_d3uPFwwtYexuBIlNgNAIcUg9` |
+| Supabase | project ref `usxftpexoimletqmrggb` (`ap-northeast-1`) |
+
+The MCP fleet is **profile-wide**, so this workspace also mounts two Supabase servers that
+belong to *different* apps and are equally write-enabled. They are not this app:
+
+| MCP server | Belongs to | Use here? |
+|---|---|---|
+| `mcp__supabase_badminton_app__*` | this app — `usxftpexoimletqmrggb` | **yes** |
+| `mcp__supabase__*` | badminton-tournaments — `dlkqqanjvwhiqfftzzwa` | **never** |
+| `mcp__supabase_queue__*` | device-purchasing-queue — `dkkrdfwfjurlsfoplkzc` | **never** |
+
+`supabase_queue` does **not** mean this app's matchmaking queue — it is a different product's
+production database. Vercel tools surface as `mcp__vercel__*` and are already scoped to the
+project above. When a write's target is in doubt, call `get_project_url` first and compare it
+to the ref in this table.
+
 ## 🧠 Context & Architecture (READ FIRST)
 
 Do not perform global codebase searches to learn the architecture. Read, in this order:
