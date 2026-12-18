@@ -295,6 +295,7 @@ export function MatchHistory({
                     teamBLabel={teamLabel(match, playerName, "b")}
                     initialScoreA={match.team_a_score ?? 0}
                     initialScoreB={match.team_b_score ?? 0}
+                    myTeam={match.team}
                     sessionActive={sessionActive}
                     pending={corrections.find(
                       (c) =>

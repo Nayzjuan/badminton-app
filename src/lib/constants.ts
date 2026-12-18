@@ -583,10 +583,6 @@ export const SESSION_MATCH_SNAPSHOT_CEILING = 200;
 /** ms delay between showing a success message and closing a dialog. */
 export const DIALOG_CLOSE_DELAY_MS = 800;
 
-/** ms delay before auto-focusing the first score input after a dialog opens.
- *  Allows Radix to complete its focus-trap setup before we programmatically move focus. */
-export const DIALOG_FOCUS_DELAY_MS = 80;
-
 /** ms before a success/info toast auto-dismisses. */
 export const TOAST_DISMISS_MS = 5_000;
 

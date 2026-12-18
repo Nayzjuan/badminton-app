@@ -26,8 +26,10 @@ export function ScoreInputCard({ matchId, myTeam }: ScoreInputCardProps) {
     handleSubmit,
   } = useScoreInput(matchId);
 
-  const myScoreLabel = myTeam === "a" ? "Your Team" : "Opponents";
-  const theirScoreLabel = myTeam === "a" ? "Opponents" : "Your Team";
+  // The labels are always player-relative. Only the value/setter mapping below
+  // turns "Your Team" into whichever database team the caller occupies.
+  const myScoreLabel = "Your Team";
+  const theirScoreLabel = "Opponents";
   const myScoreValue = myTeam === "a" ? teamAScore : teamBScore;
   const theirScoreValue = myTeam === "a" ? teamBScore : teamAScore;
 

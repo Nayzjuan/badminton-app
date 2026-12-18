@@ -711,7 +711,7 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 - **Court Time Alert**: When `court_time_limit_minutes` is set and elapsed ≥ limit, the timer turns red and a warning indicator appears on the card. Configured via `CourtTimePopover` in the organizer dashboard header.
 - **"Call Next Match"**: Promotes the oldest published on-deck match to the court via `start_match_on_court` (writes a `started` event with the organizer as actor). If no published on-deck match exists and auto-matchmaking is ON, runs the engine inline and retries once. Returns `hasDraftsBlocking = true` when only unpublished drafts exist. After the inline engine retry, if `promoteOnDeckMatchInternal` returns `hasDraftsBlocking = true`, that signal is propagated to the caller instead of the generic "not enough players" message — the organizer sees the amber "review drafts" warning.
 - **Cancel (two-step)**: Inline confirmation prevents accidental abort. Cancel does NOT increment `games_played`. Auto-promotes from on-deck (`started` event is `system` / `after_cancel`); runs engine to refill.
-- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. Cancel stays enabled while Saving…. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
+- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. Cancel stays enabled while Saving…. `DialogContent`’s `onOpenAutoFocus` directs initial focus to the Team A score only after Radix installs its focus trap; no timer can move focus away from a field the player has already chosen. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incidents: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`, `docs/incidents/2026-12-18-player-score-team-b-labels.md`.
 - **Court management**: Add, rename, toggle status (`available` / `closed`), remove (confirmation dialog). Errors from Close, Reopen, and Remove are surfaced via inline card error and toast banner — they no longer fail silently. Handlers: `handleUpdateCourtStatus`, `handleRemoveCourt` in `active-courts.tsx`.
 
 ---
@@ -1384,9 +1384,11 @@ The Queue & Match Control tab renders one of two lenses over the same queue data
 
 ### 3.15 Player Self-Scoring
 
-**File:** `src/app/actions/match-lifecycle.ts`, `src/components/player/match-alert.tsx`
+**File:** `src/app/actions/match-lifecycle.ts`, `src/components/player/match-alert.tsx`, `src/components/player/score-input-card.tsx`
 
 Any player assigned to an `in_progress` match can submit the final score from their phone. Submission is guarded: only players in `match_players` for that match can call the action. `submitMatchScore` always records the `scored` event as `actor_type=player` / `via=player_submit`, even when the caller is also an organizer or club admin. Triggers the same cascade as organizer score entry (games_played increment, on-deck promotion, engine refill). A first score is never a `score_edit` — that event is only a later correction. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
+
+**Player-relative score order:** `ScoreInputCard` always labels its first field **Your Team** and its second **Opponents**, and maps those fields through the caller's `match_players.team`. It never relabels the fields by team side: the stored arguments remain fixed `(team_a_score, team_b_score)` and only the caller-relative value/setter mapping changes for Team B. `ScoreCorrectionRequest` shows the same own-team-first order (with the team names) and its pending confirmation is own-first too; `MatchHistory` passes the match's `team` into it. Incident: `docs/incidents/2026-12-18-player-score-team-b-labels.md`.
 
 **Organizer post-completion score edit / revert** (`updateMatchDetails`, `EditMatchDialog`): after the write succeeds, rebuilds `player_partnerships` + `player_rivalries` via `refresh_cross_session_stats`, refreshes the all-time matview, and recomputes Wrapped when the session is already closed. See §3.21.
 
@@ -2429,7 +2431,7 @@ src/
       live-courts-tab.tsx        # Live courts view for players
       waitlist-tab.tsx           # Waitlist tab showing all waiting players
       match-history.tsx          # Player's in-session match history (+ score-correction request)
-      score-correction-request.tsx # Propose Team A/B scores; one pending request per match
+      score-correction-request.tsx # Own-team-first correction fields; Team A/B payload; one pending request per match
       all-sessions-history.tsx   # Cross-session match history on the /play lobby (grouped by session; foreground re-sync + fetchSeq guard)
       player-match-alert-preview.tsx # Sandbox preview component
       score-input-card.tsx       # Player score submission card — uses useScoreForm
@@ -2871,4 +2873,3 @@ rule against a changelog at the end. They are now in `docs/incidents/` with the 
 | 3.43 | 2026-08-16 | [3.43 Organizer notice inbox + player score correction](docs/incidents/2026-08-16-organizer-notice-inbox-player-score-correction.md) |
 | 3.44 | 2026-08-18 | [3.44 The audit trail nobody could read, and the four ways a test can be green without being a test](docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md) |
 | 3.45 | 2026-08-21 | [3.45 Four defects the green suites never named](docs/incidents/2026-08-21-four-defects-the-green-suites-never-named.md) |
-

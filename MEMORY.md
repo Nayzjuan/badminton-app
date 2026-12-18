@@ -17,6 +17,9 @@
 
 ---
 
+## Score order
+Team B orientation + modal focus fixed. Pins SP/SCP/SMF. docs/incidents/2026-12-18-player-score-team-b-labels.md
+
 ## PIN reconnect SQL — applied (`20261105153258`)
 
 `migrate_player_identity` on `usxftpexoimletqmrggb` is `SECURITY DEFINER` (`prosecdef=true`, `search_path=public, pg_temp`, ACL `{postgres=X/postgres,service_role=X/postgres}`). Stamp `20261105153258` / `migrate_identity_reconnect_fkeys` (repo file `20261105000000`). Stelle can PIN-reconnect; the RPC is the unblock. Diagnose query: `supabase/data-fixes/20261105_stelle_reconnect_diagnose.sql`. TS RPC-error logging ships with PR #104 on merge to `main`.
