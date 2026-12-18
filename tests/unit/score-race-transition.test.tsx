@@ -14,6 +14,8 @@
 // SR-2 match_cancelled does the same.
 // SR-3 An ordinary failure still renders red and leaves the form armed.
 // SR-4 A plain success is unaffected.
+// SP-1 Team A's "Your Team" field submits as team_a_score.
+// SP-2 Team B's "Your Team" field submits as team_b_score.
 // ============================================================
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -108,5 +110,29 @@ describe("ScoreInputCard — losing the submission race", () => {
     await submitScores(user);
 
     await waitFor(() => expect(screen.getByText(/score submitted/i)).toBeInTheDocument());
+  });
+});
+
+describe("ScoreInputCard — player-relative field mapping", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("SP-1: Team A's Your Team field is the team_a_score argument", async () => {
+    const user = userEvent.setup();
+    mockSubmit.mockResolvedValue({ success: true, message: "Match completed." });
+    render(<ScoreInputCard matchId={MATCH_ID} myTeam="a" />);
+
+    await submitScores(user);
+
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalledWith(MATCH_ID, 21, 18));
+  });
+
+  it("SP-2: Team B's Your Team field is the team_b_score argument", async () => {
+    const user = userEvent.setup();
+    mockSubmit.mockResolvedValue({ success: true, message: "Match completed." });
+    render(<ScoreInputCard matchId={MATCH_ID} myTeam="b" />);
+
+    await submitScores(user);
+
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalledWith(MATCH_ID, 18, 21));
   });
 });

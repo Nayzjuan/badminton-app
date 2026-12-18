@@ -6,11 +6,11 @@
 // Session history only. Submits team_a_score / team_b_score. One
 // pending request per match; looking at it does not resolve it.
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { requestScoreCorrection } from "@/app/actions/notifications";
 import { MAX_BADMINTON_SCORE } from "@/lib/constants";
 import { isPendingCorrectionStatus } from "@/lib/session-notifications";
-import type { SessionNotification } from "@/types/database";
+import type { SessionNotification, Team } from "@/types/database";
 
 interface ScoreCorrectionRequestProps {
   matchId: string;
@@ -18,6 +18,7 @@ interface ScoreCorrectionRequestProps {
   teamBLabel: string;
   initialScoreA: number;
   initialScoreB: number;
+  myTeam: Team;
   sessionActive: boolean;
   pending: SessionNotification | undefined;
   onSubmitted?: () => void;
@@ -29,6 +30,7 @@ export function ScoreCorrectionRequest({
   teamBLabel,
   initialScoreA,
   initialScoreB,
+  myTeam,
   sessionActive,
   pending,
   onSubmitted,
@@ -39,14 +41,26 @@ export function ScoreCorrectionRequest({
   const [message, setMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const orderedFields =
+    myTeam === "a"
+      ? [
+          { key: "a", label: teamALabel, value: scoreA, setValue: setScoreA },
+          { key: "b", label: teamBLabel, value: scoreB, setValue: setScoreB },
+        ]
+      : [
+          { key: "b", label: teamBLabel, value: scoreB, setValue: setScoreB },
+          { key: "a", label: teamALabel, value: scoreA, setValue: setScoreA },
+        ];
 
   if (pending && isPendingCorrectionStatus(pending.status)) {
     const a = pending.payload.proposedScoreA;
     const b = pending.payload.proposedScoreB;
+    const mine = myTeam === "a" ? a : b;
+    const theirs = myTeam === "a" ? b : a;
     return (
       <p className="mt-3 text-center text-xs text-muted-foreground">
         Correction requested
-        {a != null && b != null ? ` (${a}–${b})` : ""}. Waiting for an organizer.
+        {mine != null && theirs != null ? ` (${mine}–${theirs})` : ""}. Waiting for an organizer.
       </p>
     );
   }
@@ -73,44 +87,33 @@ export function ScoreCorrectionRequest({
       ) : (
         <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
           <p className="text-center text-xs font-medium text-foreground">
-            Propose the correct scores. An organizer will review them.
+            Your team is shown first. Propose the correct scores; an organizer will review them.
           </p>
           <div className="flex items-center gap-3">
-            <label className="flex-1 space-y-1 text-center">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                {teamALabel}
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={MAX_BADMINTON_SCORE}
-                value={scoreA}
-                onChange={(e) => setScoreA(e.target.value)}
-                disabled={isPending}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2.5
-                           text-center text-2xl font-black tabular-nums focus:outline-none
-                           focus:ring-2 focus:ring-ring disabled:opacity-50"
-              />
-            </label>
-            <span className="mt-5 text-sm font-bold text-muted-foreground/50">–</span>
-            <label className="flex-1 space-y-1 text-center">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                {teamBLabel}
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={MAX_BADMINTON_SCORE}
-                value={scoreB}
-                onChange={(e) => setScoreB(e.target.value)}
-                disabled={isPending}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2.5
-                           text-center text-2xl font-black tabular-nums focus:outline-none
-                           focus:ring-2 focus:ring-ring disabled:opacity-50"
-              />
-            </label>
+            {orderedFields.map((field, index) => (
+              <Fragment key={field.key}>
+                {index === 1 && (
+                  <span className="mt-5 text-sm font-bold text-muted-foreground/50">–</span>
+                )}
+                <label className="flex-1 space-y-1 text-center">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {field.label}
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={MAX_BADMINTON_SCORE}
+                    value={field.value}
+                    onChange={(e) => field.setValue(e.target.value)}
+                    disabled={isPending}
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2.5
+                               text-center text-2xl font-black tabular-nums focus:outline-none
+                               focus:ring-2 focus:ring-ring disabled:opacity-50"
+                  />
+                </label>
+              </Fragment>
+            ))}
           </div>
           {message && (
             <p className={`text-center text-xs ${isError ? "text-red-600" : "text-emerald-600"}`}>
