@@ -26,7 +26,7 @@ After a context compaction, do **not** re-read any of this.
 
 ---
 
-## `APP_MANIFEST.md` — 415 KB
+## `APP_MANIFEST.md` — 416 KB
 
 | Section | Lines | Read with |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 **Files:** `src/components/player/score-input-card.tsx`,
 `src/components/player/score-correction-request.tsx`,
-`src/components/player/match-history.tsx`
+`src/components/player/match-history.tsx`, `src/components/organizer/score-modal.tsx`
 
 ## What happened
 
@@ -52,5 +52,15 @@ it never checked the arguments sent after typing into the labelled fields.
   fixed `(team_a_score, team_b_score)` payload. `MatchHistory` passes
   `match.team`. `SCP-1`–`SCP-3` cover both teams' submission order and the
   Team B pending confirmation.
+
+## Validation finding: modal focus was stolen mid-entry
+
+The full pre-push unit run failed `SM-1` with Team A showing `218` while Team B
+held `1`: `ScoreModal` had an 80 ms timer to focus Team A, and under load it
+fired after the player had already focused Team B. The next digit was then
+redirected into Team A. `DialogContent`'s `onOpenAutoFocus` now prevents
+Radix's default and focuses Team A only while its focus trap is being set up;
+no timer survives to steal focus. `SMF-1` pins the initial Team A focus and
+`SMF-2` pins that a focus already on Team B cannot be moved by elapsed time.
 
 No database or server-side score logic changed.

@@ -18,7 +18,7 @@
 ---
 
 ## Score order
-Team B labels/correction order fixed. Pins SP-1/2, SCP-1–3. docs/incidents/2026-12-18-player-score-team-b-labels.md
+Team B orientation + modal focus fixed. Pins SP/SCP/SMF. docs/incidents/2026-12-18-player-score-team-b-labels.md
 
 ## PIN reconnect SQL — applied (`20261105153258`)
 

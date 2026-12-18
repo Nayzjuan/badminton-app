@@ -21,7 +21,7 @@
 // ============================================================
 
 import { useEffect, useRef } from "react";
-import { DIALOG_FOCUS_DELAY_MS, MAX_BADMINTON_SCORE } from "@/lib/constants";
+import { MAX_BADMINTON_SCORE } from "@/lib/constants";
 import {
   Dialog,
   DialogContent,
@@ -68,9 +68,6 @@ export function ScoreModal({ open, match, onSubmit, onClose }: ScoreModalProps) 
       setTeamAScore("");
       setTeamBScore("");
       reset();
-      // Small delay so Radix has finished its focus-trap setup.
-      const t = setTimeout(() => teamARef.current?.focus(), DIALOG_FOCUS_DELAY_MS);
-      return () => clearTimeout(t);
     }
     // setTeamAScore/setTeamBScore are useState setters, so genuinely stable.
     // `reset` is not — useScoreForm re-creates it each render — but its body is
@@ -109,7 +106,16 @@ export function ScoreModal({ open, match, onSubmit, onClose }: ScoreModalProps) 
         if (!isOpen) onClose();
       }}
     >
-      <DialogContent className="w-[calc(100%-1.5rem)] max-w-md">
+      <DialogContent
+        className="w-[calc(100%-1.5rem)] max-w-md"
+        onOpenAutoFocus={(event) => {
+          // Take the initial focus after Radix has installed its focus trap.
+          // A delayed timer can instead fire after a fast player has focused
+          // Team B and redirect the next digit into Team A.
+          event.preventDefault();
+          teamARef.current?.focus();
+        }}
+      >
         {/* ── Header ─────────────────────────────────────────── */}
         <DialogHeader>
           <DialogTitle>Input Final Scores</DialogTitle>
