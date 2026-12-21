@@ -75,14 +75,7 @@ function renderMatches() {
   const hook = renderHook(() => {
     const courtsRef = useRef<Court[]>([]);
     return {
-      ...useOrganizerMatches(
-        SESSION_ID,
-        supabase,
-        courtsRef,
-        vi.fn(),
-        fetchCourts,
-        fetchQueue
-      ),
+      ...useOrganizerMatches(SESSION_ID, supabase, courtsRef, vi.fn(), fetchCourts, fetchQueue),
       fetchCourts,
       fetchQueue,
     };
