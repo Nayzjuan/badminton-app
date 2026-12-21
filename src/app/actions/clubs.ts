@@ -16,6 +16,7 @@ import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/utils/supabase/service";
 import { getAuthenticatedUser } from "@/app/actions/_shared";
 import { isClubAdmin, getClubRole } from "@/lib/clubs";
+import { canManageClubTarget } from "@/lib/club-permissions";
 import { isPlatformOwner } from "@/lib/platform";
 import { isValidUUID } from "@/lib/validate";
 import { slugifyClubName, isValidClubSlug } from "@/lib/club-slug";
@@ -193,7 +194,7 @@ export async function acceptClubInvite(token: string): Promise<AcceptInviteResul
   // row, leaving the player inactive while reporting success.
   const { data: existing, error: existingErr } = await db
     .from("club_members")
-    .select("id, is_active, role")
+    .select("id, is_active, role, deactivation_kind")
     .eq("club_id", invite.club_id)
     .eq("player_id", user.id)
     .maybeSingle();
@@ -217,9 +218,19 @@ export async function acceptClubInvite(token: string): Promise<AcceptInviteResul
     const restoredRole: ClubRole = priv(prior) <= priv(inviteRole) ? prior : inviteRole;
     const { error: reErr } = await db
       .from("club_members")
-      .update({ is_active: true, role: restoredRole })
+      .update({ is_active: true, role: restoredRole, deactivation_kind: null })
       .eq("id", existing.id);
     if (reErr) return { success: false, message: "Failed to re-join the club. Please try again." };
+  } else if (existing.deactivation_kind) {
+    // Already active, but an admin-restored self-leaver still carries
+    // deactivation_kind='self'. Redeeming an invite is the player re-enrolling.
+    const { error: clearErr } = await db
+      .from("club_members")
+      .update({ deactivation_kind: null })
+      .eq("id", existing.id)
+      .eq("club_id", invite.club_id);
+    if (clearErr)
+      return { success: false, message: "Failed to re-join the club. Please try again." };
   }
   // else: already an active member — no-op (don't downgrade an owner/admin who
   // re-redeems a member invite).
@@ -257,6 +268,7 @@ export async function leaveClub(clubId: string, clubSlug: string): Promise<Leave
   const { data: result, error } = await db.rpc("club_member_deactivate", {
     p_club_id: clubId,
     p_member_id: membership.id,
+    p_deactivation_kind: "self",
   });
 
   if (error || !result?.success) {
@@ -283,12 +295,6 @@ export async function leaveClub(clubId: string, clubSlug: string): Promise<Leave
 // exits go through `leaveClub`. Every mutation filters by BOTH the member's
 // row id AND clubId as defense-in-depth against acting on a row that
 // resolves to a different club.
-
-function canManageTarget(actorRole: ClubRole, targetRole: ClubRole): boolean {
-  if (actorRole === "owner") return true;
-  if (actorRole === "admin") return targetRole === "member";
-  return false;
-}
 
 export type MemberActionResult = { success: boolean; message: string };
 
@@ -326,7 +332,7 @@ export async function removeMember(
   if (target.player_id === user.id) {
     return { success: false, message: "Use the Leave club option to remove yourself." };
   }
-  if (!canManageTarget(actorRole, target.role as ClubRole)) {
+  if (!canManageClubTarget(actorRole, target.role as ClubRole)) {
     return { success: false, message: "Admins can only remove plain members." };
   }
 
@@ -334,6 +340,7 @@ export async function removeMember(
     p_club_id: clubId,
     p_member_id: memberId,
     p_expected_role: target.role, // re-checked under the lock (hierarchy TOCTOU)
+    p_deactivation_kind: "admin",
   });
 
   if (error || !result?.success) {
@@ -376,7 +383,7 @@ export async function restoreMember(
   const db = createServiceClient();
   const { data: target } = await db
     .from("club_members")
-    .select("id, player_id, role")
+    .select("id, player_id, role, deactivation_kind")
     .eq("id", memberId)
     .eq("club_id", clubId)
     .eq("is_active", false)
@@ -386,13 +393,14 @@ export async function restoreMember(
   if (target.player_id === user.id) {
     return { success: false, message: "You can't restore your own membership this way." };
   }
-  if (!canManageTarget(actorRole, target.role as ClubRole)) {
+  if (!canManageClubTarget(actorRole, target.role as ClubRole)) {
     return { success: false, message: "Admins can only restore plain members." };
   }
 
+  const restoredKind = target.deactivation_kind === "self" ? "self" : null;
   const { error } = await db
     .from("club_members")
-    .update({ is_active: true })
+    .update({ is_active: true, deactivation_kind: restoredKind })
     .eq("id", memberId)
     .eq("club_id", clubId);
 

@@ -53,6 +53,7 @@ import {
 } from "@/lib/courtside-action";
 import { clearUnpublishedConfirmCopy, draftStripView } from "@/lib/draft-strip";
 import { OrganizerDraftStrip, OrganizerOfflineBanner } from "./courtside-chrome";
+import { ClubPinLookupSheet } from "@/components/clubs/club-pin-lookup-sheet";
 
 // ── Design token constants ───────────────────────────────────
 // Command-center surface tokens (theme-aware via cc-* tokens in globals.css).
@@ -62,12 +63,19 @@ interface OrganizerDashboardProps {
   profile: Profile;
   session: Session;
   otherSessions?: Session[];
+  /**
+   * Server-computed club-admin permission for the club-scoped PIN lookup
+   * sheet. Permission only — the roster is fetched on open. Never true for a
+   * passcode-only co-organizer.
+   */
+  canLookupClubPins?: boolean;
 }
 
 export function OrganizerDashboard({
   profile,
   session,
   otherSessions = [],
+  canLookupClubPins = false,
 }: OrganizerDashboardProps) {
   // Active club slug when rendered under /c/[clubSlug]/… ; null on legacy routes.
   const clubSlug = useClubSlug();
@@ -739,6 +747,11 @@ export function OrganizerDashboard({
         onClose={handleCancelSwap}
         onSwapComplete={handleSwapComplete}
       />
+
+      {/* ── Find PIN — club-admin only, outside DndContext (Radix portal).
+            canLookupClubPins is permission, not data; the sheet fetches the
+            roster on open. ── */}
+      <ClubPinLookupSheet clubId={session.club_id} canLookupClubPins={canLookupClubPins} />
 
       {/* ── SwapFloatingBar — shown during picking mode.
             Gives the organizer an escape hatch to the bench-swap

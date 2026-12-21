@@ -724,14 +724,23 @@ export type ClubMember = {
   player_id: string;
   role: ClubRole;
   is_active: boolean;
+  /**
+   * Why the membership was deactivated. 'self' = voluntary leave; 'admin' =
+   * removed by a club owner/admin. NULL for an active row (or an active row
+   * restored from an admin removal — a restored self-leaver keeps 'self'
+   * until the player re-enrolls). PIN lookup requires is_active AND NULL.
+   */
+  deactivation_kind: "self" | "admin" | null;
   invited_by: string | null;
   joined_at: string;
 };
 
 export type ClubMemberInsert = Pick<ClubMember, "club_id" | "player_id"> &
-  Partial<Pick<ClubMember, "role" | "is_active" | "invited_by">>;
+  Partial<Pick<ClubMember, "role" | "is_active" | "invited_by" | "deactivation_kind">>;
 
-export type ClubMemberUpdate = Partial<Pick<ClubMember, "role" | "is_active">>;
+export type ClubMemberUpdate = Partial<
+  Pick<ClubMember, "role" | "is_active" | "deactivation_kind">
+>;
 
 /**
  * club_milestones — append-only ledger of one-time, club-wide "firsts"
@@ -750,6 +759,23 @@ export type ClubMilestone = {
   player_id: string;
   session_id: string | null;
   achieved_at: string;
+};
+
+/** club_pin_lookups.kind — what the admin asked for when it was admitted. */
+export type ClubPinLookupKind = "reveal" | "reset" | "google";
+
+/**
+ * club_pin_lookups table — append-only audit + rate-limit log for club-scoped
+ * PIN lookup. Never stores a PIN or a display name. Service-role only: RLS on
+ * with no policies and an ACL that grants only INSERT/SELECT/DELETE.
+ */
+export type ClubPinLookup = {
+  id: string;
+  club_id: string;
+  actor_user_id: string;
+  target_player_id: string;
+  kind: ClubPinLookupKind;
+  created_at: string;
 };
 
 // ------------------------------------------------------------
@@ -911,6 +937,14 @@ export type Database = {
         Insert: Pick<ClubMilestone, "club_id" | "milestone" | "player_id"> &
           Partial<Pick<ClubMilestone, "session_id" | "achieved_at">>;
         Update: Record<string, never>; // append-only ledger, no updates
+        Relationships: [];
+      };
+      club_pin_lookups: {
+        Row: ClubPinLookup;
+        Insert: Pick<ClubPinLookup, "club_id" | "actor_user_id" | "target_player_id" | "kind"> &
+          Partial<Pick<ClubPinLookup, "id" | "created_at">>;
+        // Append-only audit log; the limiter RPC owns the only write.
+        Update: Record<string, never>;
         Relationships: [];
       };
     };
@@ -1514,7 +1548,13 @@ export type Database = {
       club_member_deactivate: {
         // p_expected_role (optional): the target role the app validated against;
         // the RPC re-checks it under the advisory lock → reason 'role_changed'.
-        Args: { p_club_id: string; p_member_id: string; p_expected_role?: string | null };
+        Args: {
+          p_club_id: string;
+          p_member_id: string;
+          p_expected_role?: string | null;
+          /** 'self' for leaveClub, 'admin' for removeMember. Default (old caller) 'admin'. */
+          p_deactivation_kind?: "self" | "admin" | null;
+        };
         Returns: { success: boolean; reason: "ok" | "not_found" | "only_owner" | "role_changed" };
       };
       club_member_set_role: {
@@ -1528,6 +1568,37 @@ export type Database = {
           success: boolean;
           reason: "ok" | "no_change" | "not_found" | "only_owner" | "invalid_role" | "role_changed";
         };
+      };
+      // ── Club PIN lookup (migration 20261221000000) ──────────
+      // Atomic limiter: actor arm (cross-club) + club arm, both 15 minutes.
+      // Over-limit attempts are NOT inserted so the window drains.
+      club_pin_lookup_record_and_check: {
+        Args: {
+          p_club_id: string;
+          p_actor_user_id: string;
+          p_target_player_id: string;
+          p_kind: ClubPinLookupKind;
+        };
+        Returns: { admitted: boolean; lookup_id: string | null }[];
+      };
+      /** Membership/role-reasserting PIN read. allowed=false -> deny. */
+      club_pin_lookup_read: {
+        Args: { p_club_id: string; p_actor_user_id: string; p_player_id: string };
+        Returns: { allowed: boolean; pin: string | null }[];
+      };
+      /**
+       * Membership/role-reasserting PIN write. allowed=true + pin=null means
+       * the generated value equalled the current PIN (the IS DISTINCT FROM
+       * arm) — retry with another generatePin().
+       */
+      club_pin_lookup_reset: {
+        Args: {
+          p_club_id: string;
+          p_actor_user_id: string;
+          p_player_id: string;
+          p_new_pin: string;
+        };
+        Returns: { allowed: boolean; pin: string | null }[];
       };
     };
     Enums: {

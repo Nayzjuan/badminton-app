@@ -135,7 +135,6 @@ const GRANDFATHERED: string[] = [
   "get_monthly_leaderboard",
   "get_primary_club_slug",
   "handle_new_user",
-  "identity_migrations",
   "is_club_member",
   "is_match_club_member",
   "is_session_club_member",

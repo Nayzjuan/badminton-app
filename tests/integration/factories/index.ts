@@ -140,6 +140,12 @@ export interface MakeSessionOptions {
   name?: string;
   /** Scoring format. Defaults to "single". */
   scoring?: ScoringFormat;
+  /**
+   * Owning club. Defaults to the sessions.club_id column default
+   * (the seeded founding club). Pass an explicit id when two clubs
+   * must run sessions at the same time.
+   */
+  clubId?: string;
 }
 
 export interface SessionResult {
@@ -159,6 +165,7 @@ export async function makeSession({
   organizer,
   name,
   scoring = "single",
+  clubId,
 }: MakeSessionOptions): Promise<SessionResult> {
   const client = serviceClient();
   const sessionName = name ?? `Integration Test Session ${faker.string.numeric(4)}`;
@@ -174,6 +181,7 @@ export async function makeSession({
       created_by: organizer,
       scoring,
       is_auto_matchmaking_on: false,
+      ...(clubId ? { club_id: clubId } : {}),
     })
     .select("id, name")
     .single();

@@ -187,6 +187,11 @@ async function truncateViaDeletes(client: ReturnType<typeof serviceClient>): Pro
   // ZERO_UUID bootstrap profile, which the profiles wipe below also skips —
   // that pairing is what keeps the FK chain satisfiable between tests.
   await wipe(client.from("club_invites").delete().neq("id", ZERO_UUID), "club_invites");
+  // PIN-lookup audit + limiter log. IMPORTANT: without this the default-club
+  // rows accumulate across files and trip the club-arm limit (60/15 min), the
+  // same class as co_organizer_join_attempts above. Wiped before club_members /
+  // clubs (club_id FK) and profiles.
+  await wipe(client.from("club_pin_lookups").delete().neq("id", ZERO_UUID), "club_pin_lookups");
   await wipe(client.from("club_members").delete().neq("club_id", ZERO_UUID), "club_members");
   await wipe(client.from("clubs").delete().neq("id", DEFAULT_CLUB_ID), "clubs");
   await wipe(client.from("profiles").delete().neq("id", ZERO_UUID), "profiles");

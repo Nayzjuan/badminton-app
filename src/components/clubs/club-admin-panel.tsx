@@ -7,7 +7,7 @@
 // with clubId), generates one-time invite links, and lists members.
 // ============================================================
 
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, Copy, Check, Link2, Users, UserMinus } from "lucide-react";
@@ -19,7 +19,10 @@ import {
 } from "@/app/actions/clubs";
 import { createSession } from "@/app/actions/sessions";
 import { clubOrganizer } from "@/lib/club-paths";
-import type { ClubRole, ScoringFormat } from "@/types/database";
+import { canManageClubTarget } from "@/lib/club-permissions";
+import { normalizeName } from "@/lib/normalize-name";
+import { ClubPinRevealControls } from "@/components/clubs/club-pin-reveal-controls";
+import { SKILL_LEVELS, type ClubRole, type ScoringFormat, type SkillLevel } from "@/types/database";
 
 type AdminMember = {
   id: string;
@@ -28,6 +31,9 @@ type AdminMember = {
   display_name: string;
   joined_at: string;
   is_active: boolean;
+  deactivation_kind: "self" | "admin" | null;
+  skill_level: SkillLevel;
+  needs_rename: boolean;
 };
 
 const ROLE_LABEL: Record<ClubRole, string> = { owner: "Owner", admin: "Admin", member: "Member" };
@@ -38,13 +44,6 @@ const ROLE_BADGE_CLASS: Record<ClubRole, string> = {
   admin: "bg-cc-blue-dim text-cc-blue border border-cc-blue/40",
   member: "bg-cc-bg-3 text-cc-t2 border border-cc-border",
 };
-
-/** Client-side mirror of the server's permission hierarchy — a UI hint only, the actions re-check authoritatively. */
-function canManage(viewerRole: ClubRole, targetRole: ClubRole): boolean {
-  if (viewerRole === "owner") return true;
-  if (viewerRole === "admin") return targetRole === "member";
-  return false;
-}
 
 interface ClubAdminPanelProps {
   clubId: string;
@@ -120,11 +119,96 @@ export function ClubAdminPanel({
 
   // ── Members ──
   const [memberList, setMemberList] = useState<AdminMember[]>(members);
+  const [visiblePins, setVisiblePins] = useState<Map<string, string>>(new Map());
+  const [googleMessages, setGoogleMessages] = useState<Map<string, string>>(new Map());
+  const [query, setQuery] = useState("");
+
+  // Sync from the server props whenever anything observable about a row
+  // changes — not just player ids (a restore / role / rename leaves ids in
+  // place). Render-phase state adjustment per React's "storing information
+  // from previous renders" pattern; no effect, so no one-render lag.
+  const fingerprint = members
+    .map((m) =>
+      [
+        m.id,
+        m.player_id,
+        m.role,
+        m.is_active,
+        m.display_name,
+        m.needs_rename,
+        m.deactivation_kind,
+        m.skill_level,
+      ].join("|")
+    )
+    .join(";");
+  const [prevFingerprint, setPrevFingerprint] = useState(fingerprint);
+  if (fingerprint !== prevFingerprint) {
+    setPrevFingerprint(fingerprint);
+    setMemberList(members);
+    const presentIds = new Set(members.map((m) => m.player_id));
+    setVisiblePins((prev) => {
+      const next = new Map(prev);
+      let changed = false;
+      for (const id of prev.keys()) {
+        if (!presentIds.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setGoogleMessages((prev) => {
+      const next = new Map(prev);
+      let changed = false;
+      for (const id of prev.keys()) {
+        if (!presentIds.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }
+
+  const handlePinChange = useCallback((playerId: string, pin: string | null) => {
+    setVisiblePins((prev) => {
+      const next = new Map(prev);
+      if (pin === null) next.delete(playerId);
+      else next.set(playerId, pin);
+      return next;
+    });
+  }, []);
+
+  const handleGoogleMessage = useCallback((playerId: string, message: string | null) => {
+    setGoogleMessages((prev) => {
+      const next = new Map(prev);
+      if (message === null) next.delete(playerId);
+      else next.set(playerId, message);
+      return next;
+    });
+  }, []);
+
   function updateMember(id: string, patch: Partial<AdminMember>) {
     setMemberList((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   }
-  const activeMembers = memberList.filter((m) => m.is_active);
-  const removedMembers = memberList.filter((m) => !m.is_active);
+
+  const normalizedQuery = normalizeName(query);
+  const matchesQuery = (name: string) =>
+    normalizedQuery.length === 0 || normalizeName(name).includes(normalizedQuery);
+  const activeMembers = memberList.filter((m) => m.is_active && matchesQuery(m.display_name));
+  const removedMembers = memberList.filter((m) => !m.is_active && matchesQuery(m.display_name));
+  const nameCounts = new Map<string, number>();
+  for (const m of memberList) {
+    const key = normalizeName(m.display_name);
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+
+  function handleQueryChange(value: string) {
+    setQuery(value);
+    // Only render PIN text for currently visible rows.
+    setVisiblePins(new Map());
+    setGoogleMessages(new Map());
+  }
 
   return (
     <div className="space-y-8">
@@ -236,23 +320,60 @@ export function ClubAdminPanel({
 
       {/* Members */}
       <section>
+        <div role="search" className="mb-3">
+          <label
+            htmlFor="club-member-search"
+            className="mb-1 block font-command text-[10px] font-bold uppercase tracking-wide text-cc-t2"
+          >
+            Search members
+          </label>
+          <input
+            id="club-member-search"
+            type="search"
+            value={query}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            onFocus={() => router.refresh()}
+            placeholder="Type a name…"
+            className="clip-cut-sm w-full border border-cc-border bg-cc-bg-3 px-3.5 py-2.5 text-sm text-cc-t1 outline-none transition-colors placeholder:text-cc-t3 focus:border-cc-accent focus:ring-2 focus:ring-cc-accent/30"
+          />
+          <p aria-live="polite" className="mt-1 text-[11px] text-cc-t3">
+            {activeMembers.length + removedMembers.length} member
+            {activeMembers.length + removedMembers.length === 1 ? "" : "s"} shown
+          </p>
+        </div>
         <h2 className="mb-2 flex items-center gap-1.5 font-command text-xs font-bold uppercase tracking-wide text-cc-t2">
           <Users className="h-3.5 w-3.5" />
           Members ({activeMembers.length})
         </h2>
-        <ul className="clip-cut divide-y divide-cc-border overflow-hidden border border-cc-border bg-cc-bg-2">
-          {activeMembers.map((m) => (
-            <MemberRow
-              key={m.id}
-              member={m}
-              clubId={clubId}
-              clubSlug={clubSlug}
-              viewerRole={viewerRole}
-              viewerId={viewerId}
-              onUpdate={updateMember}
-            />
-          ))}
-        </ul>
+        {activeMembers.length === 0 ? (
+          <div className="clip-cut border border-cc-border bg-cc-bg-2 p-4">
+            <p className="font-command text-xs font-bold uppercase tracking-wide text-cc-t2">
+              {query.trim() ? "No active members match that name." : "No active members yet."}
+            </p>
+            <p className="mt-1 text-[11px] text-cc-t3">
+              The search covers every member this club roster loaded — including removed members.
+            </p>
+          </div>
+        ) : (
+          <ul className="clip-cut divide-y divide-cc-border overflow-hidden border border-cc-border bg-cc-bg-2">
+            {activeMembers.map((m) => (
+              <MemberRow
+                key={m.id}
+                member={m}
+                clubId={clubId}
+                clubSlug={clubSlug}
+                viewerRole={viewerRole}
+                viewerId={viewerId}
+                onUpdate={updateMember}
+                pin={visiblePins.get(m.player_id) ?? null}
+                googleMessage={googleMessages.get(m.player_id) ?? null}
+                onPinChange={handlePinChange}
+                onGoogleMessage={handleGoogleMessage}
+                duplicateName={(nameCounts.get(normalizeName(m.display_name)) ?? 0) > 1}
+              />
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Removed members — restore-only */}
@@ -271,6 +392,11 @@ export function ClubAdminPanel({
                 viewerRole={viewerRole}
                 viewerId={viewerId}
                 onUpdate={updateMember}
+                pin={null}
+                googleMessage={null}
+                onPinChange={handlePinChange}
+                onGoogleMessage={handleGoogleMessage}
+                duplicateName={false}
               />
             ))}
           </ul>
@@ -287,9 +413,26 @@ interface MemberRowProps {
   viewerRole: ClubRole;
   viewerId: string;
   onUpdate: (id: string, patch: Partial<AdminMember>) => void;
+  pin: string | null;
+  googleMessage: string | null;
+  onPinChange: (playerId: string, pin: string | null) => void;
+  onGoogleMessage: (playerId: string, message: string | null) => void;
+  duplicateName: boolean;
 }
 
-function MemberRow({ member, clubId, clubSlug, viewerRole, viewerId, onUpdate }: MemberRowProps) {
+function MemberRow({
+  member,
+  clubId,
+  clubSlug,
+  viewerRole,
+  viewerId,
+  onUpdate,
+  pin,
+  googleMessage,
+  onPinChange,
+  onGoogleMessage,
+  duplicateName,
+}: MemberRowProps) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -299,14 +442,17 @@ function MemberRow({ member, clubId, clubSlug, viewerRole, viewerId, onUpdate }:
   const [pendingRole, setPendingRole] = useState<ClubRole | null>(null);
 
   const isSelf = member.player_id === viewerId;
-  const manageable = !isSelf && canManage(viewerRole, member.role);
+  const manageable = !isSelf && canManageClubTarget(viewerRole, member.role);
+  const pinEligible = member.is_active && member.deactivation_kind === null;
+  const canManagePin = isSelf || canManageClubTarget(viewerRole, member.role);
+  const skillLabel = SKILL_LEVELS.find((level) => level.value === member.skill_level)?.label ?? "";
 
   function handleRemove() {
     setError(null);
     startTransition(async () => {
       const result = await removeMember(clubId, member.id, clubSlug);
       if (result.success) {
-        onUpdate(member.id, { is_active: false });
+        onUpdate(member.id, { is_active: false, deactivation_kind: "admin" });
         setConfirming(false);
         toast.success(`Removed ${member.display_name}`);
       } else {
@@ -320,7 +466,10 @@ function MemberRow({ member, clubId, clubSlug, viewerRole, viewerId, onUpdate }:
     startTransition(async () => {
       const result = await restoreMember(clubId, member.id, clubSlug);
       if (result.success) {
-        onUpdate(member.id, { is_active: true });
+        onUpdate(member.id, {
+          is_active: true,
+          deactivation_kind: member.deactivation_kind === "self" ? "self" : null,
+        });
         toast.success(`Restored ${member.display_name}`);
       } else {
         setError(result.message);
@@ -459,6 +608,34 @@ function MemberRow({ member, clubId, clubSlug, viewerRole, viewerId, onUpdate }:
           )}
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="clip-cut-badge border border-cc-border bg-cc-bg-3 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cc-t2">
+          {skillLabel}
+        </span>
+        {member.needs_rename && (
+          <span className="clip-cut-badge border border-cc-accent/50 bg-cc-accent-dim px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cc-accent-text">
+            Needs rename
+          </span>
+        )}
+      </div>
+      {pinEligible && canManagePin && (
+        <ClubPinRevealControls
+          clubId={clubId}
+          playerId={member.player_id}
+          playerName={member.display_name}
+          canManage={canManagePin}
+          duplicateName={duplicateName}
+          pin={pin}
+          googleMessage={googleMessage}
+          onPinChange={onPinChange}
+          onGoogleMessage={onGoogleMessage}
+        />
+      )}
+      {member.is_active && member.deactivation_kind === "self" && (
+        <p className="text-[11px] leading-snug text-cc-t3">
+          They left this club — they must scan the club QR to re-enable PIN recovery.
+        </p>
+      )}
       {error && (
         <p id={`member-${member.id}-error`} role="alert" className="text-[11px] text-cc-red">
           {error}

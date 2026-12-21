@@ -20,7 +20,7 @@ import { redirect, notFound } from "next/navigation";
 import { createServiceClient } from "@/utils/supabase/service";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { isValidUUID } from "@/lib/validate";
-import type { Club, ClubRole, Session } from "@/types/database";
+import type { Club, ClubRole, Session, SkillLevel } from "@/types/database";
 
 /** Rank for sorting members: owners first, then admins, then members. */
 function roleRank(role: ClubRole): number {
@@ -185,6 +185,9 @@ export type ClubMemberRow = {
   display_name: string;
   joined_at: string;
   is_active: boolean;
+  deactivation_kind: "self" | "admin" | null;
+  skill_level: SkillLevel;
+  needs_rename: boolean;
 };
 
 /**
@@ -198,36 +201,74 @@ export async function getClubMembers(
 ): Promise<ClubMemberRow[]> {
   const db = createServiceClient();
 
-  let query = db
-    .from("club_members")
-    .select("id, player_id, role, joined_at, is_active")
-    .eq("club_id", clubId);
-  if (!opts?.includeInactive) query = query.eq("is_active", true);
-  const { data: members, error: memErr } = await query;
-  if (memErr) throw new Error(`getClubMembers: ${memErr.message}`);
+  // PostgREST caps a response at 1,000 rows. Page with a deterministic ORDER BY
+  // (an unordered range may repeat or skip rows) until a short page.
+  const PAGE = 1000;
+  type RawMember = {
+    id: string;
+    player_id: string;
+    role: string;
+    joined_at: string;
+    is_active: boolean;
+    deactivation_kind: "self" | "admin" | null;
+  };
+  const members: RawMember[] = [];
+  let offset = 0;
 
-  if (!members || members.length === 0) return [];
+  for (;;) {
+    let query = db
+      .from("club_members")
+      .select("id, player_id, role, joined_at, is_active, deactivation_kind")
+      .eq("club_id", clubId);
+    if (!opts?.includeInactive) query = query.eq("is_active", true);
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .range(offset, offset + PAGE - 1);
+    if (error) throw new Error(`getClubMembers: ${error.message}`);
+    const page = (data ?? []) as RawMember[];
+    members.push(...page);
+    offset += page.length;
+    if (page.length < PAGE) break;
+  }
 
-  const { data: profiles, error: profErr } = await db
-    .from("profiles")
-    .select("id, display_name")
-    .in(
-      "id",
-      members.map((m) => m.player_id)
-    );
-  if (profErr) throw new Error(`getClubMembers profiles: ${profErr.message}`);
+  if (members.length === 0) return [];
 
-  const nameById = new Map<string, string>((profiles ?? []).map((p) => [p.id, p.display_name]));
+  // Chunk the profile lookup: a 1,000-uuid `.in(...)` is a URL far past the
+  // request-line limit. 100 keeps the select URL small.
+  type ProfileFields = {
+    id: string;
+    display_name: string;
+    skill_level: SkillLevel;
+    needs_rename: boolean;
+  };
+  const profiles: ProfileFields[] = [];
+  const ids = Array.from(new Set(members.map((m) => m.player_id)));
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await db
+      .from("profiles")
+      .select("id, display_name, skill_level, needs_rename")
+      .in("id", ids.slice(i, i + 100));
+    if (error) throw new Error(`getClubMembers profiles: ${error.message}`);
+    profiles.push(...(data ?? []));
+  }
+
+  const profileById = new Map<string, ProfileFields>(profiles.map((p) => [p.id, p]));
 
   return members
-    .map((m) => ({
-      id: m.id,
-      player_id: m.player_id,
-      role: m.role as ClubRole,
-      joined_at: m.joined_at,
-      is_active: m.is_active,
-      display_name: nameById.get(m.player_id) ?? "Unknown player",
-    }))
+    .map((m) => {
+      const profile = profileById.get(m.player_id);
+      return {
+        id: m.id,
+        player_id: m.player_id,
+        role: m.role as ClubRole,
+        joined_at: m.joined_at,
+        is_active: m.is_active,
+        deactivation_kind: m.deactivation_kind,
+        display_name: profile?.display_name ?? "Unknown player",
+        skill_level: profile?.skill_level ?? "beginner",
+        needs_rename: profile?.needs_rename ?? false,
+      };
+    })
     .sort(
       (a, b) =>
         Number(b.is_active) - Number(a.is_active) ||
@@ -374,7 +415,7 @@ export async function ensureClubMembership(
   // 1. Reactivate a soft-removed row without touching role.
   const { data: reactivated, error: updErr } = await db
     .from("club_members")
-    .update({ is_active: true })
+    .update({ is_active: true, deactivation_kind: null })
     .eq("club_id", club.id)
     .eq("player_id", userId)
     .eq("is_active", false)
@@ -397,11 +438,23 @@ export async function ensureClubMembership(
   // 3. Conflict or a no-row insert: another writer won. Re-read.
   const { data: existing, error: readErr } = await db
     .from("club_members")
-    .select("id, is_active")
+    .select("id, is_active, deactivation_kind")
     .eq("club_id", club.id)
     .eq("player_id", userId)
     .maybeSingle();
   if (readErr) return { ok: false, joined: false, reason: "read_failed" };
-  if (existing?.is_active) return { ok: true, joined: false, action: "unchanged" };
+  if (existing?.is_active) {
+    // An admin-restored self-leaver is active again but still carries
+    // deactivation_kind='self'. Re-enrolling (this call) clears it.
+    if (existing.deactivation_kind) {
+      const { error: clearErr } = await db
+        .from("club_members")
+        .update({ deactivation_kind: null })
+        .eq("id", existing.id)
+        .eq("club_id", club.id);
+      if (clearErr) return { ok: false, joined: false, reason: "write_failed" };
+    }
+    return { ok: true, joined: false, action: "unchanged" };
+  }
   return { ok: false, joined: false, reason: "write_failed" };
 }

@@ -9,7 +9,7 @@
 
 import { redirect, notFound } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { getClubBySlug, getRequestUser } from "@/lib/clubs";
+import { getClubBySlug, getRequestUser, isClubAdmin } from "@/lib/clubs";
 import { OrganizerDashboard } from "@/components/organizer/organizer-dashboard";
 import { SessionRecap } from "@/components/organizer/session-recap";
 import { PUBLIC_PROFILE_COLUMNS, PUBLIC_SESSION_COLUMNS } from "@/types/database";
@@ -81,5 +81,17 @@ export default async function ClubOrganizerDashboardPage({ params }: PageProps) 
     co_organizer_invite_token: null,
   }));
 
-  return <OrganizerDashboard profile={profile} session={session} otherSessions={otherSessions} />;
+  // Club-admin-only club PIN lookup (permission, not data — the sheet fetches
+  // its roster on open). A passcode-only co-organizer gets false here, and the
+  // action refuses them server-side anyway.
+  const canLookupClubPins = await isClubAdmin(user.id, session.club_id);
+
+  return (
+    <OrganizerDashboard
+      profile={profile}
+      session={session}
+      otherSessions={otherSessions}
+      canLookupClubPins={canLookupClubPins}
+    />
+  );
 }

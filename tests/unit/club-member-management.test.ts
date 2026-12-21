@@ -613,9 +613,10 @@ describe("Suite CM — restoreMember", () => {
     // toEqual, not toMatchObject: restoreMember's contract is that the prior
     // role is PRESERVED, and a subset match is satisfied by a payload that also
     // rewrites `role`.
-    expect(update!.args[0], "the restore payload wrote a column other than is_active").toEqual({
-      is_active: true,
-    });
+    expect(
+      update!.args[0],
+      "the restore payload wrote a column other than is_active / deactivation_kind"
+    ).toEqual({ is_active: true, deactivation_kind: null });
     // Same authorize-on-A / operate-on-B binding as CM-19, on the write path —
     // and asserted as column=VALUE pairs, because a presence check stays green
     // for a mutant that keeps both eq() calls and swaps their arguments.
@@ -789,5 +790,144 @@ describe("Suite CM — leaveClub", () => {
 
     expect(res.success).toBe(true);
     expect(res.message).toBe("You've left the club.");
+  });
+
+  it("CM-37: leaveClub stamps deactivation_kind='self'; removeMember stamps 'admin'", async () => {
+    {
+      const { rpcSpy } = withDb({
+        tables: { club_members: [{ data: { id: MEMBER_ROW_ID, role: "member" }, error: null }] },
+        rpc: { club_member_deactivate: { data: { success: true }, error: null } },
+      });
+      await leaveClub(CLUB_ID, SLUG);
+      expect(rpcSpy).toHaveBeenCalledWith(
+        "club_member_deactivate",
+        expect.objectContaining({ p_deactivation_kind: "self" })
+      );
+    }
+    {
+      getClubRole.mockResolvedValue("owner");
+      const { rpcSpy } = withDb({
+        tables: { club_members: [targetRow("member")] },
+        rpc: { club_member_deactivate: { data: { success: true }, error: null } },
+      });
+      await removeMember(CLUB_ID, MEMBER_ROW_ID, SLUG);
+      expect(rpcSpy).toHaveBeenCalledWith(
+        "club_member_deactivate",
+        expect.objectContaining({ p_deactivation_kind: "admin" })
+      );
+    }
+  });
+
+  it("CM-38: an admin restore clears only an admin removal kind; a self-leave stays 'self'", async () => {
+    getClubRole.mockResolvedValue("owner");
+    {
+      const { calls } = withDb({
+        tables: {
+          club_members: [
+            {
+              data: {
+                id: MEMBER_ROW_ID,
+                player_id: TARGET_PLAYER_ID,
+                role: "member",
+                deactivation_kind: "admin",
+              },
+              error: null,
+            },
+          ],
+        },
+      });
+      await restoreMember(CLUB_ID, MEMBER_ROW_ID, SLUG);
+      const update = calls.find((c) => c.table === "club_members" && c.method === "update");
+      expect(update!.args[0]).toEqual({ is_active: true, deactivation_kind: null });
+    }
+    {
+      const { calls } = withDb({
+        tables: {
+          club_members: [
+            {
+              data: {
+                id: MEMBER_ROW_ID,
+                player_id: TARGET_PLAYER_ID,
+                role: "member",
+                deactivation_kind: "self",
+              },
+              error: null,
+            },
+          ],
+        },
+      });
+      await restoreMember(CLUB_ID, MEMBER_ROW_ID, SLUG);
+      const update = calls.find((c) => c.table === "club_members" && c.method === "update");
+      expect(update!.args[0]).toEqual({ is_active: true, deactivation_kind: "self" });
+    }
+  });
+
+  it("CM-39: acceptClubInvite clears a restored self-leaver's deactivation_kind on the already-active path", async () => {
+    const validInvite = {
+      id: "66666666-6666-4666-8666-666666666666",
+      club_id: CLUB_ID,
+      role: "member",
+      consumed_at: null,
+      expires_at: null,
+    };
+    const { calls } = withDb({
+      tables: {
+        club_invites: [
+          { data: validInvite, error: null },
+          { data: [{ id: validInvite.id }], error: null },
+        ],
+        clubs: [{ data: { slug: SLUG }, error: null }],
+        club_members: [
+          {
+            data: {
+              id: MEMBER_ROW_ID,
+              is_active: true,
+              role: "member",
+              deactivation_kind: "self",
+            },
+            error: null,
+          },
+        ],
+      },
+    });
+
+    const res = await acceptClubInvite("tok");
+
+    expect(res.success).toBe(true);
+    const update = calls.find((c) => c.table === "club_members" && c.method === "update");
+    expect(update!.args[0]).toEqual({ deactivation_kind: null });
+  });
+
+  it("CM-40: acceptClubInvite reactivation clears deactivation_kind", async () => {
+    const validInvite = {
+      id: "66666666-6666-4666-8666-666666666666",
+      club_id: CLUB_ID,
+      role: "member",
+      consumed_at: null,
+      expires_at: null,
+    };
+    const { calls } = withDb({
+      tables: {
+        club_invites: [
+          { data: validInvite, error: null },
+          { data: [{ id: validInvite.id }], error: null },
+        ],
+        clubs: [{ data: { slug: SLUG }, error: null }],
+        club_members: [
+          { data: { id: MEMBER_ROW_ID, is_active: false, role: "member" }, error: null },
+          { data: null, error: null },
+        ],
+      },
+    });
+
+    const res = await acceptClubInvite("tok");
+
+    expect(res.success).toBe(true);
+    const update = calls.find((c) => c.table === "club_members" && c.method === "update");
+    expect(update!.args[0]).toEqual({
+      is_active: true,
+      role: "member",
+      deactivation_kind: null,
+    });
   });
 });

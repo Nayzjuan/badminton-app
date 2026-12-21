@@ -9,7 +9,8 @@
 //   1. getAuthenticatedUser()   — must be logged in
 //   2. isSessionOrganizer()     — CALLER must organize the given session
 //   3. isPlayerInSessionScope() — the TARGET userId must belong to that
-//      session (its queue) or its club. Gate 2 alone proves only that the
+//      session (its queue). NOT its club: a club arm would make the guard
+//      a no-op for every member. Gate 2 alone proves only that the
 //      caller organizes SOME session; the mutation target is a caller-supplied
 //      userId against the global profiles table, so without gate 3 an organizer
 //      of any session could read/overwrite any player's PIN — an account-

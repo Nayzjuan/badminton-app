@@ -33,7 +33,7 @@ type Cfg = {
   updateError?: { message: string } | null;
   insertRow?: { id: string } | null;
   insertError?: { message: string; code?: string } | null;
-  existing?: { id: string; is_active: boolean } | null;
+  existing?: { id: string; is_active: boolean; deactivation_kind?: "self" | "admin" | null } | null;
   readError?: { message: string } | null;
 };
 
@@ -115,7 +115,7 @@ describe("ensureClubMembership", () => {
     withCfg({ club: CLUB, updateRow: { id: "m-1" } });
     const res = await ensureClubMembership("chillax", "user-1");
     expect(res).toEqual({ ok: true, joined: true, action: "reactivated" });
-    expect(updateSpy).toHaveBeenCalledWith({ is_active: true });
+    expect(updateSpy).toHaveBeenCalledWith({ is_active: true, deactivation_kind: null });
     expect(insertSpy).not.toHaveBeenCalled();
   });
 
@@ -144,5 +144,16 @@ describe("ensureClubMembership", () => {
     });
     const res = await ensureClubMembership("chillax", "user-1");
     expect(res).toEqual({ ok: false, joined: false, reason: "read_failed" });
+  });
+
+  it("EC-8: an already-active admin-restored self-leaver re-enrolls and clears deactivation_kind", async () => {
+    withCfg({
+      club: CLUB,
+      insertError: { message: "duplicate", code: "23505" },
+      existing: { id: "m-1", is_active: true, deactivation_kind: "self" },
+    });
+    const res = await ensureClubMembership("chillax", "user-1");
+    expect(res).toEqual({ ok: true, joined: false, action: "unchanged" });
+    expect(updateSpy).toHaveBeenLastCalledWith({ deactivation_kind: null });
   });
 });
