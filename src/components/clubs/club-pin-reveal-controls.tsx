@@ -11,7 +11,7 @@
 // is controlled. Nothing is written to localStorage.
 // ============================================================
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getClubMemberPin, resetClubMemberPin } from "@/app/actions/club-pin-lookup";
 
@@ -25,6 +25,13 @@ export interface ClubPinRevealControlsProps {
   duplicateName?: boolean;
   pin: string | null;
   googleMessage: string | null;
+  /**
+   * Parent visibility generation: changes whenever the parent clears/prunes
+   * the PIN maps (query change, prop sync, eligibility loss, dialog close).
+   * A response that started under an older generation is dropped, so a late
+   * reveal/reset cannot resurrect a cleared PIN without a new action.
+   */
+  pinEpoch?: string | number;
   onPinChange: (playerId: string, pin: string | null) => void;
   onGoogleMessage: (playerId: string, message: string | null) => void;
 }
@@ -51,6 +58,7 @@ export function ClubPinRevealControls({
   duplicateName = false,
   pin,
   googleMessage,
+  pinEpoch = "",
   onPinChange,
   onGoogleMessage,
 }: ClubPinRevealControlsProps) {
@@ -58,6 +66,18 @@ export function ClubPinRevealControls({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const epochRef = useRef(pinEpoch);
+  epochRef.current = pinEpoch;
+  const mountedRef = useRef(true);
+  const attemptRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      attemptRef.current += 1;
+    };
+  }, []);
 
   // Auto-hide after 15 seconds — the shoulder-surf control.
   useEffect(() => {
@@ -69,12 +89,21 @@ export function ClubPinRevealControls({
   }, [pin, playerId, onPinChange]);
 
   async function handleReveal() {
+    const attempt = ++attemptRef.current;
+    const epochAtStart = epochRef.current;
     setError(null);
     setNotice(null);
     setCopied(false);
     setBusy("reveal");
     try {
       const result = await getClubMemberPin(clubId, playerId);
+      if (
+        !mountedRef.current ||
+        attempt !== attemptRef.current ||
+        epochRef.current !== epochAtStart
+      ) {
+        return;
+      }
       if (result.success) {
         if (result.googleSignIn) {
           onPinChange(playerId, null);
@@ -90,21 +119,37 @@ export function ClubPinRevealControls({
         toast.error(result.message);
       }
     } catch {
+      if (
+        !mountedRef.current ||
+        attempt !== attemptRef.current ||
+        epochRef.current !== epochAtStart
+      ) {
+        return;
+      }
       const message = "Could not look up the PIN. Try again.";
       setError(message);
       toast.error(message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current && attempt === attemptRef.current) setBusy(null);
     }
   }
 
   async function handleReset() {
+    const attempt = ++attemptRef.current;
+    const epochAtStart = epochRef.current;
     setError(null);
     setNotice(null);
     setCopied(false);
     setBusy("reset");
     try {
       const result = await resetClubMemberPin(clubId, playerId);
+      if (
+        !mountedRef.current ||
+        attempt !== attemptRef.current ||
+        epochRef.current !== epochAtStart
+      ) {
+        return;
+      }
       if (result.success && result.pin) {
         onGoogleMessage(playerId, null);
         onPinChange(playerId, result.pin);
@@ -115,15 +160,24 @@ export function ClubPinRevealControls({
         toast.error(result.message);
       }
     } catch {
+      if (
+        !mountedRef.current ||
+        attempt !== attemptRef.current ||
+        epochRef.current !== epochAtStart
+      ) {
+        return;
+      }
       const message = "Could not reset the PIN. Try again.";
       setError(message);
       toast.error(message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current && attempt === attemptRef.current) setBusy(null);
     }
   }
 
   function handleHide() {
+    attemptRef.current += 1;
+    setBusy(null);
     setCopied(false);
     onPinChange(playerId, null);
   }

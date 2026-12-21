@@ -84,6 +84,14 @@ function renderAdmin(
   );
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -277,6 +285,44 @@ describe("Admin roster — prop sync and auto-hide", () => {
       />
     );
     expect(screen.queryByText("4821")).toBeNull();
+  });
+
+  it("a late reveal response after Remove does not resurrect the PIN on Restore", async () => {
+    const pending = deferred<{ success: boolean; message: string; pin?: string }>();
+    vi.mocked(getClubMemberPin).mockReturnValue(pending.promise);
+    vi.mocked(removeMember).mockResolvedValue({ success: true, message: "Member removed." });
+    vi.mocked(restoreMember).mockResolvedValue({ success: true, message: "Member restored." });
+    renderAdmin([member()]);
+
+    await userEvent.click(screen.getByRole("button", { name: /Reveal PIN for Mary/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Mary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await act(async () => {
+      pending.resolve({ success: true, message: "OK", pin: "4821" });
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Reveal PIN for Mary/ })).toBeTruthy()
+    );
+    expect(screen.queryByText("4821")).toBeNull();
+    expect(getClubMemberPin).toHaveBeenCalledTimes(1);
+  });
+
+  it("a late reset response after Hide does not show the PIN again", async () => {
+    vi.mocked(getClubMemberPin).mockResolvedValue({ success: true, message: "OK", pin: "1111" });
+    const pending = deferred<{ success: boolean; message: string; pin?: string }>();
+    vi.mocked(resetClubMemberPin).mockReturnValue(pending.promise);
+    renderAdmin([member()]);
+
+    await userEvent.click(screen.getByRole("button", { name: /Reveal PIN for Mary/ }));
+    await waitFor(() => expect(screen.getByText("1111")).toBeTruthy());
+    await userEvent.click(screen.getByRole("button", { name: /Reset PIN for Mary/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Hide PIN for Mary/ }));
+    expect(screen.queryByText("1111")).toBeNull();
+    await act(async () => {
+      pending.resolve({ success: true, message: "PIN reset", pin: "7777" });
+    });
+    expect(screen.queryByText("7777")).toBeNull();
   });
 });
 

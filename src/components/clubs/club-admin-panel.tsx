@@ -237,6 +237,9 @@ export function ClubAdminPanel({
     setVisiblePins((prev) => pruneMapToIds(prev, pinEligibleIds));
     setGoogleMessages((prev) => pruneMapToIds(prev, pinEligibleIds));
   }
+  // Any state transition that clears/prunes the PIN maps changes this epoch;
+  // in-flight reveal/reset responses from before the transition are dropped.
+  const pinEpoch = `${query}|${fingerprint}|${pinEligibleKey}`;
 
   function handleQueryChange(value: string) {
     setQuery(value);
@@ -405,6 +408,7 @@ export function ClubAdminPanel({
                 onPinChange={handlePinChange}
                 onGoogleMessage={handleGoogleMessage}
                 duplicateName={(nameCounts.get(normalizeName(m.display_name)) ?? 0) > 1}
+                pinEpoch={pinEpoch}
               />
             ))}
           </ul>
@@ -432,6 +436,7 @@ export function ClubAdminPanel({
                 onPinChange={handlePinChange}
                 onGoogleMessage={handleGoogleMessage}
                 duplicateName={false}
+                pinEpoch={pinEpoch}
               />
             ))}
           </ul>
@@ -453,6 +458,7 @@ interface MemberRowProps {
   onPinChange: (playerId: string, pin: string | null) => void;
   onGoogleMessage: (playerId: string, message: string | null) => void;
   duplicateName: boolean;
+  pinEpoch: string;
 }
 
 function MemberRow({
@@ -467,6 +473,7 @@ function MemberRow({
   onPinChange,
   onGoogleMessage,
   duplicateName,
+  pinEpoch,
 }: MemberRowProps) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -662,6 +669,7 @@ function MemberRow({
           duplicateName={duplicateName}
           pin={pin}
           googleMessage={googleMessage}
+          pinEpoch={pinEpoch}
           onPinChange={onPinChange}
           onGoogleMessage={onGoogleMessage}
         />

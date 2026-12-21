@@ -240,6 +240,7 @@ export function ClubPinLookupSheet({
                           duplicateName={(nameCounts.get(normalizeName(m.display_name)) ?? 0) > 1}
                           pin={visiblePins.get(m.player_id) ?? null}
                           googleMessage={googleMessages.get(m.player_id) ?? null}
+                          pinEpoch={`${open}|${query}`}
                           onPinChange={handlePinChange}
                           onGoogleMessage={handleGoogleMessage}
                         />
