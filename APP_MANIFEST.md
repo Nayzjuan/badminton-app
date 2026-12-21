@@ -710,8 +710,8 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 - Each court card shows: match timer (vs `court_time_limit_minutes`), team rosters via `TeamsGrid` with team color identity (sky = Team A, amber = Team B), VIP tags inline, origin badge (`auto` / `manual` / `modified`).
 - **Court Time Alert**: When `court_time_limit_minutes` is set and elapsed ≥ limit, the timer turns red and a warning indicator appears on the card. Configured via `CourtTimePopover` in the organizer dashboard header.
 - **"Call Next Match"**: Promotes the oldest published on-deck match to the court via `start_match_on_court` (writes a `started` event with the organizer as actor). If no published on-deck match exists and auto-matchmaking is ON, runs the engine inline and retries once. Returns `hasDraftsBlocking = true` when only unpublished drafts exist. After the inline engine retry, if `promoteOnDeckMatchInternal` returns `hasDraftsBlocking = true`, that signal is propagated to the caller instead of the generic "not enough players" message — the organizer sees the amber "review drafts" warning.
-- **Cancel (two-step)**: Inline confirmation prevents accidental abort. Cancel does NOT increment `games_played`. Auto-promotes from on-deck (`started` event is `system` / `after_cancel`); runs engine to refill.
-- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. Cancel stays enabled while Saving…. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
+- **Cancel (two-step)**: Inline confirmation prevents accidental abort. Cancel does NOT increment `games_played`. Auto-promotes from on-deck (`started` event is `system` / `after_cancel`); runs engine to refill. Same queue refetch as End Match — a cancelled in-progress roster returns to `waiting`, and Match Control's Join Queue banner keys off that list.
+- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. The dashboard refetches **courts + queue + active matches** (`fetchQueue` included): `complete_match_with_score` does not touch `queue_entries`, so without that refetch a finishing organizer stayed missing from Match Control until realtime or the 45 s poll, which is what painted the idle Join Queue CTA between games. Cancel stays enabled while Saving…. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
 - **Court management**: Add, rename, toggle status (`available` / `closed`), remove (confirmation dialog). Errors from Close, Reopen, and Remove are surfaced via inline card error and toast banner — they no longer fail silently. Handlers: `handleUpdateCourtStatus`, `handleRemoveCourt` in `active-courts.tsx`.
 
 ---
@@ -1380,6 +1380,8 @@ The Queue & Match Control tab renders one of two lenses over the same queue data
 
 **Accessibility:** the row is a plain `<div onClick>` (mouse convenience) with **no** widget role — the real nested `<input type="checkbox">` is the accessible, keyboard-operable selection control (avoids an ARIA nested-interactive violation and a duplicate tab stop). All tap targets ≥44px; focus rings use `ring-inset` so the clip-cut chamfer doesn't clip them.
 
+**Organizer self-join nudge:** an amber "You're not in the queue" / Join Queue banner on this tab lets the logged-in organizer enqueue themselves without switching to the player dashboard. It is **idle-only**. The queue list is `v_queue_full_with_wait_time` (`waiting` / `drafted` / `on_deck` — `playing` is omitted so Remove cannot hit a live body). Membership in that list is therefore not "is this organizer participating". The banner hides when their id is in the list **or** on any `activeMatches` roster (unpublished draft, published on-deck, or in-progress). Playing organizers stay on the court card; waiting / on-deck / drafted organizers stay as rows (On Deck chip when `on_deck`). Predicate: `shouldShowOrganizerJoinQueue` (`src/lib/organizer-join-queue.ts`).
+
 ---
 
 ### 3.15 Player Self-Scoring
@@ -1444,7 +1446,7 @@ Two paths to exit a session, and they are **different server actions with differ
 ⚠️ **The organizer cannot remove an active player in one step either — and that is deliberate.** Three limits stack, and they agree:
 
 - `v_queue_full_with_wait_time` is `WHERE qe.status IN ('waiting','drafted','on_deck')` — a **`playing` player is not listed in the queue panel at all** (the organizer still sees them on the
-  active-match / court board — this limit is about the queue table, which is where the remove control lives).
+  active-match / court board — this limit is about the queue table, which is where the remove control lives). The organizer's own Join Queue banner must not reuse that list as "idle": a playing organizer is still in `queue_entries` (`status = 'playing'`) and on the court roster; `shouldShowOrganizerJoinQueue` also checks `activeMatches` so the CTA stays off while they are on court.
 - In `queue-control.tsx` the checkout dialog renders behind `{!isLocked && …}` where `isLocked = status === "on_deck" || status === "drafted"`; `wait-time-monitor.tsx` hides it for `on_deck` too, and `queue-skill-groups.tsx` lists `waiting` only. So the **only** removable status in the UI is `waiting`.
 - The RPC itself only sweeps `m.status = 'pending'`; an `in_progress` match is never touched, so calling it on a playing player would strand exactly the ghost this design exists to prevent.
 
@@ -2401,7 +2403,7 @@ src/
       active-courts.tsx          # Court cards, TeamsGrid, ScoreModal trigger, CourtTimeAlert
       on-deck-panel.tsx          # Pending match cards, swap flow, publish controls, H2HStrip
       score-modal.tsx            # Score entry dialog (single / best-of-3 / best-of-5)
-      queue-control.tsx          # Player queue table, manual match creation, pause, dnd-kit; List/By-Skill view toggle
+      queue-control.tsx          # Player queue table, manual match creation, pause, dnd-kit; List/By-Skill view toggle; idle-only organizer Join Queue nudge
       queue-skill-groups.tsx     # "By Skill" queue lens — waiting players grouped by tier (Adv→Beg), longest-wait-first
       organizer-center-alert.tsx # Large centered dismissible leave / pause / score-correction card
       organizer-notice-inbox.tsx # Header bell + session notice list (center-then-inbox)
@@ -2507,6 +2509,7 @@ src/
     wrapped-awards.ts            # AWARD_META record — all award slugs with emoji/title/subtitle/rarity
     broadcast.ts                 # Server-side REST broadcast helpers (fire-and-forget)
     organizer-alerts.ts          # Pure pause-bucket math + center-alert queue helpers
+    organizer-join-queue.ts      # Pure: shouldShowOrganizerJoinQueue — idle-only Match Control CTA
     session-notifications.ts     # Inbox copy, unread rules, upsert, interrupt, center-queue cap
     session-notice-write.ts      # server-only emit / close-pending (not public Server Actions)
     realtime.ts                  # Supabase channel subscriptions (courts, queue, matches, etc.)

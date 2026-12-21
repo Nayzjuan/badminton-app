@@ -316,22 +316,27 @@ export function useOrganizerMatches(
         // court is free and the match has moved to history. Returning early
         // without refetching (what this did before) left the organizer looking
         // at a match that no longer exists, which invites recording it again.
-        await Promise.all([fetchCourts(), fetchActiveMatches()]);
+        // fetchQueue belongs here for the same reason: the winner already
+        // requeued the roster, and Match Control's Join Queue banner would
+        // otherwise keep treating a now-waiting organizer as idle.
+        await Promise.all([fetchCourts(), fetchQueue(), fetchActiveMatches()]);
         return { error: result.message, code: result.code };
       }
-      await Promise.all([fetchCourts(), fetchActiveMatches()]);
+      await Promise.all([fetchCourts(), fetchQueue(), fetchActiveMatches()]);
       return {};
     },
-    [fetchCourts, fetchActiveMatches]
+    [fetchCourts, fetchQueue, fetchActiveMatches]
   );
 
   // Cancel drops the match out of COMMITTED_MATCH_STATUSES, so the pair
   // counts change — bump alongside the refetch rather than waiting for the
-  // realtime echo.
+  // realtime echo. fetchQueue is required: a cancelled in-progress roster
+  // returns to waiting, and Match Control's Join Queue banner keys off that
+  // list — courts + matches alone leave a playing organizer looking idle.
   const cancelMatch = useAction(
     cancelMatchAction,
-    [fetchCourts, fetchActiveMatches, bumpMatchesRevisionAsync],
-    [fetchCourts, fetchActiveMatches, bumpMatchesRevisionAsync]
+    [fetchCourts, fetchQueue, fetchActiveMatches, bumpMatchesRevisionAsync],
+    [fetchCourts, fetchQueue, fetchActiveMatches, bumpMatchesRevisionAsync]
   );
 
   // Clearing an on-deck/draft match cancels it — same reasoning as above

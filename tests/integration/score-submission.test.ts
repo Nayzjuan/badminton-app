@@ -226,6 +226,53 @@ describe("Score Submission Cascade — Suite F", () => {
     }
   });
 
+  it("OJQ-END-DB: an organizer on the finishing roster is requeued waiting, never left", async () => {
+    const organizer = await makeProfile({ faker });
+    const session = await makeSession({ faker, organizer: organizer.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1" });
+    const [p2, p3, p4] = await Promise.all([
+      makeProfile({ faker, skill: "intermediate" }),
+      makeProfile({ faker, skill: "intermediate" }),
+      makeProfile({ faker, skill: "intermediate" }),
+    ]);
+    await serviceClient()
+      .from("courts")
+      .update({ status: "in_use" as const })
+      .eq("id", court.id);
+    const match = await makeMatch({
+      sessionId: session.id,
+      teamA: [organizer.id, p2.id],
+      teamB: [p3.id, p4.id],
+      courtId: court.id,
+      status: "in_progress",
+      isPublished: true,
+    });
+    await Promise.all([
+      makeQueueEntry({ sessionId: session.id, playerId: organizer.id, status: "playing" }),
+      makeQueueEntry({ sessionId: session.id, playerId: p2.id, status: "playing" }),
+      makeQueueEntry({ sessionId: session.id, playerId: p3.id, status: "playing" }),
+      makeQueueEntry({ sessionId: session.id, playerId: p4.id, status: "playing" }),
+    ]);
+
+    const restore = mockAuthAs(organizer.id);
+    try {
+      expect((await endMatchAction(match.id, 21, 15)).success).toBe(true);
+    } finally {
+      restore();
+    }
+
+    const { data: entry } = await serviceClient()
+      .from("queue_entries")
+      .select("id, status")
+      .eq("session_id", session.id)
+      .eq("player_id", organizer.id)
+      .maybeSingle();
+
+    expect(entry).not.toBeNull();
+    expect(entry!.status).toBe("waiting");
+    expect(entry!.status).not.toBe("left");
+  });
+
   // ── Test 3: Court freed when no on-deck match ─────────────
 
   it("court status returns to 'available' when no on-deck match exists", async () => {

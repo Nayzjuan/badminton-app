@@ -36,6 +36,7 @@ import { clubBase } from "@/lib/club-paths";
 import type { Profile, Session } from "@/types/database";
 import { DASHBOARD_GRID_SIZE_PX, TOAST_DISMISS_MS } from "@/lib/constants";
 import { heldQueueChipsForDrafts } from "@/lib/cross-court/derive-held-state";
+import { rosterPlayerIdsFromMatches } from "@/lib/organizer-join-queue";
 import { useOrganizerAlerts } from "@/hooks/use-organizer-alerts";
 import { OrganizerCenterAlert } from "@/components/organizer/organizer-center-alert";
 import { OrganizerSessionHeader } from "@/components/organizer/session-header";
@@ -157,6 +158,10 @@ export function OrganizerDashboard({
   const heldQueueChips = useMemo(
     () => heldQueueChipsForDrafts(draftMatches, inProgressMatchIds),
     [draftMatches, inProgressMatchIds]
+  );
+  const organizerOnRoster = useMemo(
+    () => rosterPlayerIdsFromMatches(activeMatches).includes(profile.id),
+    [activeMatches, profile.id]
   );
 
   const {
@@ -694,6 +699,7 @@ export function OrganizerDashboard({
               onPausePlayer={pausePlayer}
               organizerPlayerId={profile.id}
               onJoinQueue={joinQueue}
+              organizerOnRoster={organizerOnRoster}
               matchesRevision={matchesRevision}
               /* The cap-saturation notice already tells the organizer to
                  override manually — a repeat warning on top of it would

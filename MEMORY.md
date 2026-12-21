@@ -17,13 +17,9 @@
 
 ---
 
-## PIN reconnect SQL — applied (`20261105153258`)
+## Organizer Join Queue while playing
 
-`migrate_player_identity` on `usxftpexoimletqmrggb` is `SECURITY DEFINER` (`prosecdef=true`, `search_path=public, pg_temp`, ACL `{postgres=X/postgres,service_role=X/postgres}`). Stamp `20261105153258` / `migrate_identity_reconnect_fkeys` (repo file `20261105000000`). Stelle can PIN-reconnect; the RPC is the unblock. Diagnose query: `supabase/data-fixes/20261105_stelle_reconnect_diagnose.sql`. TS RPC-error logging ships with PR #104 on merge to `main`.
-
-## Pair-repeat rules — shipped on `feat/pair-repeat-rules`
-
-Owner picked **R1 as same-slot preference**. `composeEngineProposal` yields a rematch from the rested pool (`rematchFallback`); rest is not waived (that skipped the XC-1 pull). Replay vs `pair-rules-baseline`: rematches 564.8 → 265.2; over-cap 137 → 61.8; stalls 30 → 30.6; sit-outs 0. Residual: mixed-level 13.6 → 36.8. Shipping via PR #103.
+Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`" as idle. That view omits `playing`, so an organizer on court (or in the post-score window before the queue refetch) saw "You're not in the queue". They were not dropped: `queue_entries` stays `playing` then `waiting`; `join_queue` is `unchanged`. Fix: hide unless idle (`shouldShowOrganizerJoinQueue` + `activeMatches` roster) and `fetchQueue` from `endMatch` / `cancelMatch`. Pins OJQ-W/D/OD/P/IDLE, OJQ-P-COURT, OJQ-OD-CARD, OJQ-END-UI, OJQ-END-DB.
 
 ## 2026-10-04 — CI follow-up after #100
 
