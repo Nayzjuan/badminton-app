@@ -14,9 +14,16 @@ export function shouldShowOrganizerJoinQueue(input: {
   queuePlayerIds: readonly string[];
   /** player_ids on any pending (draft/on-deck) or in_progress roster. */
   rosterPlayerIds: readonly string[];
+  /**
+   * Single-source membership from the organizer's own `queue_entries` row across
+   * ALL statuses — including `playing`, which the Match Control view omits.
+   * Optional: callers that only have the view keep the original behaviour.
+   */
+  organizerHasQueueEntry?: boolean;
 }): boolean {
   const id = input.organizerPlayerId;
   if (!id || !input.hasJoinHandler) return false;
+  if (input.organizerHasQueueEntry) return false;
   if (input.queuePlayerIds.includes(id)) return false;
   if (input.rosterPlayerIds.includes(id)) return false;
   return true;

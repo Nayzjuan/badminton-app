@@ -19,7 +19,7 @@
 
 ## Organizer Join Queue while playing
 
-Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`" as idle. That view omits `playing`, so an organizer on court (or in the post-score window before the queue refetch) saw "You're not in the queue". They were not dropped: `queue_entries` stays `playing` then `waiting`; `join_queue` is `unchanged`. Fix: hide unless idle (`shouldShowOrganizerJoinQueue` + `activeMatches` roster) and `fetchQueue` from `endMatch` / `cancelMatch`. Pins OJQ-W/D/OD/P/IDLE, OJQ-P-COURT, OJQ-OD-CARD, OJQ-END-UI, OJQ-END-DB.
+Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`" as idle. That view omits `playing`, so an organizer on court (or in the post-score window before the queue refetch) saw "You're not in the queue". They were not dropped: `queue_entries` stays `playing` then `waiting`; `join_queue` is `unchanged`. Fix: hide unless idle (`shouldShowOrganizerJoinQueue` + `activeMatches` roster + the organizer's own `queue_entries` status read by `useOrganizerQueue` across all statuses, incl. `playing`) and `fetchQueue` from `endMatch` / `cancelMatch`. Own-row read closes the live-swap/transition flash where the queue view drops the organizer before the roster refetch. Pins OJQ-W/D/OD/P/P2/IDLE, OJQ-WIRE-COURT/PLAYING/QUEUED/IDLE, OJM-1..4, OJW-1..3, OJQ-P-COURT, OJQ-OD-CARD, OJQ-END-UI, OJQ-END-DB.
 
 ## 2026-10-04 — CI follow-up after #100
 

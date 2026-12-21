@@ -104,6 +104,13 @@ interface QueueControlProps {
    */
   organizerOnRoster?: boolean;
   /**
+   * True when the organizer holds a non-left `queue_entries` row at ANY
+   * status — including `playing`, which the Match Control queue list omits.
+   * Read from `queue_entries` (not the view) so a waiting → playing
+   * transition cannot expose an idle-looking gap before the roster refetch.
+   */
+  organizerHasQueueEntry?: boolean;
+  /**
    * Monotonic counter from useOrganizerData — ticks on every matches /
    * match_players realtime event and after each committed-match mutation.
    * Drives the repeat-pairing counts refetch WITHOUT a sixth realtime channel.
@@ -131,6 +138,7 @@ export function QueueControl({
   organizerPlayerId,
   onJoinQueue,
   organizerOnRoster = false,
+  organizerHasQueueEntry,
   matchesRevision = 0,
   capSaturationActive = false,
   capSaturationReason = null,
@@ -362,6 +370,7 @@ export function QueueControl({
     hasJoinHandler: Boolean(onJoinQueue),
     queuePlayerIds: queue.map((q) => q.player_id),
     rosterPlayerIds: organizerOnRoster && organizerPlayerId ? [organizerPlayerId] : [],
+    organizerHasQueueEntry,
   });
 
   // Sort: locked (on_deck/drafted) always float to the top; paused waiting

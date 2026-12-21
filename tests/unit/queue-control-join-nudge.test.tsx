@@ -66,7 +66,11 @@ const BENCH = [
 
 function renderControl(
   queue: QueueFullWithWaitTime[],
-  over: { organizerOnRoster?: boolean; organizerPlayerId?: string } = {}
+  over: {
+    organizerOnRoster?: boolean;
+    organizerHasQueueEntry?: boolean;
+    organizerPlayerId?: string;
+  } = {}
 ) {
   return render(
     <QueueControl
@@ -78,6 +82,7 @@ function renderControl(
       organizerPlayerId={over.organizerPlayerId ?? ORG}
       onJoinQueue={vi.fn().mockResolvedValue(undefined)}
       organizerOnRoster={over.organizerOnRoster ?? false}
+      organizerHasQueueEntry={over.organizerHasQueueEntry}
       matchesRevision={0}
     />
   );
@@ -172,5 +177,16 @@ describe("QueueControl — organizer Join Queue nudge", () => {
 
     expect(screen.queryByText("Miggy")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /join queue/i })).toBeInTheDocument();
+  });
+
+  it("OJQ-P2: a playing organizer omitted from the view but holding a non-left queue row stays hidden", async () => {
+    // Live-swap-in / revert-to-active: the view drops the `playing` row before
+    // the debounced match-roster refetch adds them. The own-row read covers
+    // that gap, so there must be no Join Queue banner even with an empty queue.
+    renderControl(BENCH, { organizerHasQueueEntry: true });
+    await countsLoaded();
+
+    expect(screen.queryByText("Miggy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /join queue/i })).not.toBeInTheDocument();
   });
 });

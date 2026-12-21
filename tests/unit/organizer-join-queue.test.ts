@@ -8,6 +8,7 @@
 //   OJQ-H2  roster ids hide it even when the queue list is empty (playing)
 //   OJQ-H3  neither set shows it (genuinely idle)
 //   OJQ-H4  missing organizerPlayerId / join handler never shows it
+//   OJQ-H5  the organizer's own non-left queue row (incl. playing) hides it
 // ============================================================
 
 import { describe, it, expect } from "vitest";
@@ -47,6 +48,14 @@ describe("shouldShowOrganizerJoinQueue", () => {
   it("OJQ-H4: missing organizer id or join handler never shows the CTA", () => {
     expect(show({ organizerPlayerId: undefined })).toBe(false);
     expect(show({ hasJoinHandler: false })).toBe(false);
+  });
+
+  it("OJQ-H5: the organizer's own non-left queue entry hides the CTA even when the view omits them", () => {
+    // `playing` rows are absent from v_queue_full_with_wait_time; the
+    // single-source read of queue_entries still says "participating".
+    expect(show({ organizerHasQueueEntry: true })).toBe(false);
+    expect(show({ organizerHasQueueEntry: true, queuePlayerIds: ["p2"] })).toBe(false);
+    expect(show({ organizerHasQueueEntry: false })).toBe(true);
   });
 });
 

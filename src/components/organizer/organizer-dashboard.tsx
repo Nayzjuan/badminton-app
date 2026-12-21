@@ -99,6 +99,7 @@ export function OrganizerDashboard({
     session: liveSession,
     courts,
     queue,
+    organizerQueueStatus,
     activeMatches,
     onDeckMatches,
     draftMatches,
@@ -700,6 +701,7 @@ export function OrganizerDashboard({
               organizerPlayerId={profile.id}
               onJoinQueue={joinQueue}
               organizerOnRoster={organizerOnRoster}
+              organizerHasQueueEntry={organizerQueueStatus !== null}
               matchesRevision={matchesRevision}
               /* The cap-saturation notice already tells the organizer to
                  override manually — a repeat warning on top of it would
