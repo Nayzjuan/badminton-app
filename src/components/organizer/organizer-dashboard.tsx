@@ -751,7 +751,7 @@ export function OrganizerDashboard({
       {/* ── Find PIN — club-admin only, outside DndContext (Radix portal).
             canLookupClubPins is permission, not data; the sheet fetches the
             roster on open. ── */}
-      <ClubPinLookupSheet clubId={session.club_id} canLookupClubPins={canLookupClubPins} />
+      {canLookupClubPins && <ClubPinLookupSheet clubId={session.club_id} canLookupClubPins />}
 
       {/* ── SwapFloatingBar — shown during picking mode.
             Gives the organizer an escape hatch to the bench-swap

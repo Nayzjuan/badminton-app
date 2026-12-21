@@ -413,7 +413,7 @@ describe("Schema Parity — Suite G", () => {
     // a leftover overload makes PostgREST answer PGRST203 and every role change
     // in src/app/actions/clubs.ts fails.
     const expected = [
-      "club_member_deactivate(uuid,uuid,text)",
+      "club_member_deactivate(uuid,uuid,text,text)",
       "club_member_set_role(uuid,uuid,text,text)",
     ];
     let actual: string[] = [];

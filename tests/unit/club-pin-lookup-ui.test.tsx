@@ -46,6 +46,7 @@ import {
   listClubMembersForPinLookup,
   resetClubMemberPin,
 } from "@/app/actions/club-pin-lookup";
+import { removeMember, restoreMember } from "@/app/actions/clubs";
 import type { ClubPinLookupMember } from "@/lib/club-pin-lookup-types";
 import type { QueueFullWithWaitTime } from "@/types/database";
 
@@ -215,6 +216,68 @@ describe("Admin roster — prop sync and auto-hide", () => {
     });
     expect(screen.queryByText("4821")).toBeNull();
   });
+
+  it("a revealed PIN does not resurrect after Remove -> Restore (or lost manageability)", async () => {
+    vi.mocked(getClubMemberPin).mockResolvedValue({ success: true, message: "OK", pin: "4821" });
+    vi.mocked(removeMember).mockResolvedValue({ success: true, message: "Member removed." });
+    vi.mocked(restoreMember).mockResolvedValue({ success: true, message: "Member restored." });
+    renderAdmin([member()]);
+
+    await userEvent.click(screen.getByRole("button", { name: /Reveal PIN for Mary/ }));
+    await waitFor(() => expect(screen.getByText("4821")).toBeTruthy());
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove Mary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    expect(screen.queryByText("4821")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Reveal PIN for Mary/ })).toBeTruthy()
+    );
+    expect(screen.queryByText("4821")).toBeNull();
+    expect(getClubMemberPin).toHaveBeenCalledTimes(1);
+  });
+
+  it("a role change that removes manageability drops the visible PIN", async () => {
+    vi.mocked(getClubMemberPin).mockResolvedValue({ success: true, message: "OK", pin: "4821" });
+    // Viewer is an admin; target starts as a plain member (manageable).
+    const { rerender } = render(
+      <ClubAdminPanel
+        clubId="club-1"
+        clubSlug="chillax"
+        clubName="Chillax"
+        members={[member()]}
+        viewerRole="admin"
+        viewerId="admin-1"
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Reveal PIN for Mary/ }));
+    await waitFor(() => expect(screen.getByText("4821")).toBeTruthy());
+    rerender(
+      <ClubAdminPanel
+        clubId="club-1"
+        clubSlug="chillax"
+        clubName="Chillax"
+        members={[member({ role: "admin" })]}
+        viewerRole="admin"
+        viewerId="admin-1"
+      />
+    );
+    expect(screen.queryByText("4821")).toBeNull();
+
+    // Demoted back: no stale PIN resurrects; a fresh reveal is required.
+    rerender(
+      <ClubAdminPanel
+        clubId="club-1"
+        clubSlug="chillax"
+        clubName="Chillax"
+        members={[member({ role: "member" })]}
+        viewerRole="admin"
+        viewerId="admin-1"
+      />
+    );
+    expect(screen.queryByText("4821")).toBeNull();
+  });
 });
 
 describe("ClubPinRevealControls", () => {
@@ -286,6 +349,32 @@ describe("Command-center Find PIN sheet", () => {
     render(<ClubPinLookupSheet clubId="club-1" canLookupClubPins />);
     await userEvent.click(screen.getByRole("button", { name: "Find PIN" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Not allowed.");
+  });
+
+  it("permission flipping false closes/clears the dialog; returning true needs a fresh open + fetch", async () => {
+    vi.mocked(listClubMembersForPinLookup).mockResolvedValue({
+      success: true,
+      message: "OK",
+      members: [listMember()],
+    });
+    vi.mocked(getClubMemberPin).mockResolvedValue({ success: true, message: "OK", pin: "4821" });
+    const { rerender } = render(<ClubPinLookupSheet clubId="club-1" canLookupClubPins />);
+    await userEvent.click(screen.getByRole("button", { name: "Find PIN" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Reveal PIN for Zoe/ }));
+    await waitFor(() => expect(screen.getByText("4821")).toBeTruthy());
+
+    rerender(<ClubPinLookupSheet clubId="club-1" canLookupClubPins={false} />);
+    expect(screen.queryByRole("button", { name: "Find PIN" })).toBeNull();
+
+    rerender(<ClubPinLookupSheet clubId="club-1" canLookupClubPins />);
+    expect(screen.getByRole("button", { name: "Find PIN" })).toBeTruthy();
+    expect(screen.queryByText("4821")).toBeNull();
+    expect(screen.queryByText("Zoe")).toBeNull();
+    expect(listClubMembersForPinLookup).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Find PIN" }));
+    await waitFor(() => expect(listClubMembersForPinLookup).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Zoe")).toBeTruthy();
   });
 });
 

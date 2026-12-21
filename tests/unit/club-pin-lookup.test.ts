@@ -386,6 +386,48 @@ describe("Limiter / missing migration", () => {
       expect(h.rpcCalls.some((c) => c.name === "club_pin_lookup_reset")).toBe(false);
     }
   });
+
+  it("PL-MISSING-TABLE: an unapplied migration's missing column (42703) on the first read -> not available yet", async () => {
+    const missingColumn = {
+      code: "42703",
+      message: "column club_members.deactivation_kind does not exist",
+    };
+    {
+      const h = withSvc({ tables: { club_members: [{ data: null, error: missingColumn }] } });
+      expect(await getClubMemberPin(CLUB_A, TARGET)).toEqual({
+        success: false,
+        message: "PIN lookup is not available yet.",
+      });
+      expect(h.rpcCalls).toHaveLength(0);
+    }
+    {
+      const h = withSvc({ tables: { club_members: [{ data: null, error: missingColumn }] } });
+      expect(await listClubMembersForPinLookup(CLUB_A)).toEqual({
+        success: false,
+        message: "PIN lookup is not available yet.",
+        members: [],
+      });
+      expect(h.rpcCalls).toHaveLength(0);
+    }
+    {
+      // Message-only forms (no code) get the same classification.
+      const h = withSvc({
+        tables: {
+          club_members: [
+            {
+              data: null,
+              error: { message: "column club_members.deactivation_kind does not exist" },
+            },
+          ],
+        },
+      });
+      expect(await resetClubMemberPin(CLUB_A, TARGET)).toEqual({
+        success: false,
+        message: "PIN lookup is not available yet.",
+      });
+      expect(h.rpcCalls).toHaveLength(0);
+    }
+  });
 });
 
 describe("Reset", () => {
@@ -558,24 +600,35 @@ describe("PL-SESSION / PL-PERMS / migration SQL", () => {
     expect(src).not.toMatch(/function canManageTarget/);
   });
 
-  it("PL-PIN-EXISTS: the migration's PIN RPCs re-assert actor, target, hierarchy and distinct-pin in one statement", () => {
-    const sql = fs.readFileSync(
+  it("PL-PIN-EXISTS: the migration's PIN RPCs re-assert the actor role, target, hierarchy and distinct-pin in one statement", () => {
+    const base = fs.readFileSync(
       path.join(process.cwd(), "supabase/migrations/20261221000000_club_pin_lookup.sql"),
       "utf8"
     );
+    const aligned = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261221000001_club_pin_lookup_actor_admin.sql"
+      ),
+      "utf8"
+    );
     for (const name of ["club_pin_lookup_read", "club_pin_lookup_reset"]) {
-      expect(sql).toMatch(new RegExp(`function public\\.${name}`));
+      expect(base).toMatch(new RegExp(`function public\\.${name}`));
+      expect(aligned).toMatch(new RegExp(`function public\\.${name}`));
     }
-    expect(sql).toMatch(/a\.role in \('owner', 'admin'\)/);
-    expect(sql).toMatch(/a\.deactivation_kind is null/);
-    expect(sql).toMatch(/t\.deactivation_kind is null/);
-    expect(sql).toMatch(/p_actor_user_id = p\.id/);
-    expect(sql).toMatch(/a\.role = 'owner'/);
-    expect(sql).toMatch(/a\.role = 'admin' and t\.role = 'member'/);
-    expect(sql).toMatch(/p\.pin is distinct from p_new_pin/);
-    expect(sql).toMatch(/club_member_deactivate[\s\S]*p_deactivation_kind/);
-    expect(sql).toMatch(/grant execute on function public\.club_pin_lookup_read/);
-    expect(sql).toMatch(
+    // The final (aligned) bodies: actor is an active owner/admin; the actor's
+    // deactivation_kind is NOT filtered (getClubRole is the app-layer
+    // authority and is active-only — the first migration over-filtered it).
+    expect(aligned).toMatch(/a\.role in \('owner', 'admin'\)/);
+    expect(aligned).toMatch(/t\.deactivation_kind is null/);
+    expect(aligned).not.toMatch(/a\.deactivation_kind is null/);
+    expect(aligned).toMatch(/p_actor_user_id = p\.id/);
+    expect(aligned).toMatch(/a\.role = 'owner'/);
+    expect(aligned).toMatch(/a\.role = 'admin' and t\.role = 'member'/);
+    expect(aligned).toMatch(/p\.pin is distinct from p_new_pin/);
+    expect(base).toMatch(/club_member_deactivate[\s\S]*p_deactivation_kind/);
+    expect(base).toMatch(/grant execute on function public\.club_pin_lookup_read/);
+    expect(base).toMatch(
       /revoke all on function public\.club_pin_lookup_read[\s\S]*from public, anon, authenticated/
     );
   });

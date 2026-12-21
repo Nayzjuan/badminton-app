@@ -61,6 +61,18 @@ function logFailure(tag: string, err: unknown): void {
   console.error(`[club-pin-lookup] ${tag} failed:`, err);
 }
 
+/** Re-throw a PostgREST error with its SQL code preserved for classification. */
+function dbFailure(message: string, code?: string): Error {
+  const err = new Error(message) as Error & { code?: string };
+  if (code) err.code = code;
+  return err;
+}
+
+function isUnavailableError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  return isMissingTableError(err as { code?: string; message?: string });
+}
+
 /**
  * Steps 1-3. Returns null for every authz miss; DB helpers throw and the
  * exported action catches them into the uniform denial.
@@ -92,7 +104,7 @@ async function loadEligibleTargetRole(
     .eq("is_active", true)
     .is("deactivation_kind", null)
     .maybeSingle();
-  if (error) throw new Error(`club_members target: ${error.message}`);
+  if (error) throw dbFailure(`club_members target: ${error.message}`, error.code);
   return (data?.role as ClubRole | undefined) ?? null;
 }
 
@@ -205,7 +217,9 @@ export async function listClubMembersForPinLookup(
         .is("deactivation_kind", null)
         .order("id", { ascending: true })
         .range(offset, offset + PAGE - 1);
-      if (error) throw new Error(`listClubMembersForPinLookup members: ${error.message}`);
+      if (error) {
+        throw dbFailure(`listClubMembersForPinLookup members: ${error.message}`, error.code);
+      }
 
       const page = data ?? [];
       for (const row of page) {
@@ -229,7 +243,9 @@ export async function listClubMembersForPinLookup(
         .from("profiles")
         .select("id, display_name, skill_level, needs_rename")
         .in("id", chunk);
-      if (error) throw new Error(`listClubMembersForPinLookup profiles: ${error.message}`);
+      if (error) {
+        throw dbFailure(`listClubMembersForPinLookup profiles: ${error.message}`, error.code);
+      }
       for (const profile of data ?? []) {
         profileById.set(profile.id, {
           display_name: profile.display_name,
@@ -256,6 +272,9 @@ export async function listClubMembersForPinLookup(
 
     return { success: true, message: "OK", members };
   } catch (err) {
+    if (isUnavailableError(err)) {
+      return { success: false, message: UNAVAILABLE, members: [] };
+    }
     logFailure("listClubMembersForPinLookup", err);
     return { success: false, message: DENIED, members: [] };
   }
@@ -297,6 +316,9 @@ export async function getClubMemberPin(
     }
     return { success: true, message: "OK", pin: row.pin };
   } catch (err) {
+    if (isUnavailableError(err)) {
+      return { success: false, message: UNAVAILABLE };
+    }
     logFailure("getClubMemberPin", err);
     return denied();
   }
@@ -348,6 +370,9 @@ export async function resetClubMemberPin(
 
     return { success: false, message: RESET_FAILED_MESSAGE };
   } catch (err) {
+    if (isUnavailableError(err)) {
+      return { success: false, message: UNAVAILABLE };
+    }
     logFailure("resetClubMemberPin", err);
     return denied();
   }

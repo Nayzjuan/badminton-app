@@ -9,9 +9,9 @@ export function isRpcNotFound(error: { code?: string } | null): boolean {
 }
 
 /**
- * Returns true when a Supabase/PostgREST error means the relation is not in
- * the database (yet): SQLSTATE 42P01, or the PostgREST schema-cache miss
- * PGRST205 ("Could not find the table ... in the schema cache").
+ * Returns true when a Supabase/PostgREST error means the relation or a column
+ * it reads is not in the database (yet): SQLSTATE 42P01 / 42703, or the
+ * PostgREST schema-cache misses PGRST205 / PGRST204.
  *
  * Both are real: a direct Postgres error carries 42P01 while PostgREST serves
  * an absent table from a stale schema cache as PGRST205. The message fallback
@@ -19,10 +19,18 @@ export function isRpcNotFound(error: { code?: string } | null): boolean {
  */
 export function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false;
-  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  if (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    error.code === "42703" ||
+    error.code === "PGRST204"
+  ) {
+    return true;
+  }
   const msg = (error.message ?? "").toLowerCase();
   return (
     msg.includes("schema cache") ||
-    ((msg.includes("relation") || msg.includes("table")) && msg.includes("does not exist"))
+    ((msg.includes("relation") || msg.includes("table") || msg.includes("column")) &&
+      msg.includes("does not exist"))
   );
 }

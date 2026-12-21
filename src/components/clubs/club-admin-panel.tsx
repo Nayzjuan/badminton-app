@@ -45,6 +45,19 @@ const ROLE_BADGE_CLASS: Record<ClubRole, string> = {
   member: "bg-cc-bg-3 text-cc-t2 border border-cc-border",
 };
 
+/** Drop map entries whose player is no longer PIN-eligible/manageable. */
+function pruneMapToIds(map: Map<string, string>, ids: Set<string>): Map<string, string> {
+  let changed = false;
+  const next = new Map(map);
+  for (const id of map.keys()) {
+    if (!ids.has(id)) {
+      next.delete(id);
+      changed = true;
+    }
+  }
+  return changed ? next : map;
+}
+
 interface ClubAdminPanelProps {
   clubId: string;
   clubSlug: string;
@@ -201,6 +214,28 @@ export function ClubAdminPanel({
   for (const m of memberList) {
     const key = normalizeName(m.display_name);
     nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+
+  // A visible PIN must not resurrect when a row loses eligibility/manageability
+  // (Remove, Restore, a role change, or an admin-restored self-leaver) and later
+  // becomes eligible again. The timer was cancelled when its controls unmounted;
+  // the map entry would otherwise pass the old PIN straight back in.
+  const pinEligibleIds = new Set(
+    memberList
+      .filter(
+        (m) =>
+          m.is_active &&
+          m.deactivation_kind === null &&
+          (m.player_id === viewerId || canManageClubTarget(viewerRole, m.role))
+      )
+      .map((m) => m.player_id)
+  );
+  const pinEligibleKey = Array.from(pinEligibleIds).sort().join("|");
+  const [prevPinEligibleKey, setPrevPinEligibleKey] = useState(pinEligibleKey);
+  if (pinEligibleKey !== prevPinEligibleKey) {
+    setPrevPinEligibleKey(pinEligibleKey);
+    setVisiblePins((prev) => pruneMapToIds(prev, pinEligibleIds));
+    setGoogleMessages((prev) => pruneMapToIds(prev, pinEligibleIds));
   }
 
   function handleQueryChange(value: string) {

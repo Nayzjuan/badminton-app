@@ -51,6 +51,24 @@ export function ClubPinLookupSheet({
   const [googleMessages, setGoogleMessages] = useState<Map<string, string>>(new Map());
   const fetchSeq = useRef(0);
 
+  // Permission is re-computed by the server page and can flip via
+  // router.refresh(). If it goes false while the dialog is open, close and
+  // clear everything so a later re-promotion shows only the Find PIN button —
+  // never a stale open dialog, roster, or visible PIN from the old permission.
+  const [prevCanLookup, setPrevCanLookup] = useState(canLookupClubPins);
+  if (prevCanLookup !== canLookupClubPins) {
+    setPrevCanLookup(canLookupClubPins);
+    if (!canLookupClubPins) {
+      setOpen(false);
+      setQuery("");
+      setMembers([]);
+      setError(null);
+      setLoading(false);
+      setVisiblePins(new Map());
+      setGoogleMessages(new Map());
+    }
+  }
+
   const handlePinChange = useCallback((playerId: string, pin: string | null) => {
     setVisiblePins((prev) => {
       const next = new Map(prev);
