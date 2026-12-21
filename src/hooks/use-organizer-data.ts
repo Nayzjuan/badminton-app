@@ -25,7 +25,7 @@ import type { CapPhaseSignal } from "@/hooks/use-organizer-session";
 import type { MatchmakingResult } from "@/app/actions/matchmaking";
 import type { MatchActionCode } from "@/app/actions/_shared";
 import type { SwapResult, SwapMatchPlayersResult } from "@/app/actions/swap-player";
-import type { Court, Profile, QueueFullWithWaitTime, Session } from "@/types/database";
+import type { Court, Profile, QueueFullWithWaitTime, QueueStatus, Session } from "@/types/database";
 import { useOrganizerSession } from "@/hooks/use-organizer-session";
 import { useOrganizerCourts } from "@/hooks/use-organizer-courts";
 import { useOrganizerQueue } from "@/hooks/use-organizer-queue";
@@ -46,6 +46,12 @@ export interface UseOrganizerDataResult {
   session: Session;
   courts: Court[];
   queue: QueueFullWithWaitTime[];
+  /**
+   * The viewing organizer's own `queue_entries.status` across ALL statuses —
+   * including `playing`, which `v_queue_full_with_wait_time` omits. Null when
+   * absent or `left`. Drives the idle-only Join Queue CTA.
+   */
+  organizerQueueStatus: QueueStatus | null;
   /** All active matches (pending + in_progress). */
   activeMatches: EnrichedMatch[];
   /** Pending matches — formed but waiting for a court (on-deck). */
@@ -267,6 +273,7 @@ export function useOrganizerData(
 
   const {
     queue,
+    organizerQueueStatus,
     profiles,
     setProfiles,
     fetchQueue,
@@ -278,7 +285,8 @@ export function useOrganizerData(
     supabase,
     handleChannelStatus,
     handleChannelStatus,
-    onProfileChange
+    onProfileChange,
+    currentUserId
   );
 
   // Wire fetchQueue into the ref so useOrganizerMatches can call it.
@@ -333,6 +341,7 @@ export function useOrganizerData(
     session: liveSession,
     courts,
     queue,
+    organizerQueueStatus,
     activeMatches,
     onDeckMatches,
     draftMatches,

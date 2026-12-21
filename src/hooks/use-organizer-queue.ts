@@ -14,7 +14,7 @@ import {
   togglePlayerPause,
   removePlayerFromQueue as removePlayerFromQueueAction,
 } from "@/app/actions/queue";
-import type { Profile, QueueFullWithWaitTime } from "@/types/database";
+import type { Profile, QueueFullWithWaitTime, QueueStatus } from "@/types/database";
 import { PUBLIC_PROFILE_COLUMNS } from "@/types/database";
 
 /**
@@ -65,9 +65,22 @@ export function useOrganizerQueue(
    * The composer uses this to also trigger fetchActiveMatches so match cards
    * reflect updated skill levels without waiting for the next match change event.
    */
-  onProfileChange?: () => void
+  onProfileChange?: () => void,
+  /**
+   * The viewing organizer's own player id. When set, every queue refresh also
+   * reads their `queue_entries` row across ALL statuses. The display view
+   * (`v_queue_full_with_wait_time`) drops `playing` rows, so list membership
+   * alone cannot tell "on court" from "idle".
+   */
+  organizerPlayerId?: string
 ): {
   queue: QueueFullWithWaitTime[];
+  /**
+   * The organizer's own `queue_entries.status`, including `playing` (which the
+   * display view omits). Null when they have no row, their row is `left`, or
+   * it has not been read yet.
+   */
+  organizerQueueStatus: QueueStatus | null;
   profiles: Map<string, Profile>;
   setProfiles: React.Dispatch<React.SetStateAction<Map<string, Profile>>>;
   fetchQueue: () => Promise<void>;
@@ -76,6 +89,12 @@ export function useOrganizerQueue(
   pausePlayer: (playerId: string, isPaused: boolean) => Promise<{ error?: string }>;
 } {
   const [queue, setQueue] = useState<QueueFullWithWaitTime[]>([]);
+  // Own membership, read alongside the display view. The view drops `playing`
+  // rows, so "not in the queue list" is not "idle". Committed under the SAME
+  // seq guard as the view, so a queue transition (e.g. waiting → playing in a
+  // live swap) cannot land on one source before the other and paint a false
+  // "Join Queue" banner.
+  const [organizerQueueStatus, setOrganizerQueueStatus] = useState<QueueStatus | null>(null);
   const [profiles, setProfiles] = useState<Map<string, Profile>>(new Map());
   const [loading, setLoading] = useState(true);
 
@@ -90,7 +109,7 @@ export function useOrganizerQueue(
     // Fetch waiting + drafted + on_deck players. on_deck/drafted rows are
     // visible but non-selectable in the organizer UI; only waiting rows feed
     // the matchmaking engine (engine reads v_queue_with_wait_time separately).
-    const { data, error } = await supabase
+    const viewQuery = supabase
       .from("v_queue_full_with_wait_time")
       .select("*")
       .eq("session_id", sessionId)
@@ -98,6 +117,20 @@ export function useOrganizerQueue(
       .order("status_priority", { ascending: true })
       .order("games_played", { ascending: true })
       .order("joined_at", { ascending: true });
+
+    // The organizer's own row across ALL statuses. `v_queue_full_with_wait_time`
+    // excludes `playing` on purpose, so it cannot be the only "am I
+    // participating?" source for the Join Queue banner.
+    const ownQuery = organizerPlayerId
+      ? supabase
+          .from("queue_entries")
+          .select("status")
+          .eq("session_id", sessionId)
+          .eq("player_id", organizerPlayerId)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null });
+
+    const [{ data, error }, own] = await Promise.all([viewQuery, ownQuery]);
 
     if (mySeq !== fetchQueueSeq.current) return;
 
@@ -122,7 +155,12 @@ export function useOrganizerQueue(
       }
     }
     setQueue(data);
-  }, [supabase, sessionId]);
+    if (!own.error) {
+      const status = own.data?.status ?? null;
+      // `left` is the same as absent for "is participating?" purposes.
+      setOrganizerQueueStatus(status === "left" ? null : status);
+    }
+  }, [supabase, sessionId, organizerPlayerId]);
 
   // Auth recovery → refetch, so an organizer whose token died mid-session
   // gets the live panel back the moment the session refreshes.
@@ -235,6 +273,7 @@ export function useOrganizerQueue(
 
   return {
     queue,
+    organizerQueueStatus,
     profiles,
     setProfiles,
     fetchQueue,

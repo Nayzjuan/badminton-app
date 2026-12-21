@@ -13,6 +13,14 @@
 
 ---
 
+## Pair-repeat rules — shipped on `feat/pair-repeat-rules`
+
+Archived from `MEMORY.md` after organizer Join Queue fix. Owner picked **R1 as same-slot preference**. `composeEngineProposal` yields a rematch from the rested pool (`rematchFallback`); rest is not waived (that skipped the XC-1 pull). Replay vs `pair-rules-baseline`: rematches 564.8 → 265.2; over-cap 137 → 61.8; stalls 30 → 30.6; sit-outs 0. Residual: mixed-level 13.6 → 36.8. Shipped via PR #103.
+
+## PIN reconnect SQL — applied (`20261105153258`) — closed in MEMORY.md
+
+`migrate_player_identity` on `usxftpexoimletqmrggb` is `SECURITY DEFINER` (`prosecdef=true`, `search_path=public, pg_temp`, ACL `{postgres=X/postgres,service_role=X/postgres}`). Stamp `20261105153258` / `migrate_identity_reconnect_fkeys` (repo file `20261105000000`). Stelle can PIN-reconnect; the RPC is the unblock. Diagnose query: `supabase/data-fixes/20261105_stelle_reconnect_diagnose.sql`. TS RPC-error logging ships with PR #104 on merge to `main`. Duplicate of the Stelle lockout entry below; removed from `MEMORY.md` because it was closed current-state.
+
 ## PIN reconnect SQL (Stelle lockout) — applied 2026-11-05
 
 Was OPEN/UNAPPLIED in `MEMORY.md`. Correct PIN matched; `migrate_player_identity` then failed because live RPC was INVOKER. Applied `20261105000000_migrate_identity_reconnect_fkeys.sql` via MCP `apply_migration` on `usxftpexoimletqmrggb`. Prod stamp `20261105153258` / `migrate_identity_reconnect_fkeys`. `prosecdef=true`; no-CASCADE club FKs fatal; organizer tombstone stays `needs_rename=true`; same-name+same-PIN ghosts flagged. Diagnose: `supabase/data-fixes/20261105_stelle_reconnect_diagnose.sql`.

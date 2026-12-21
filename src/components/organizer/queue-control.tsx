@@ -69,6 +69,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { QueueFullWithWaitTime, SkillLevel, Profile } from "@/types/database";
 import type { HeldQueueChip } from "@/lib/cross-court/derive-held-state";
+import { shouldShowOrganizerJoinQueue } from "@/lib/organizer-join-queue";
 
 // Re-export constant for clarity in this file.
 const REQUIRED_PLAYERS = PLAYERS_PER_MATCH; // 4
@@ -87,13 +88,28 @@ interface QueueControlProps {
   onRemoveFromQueue: (playerId: string) => Promise<{ error?: string }>;
   onPausePlayer: (playerId: string, isPaused: boolean) => Promise<{ error?: string }>;
   /**
-   * The organizer's own player_id. When provided, a "Join Queue" nudge is
-   * shown whenever the organizer is not already in the queue. Lets the
-   * organizer play in their own session without switching devices.
+   * The organizer's own player_id. When provided with onJoinQueue, a
+   * "Join Queue" nudge is shown only when they are idle: not in this
+   * queue list (waiting / drafted / on_deck) AND not on any active
+   * match roster. Playing is omitted from the queue view, so roster
+   * membership is what keeps the CTA off while they are on court.
    */
   organizerPlayerId?: string;
   /** Called when the organizer clicks "Join Queue". */
   onJoinQueue?: () => Promise<void>;
+  /**
+   * True when the organizer is on a pending (draft / on-deck) or
+   * in_progress roster. Independent of the queue list — that view
+   * drops `playing` rows on purpose.
+   */
+  organizerOnRoster?: boolean;
+  /**
+   * True when the organizer holds a non-left `queue_entries` row at ANY
+   * status — including `playing`, which the Match Control queue list omits.
+   * Read from `queue_entries` (not the view) so a waiting → playing
+   * transition cannot expose an idle-looking gap before the roster refetch.
+   */
+  organizerHasQueueEntry?: boolean;
   /**
    * Monotonic counter from useOrganizerData — ticks on every matches /
    * match_players realtime event and after each committed-match mutation.
@@ -121,6 +137,8 @@ export function QueueControl({
   onPausePlayer,
   organizerPlayerId,
   onJoinQueue,
+  organizerOnRoster = false,
+  organizerHasQueueEntry,
   matchesRevision = 0,
   capSaturationActive = false,
   capSaturationReason = null,
@@ -347,9 +365,13 @@ export function QueueControl({
     if (result?.error) toast.error(result.error);
   }
 
-  // Is the organizer already in the queue (any status)?
-  const organizerInQueue =
-    !!organizerPlayerId && queue.some((q) => q.player_id === organizerPlayerId);
+  const showJoinNudge = shouldShowOrganizerJoinQueue({
+    organizerPlayerId,
+    hasJoinHandler: Boolean(onJoinQueue),
+    queuePlayerIds: queue.map((q) => q.player_id),
+    rosterPlayerIds: organizerOnRoster && organizerPlayerId ? [organizerPlayerId] : [],
+    organizerHasQueueEntry,
+  });
 
   // Sort: locked (on_deck/drafted) always float to the top; paused waiting
   // players sink to the bottom; everything else preserves view order.
@@ -524,11 +546,10 @@ export function QueueControl({
       )}
 
       {/* Organizer self-join nudge ─────────────────────────────
-          Shown only when: organizerPlayerId is provided AND the
-          organizer is not already in the queue.
-          Lets the organizer play in their own session from the
-          same device without needing to navigate to the player view. */}
-      {organizerPlayerId && onJoinQueue && !organizerInQueue && (
+          Idle only: not in this list AND not on a live roster.
+          Playing drops out of the queue view; organizerOnRoster is
+          what keeps this banner off while they are on court. */}
+      {showJoinNudge && (
         <div className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-950/20">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
