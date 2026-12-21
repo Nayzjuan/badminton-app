@@ -93,6 +93,11 @@ function makeSupabase() {
       const ops: string[] = [];
       db.queries.push({ table, ops });
       let profileIds: string[] = [];
+      // The fake honours the queue_entries filters so a regression that
+      // narrows the own-row read to e.g. status='waiting' is observable here:
+      // it would return null instead of the playing row.
+      const eqs: Array<[string, unknown]> = [];
+      const ins: Array<[string, string[]]> = [];
       const chain: Record<string, unknown> = {
         select: (cols: string) => {
           ops.push(`select:${cols}`);
@@ -100,10 +105,12 @@ function makeSupabase() {
         },
         eq: (col: string, val: unknown) => {
           ops.push(`eq:${col}=${String(val)}`);
+          eqs.push([col, val]);
           return chain;
         },
         in: (col: string, vals: string[]) => {
           ops.push(`in:${col}`);
+          ins.push([col, vals]);
           profileIds = vals;
           return chain;
         },
@@ -114,7 +121,20 @@ function makeSupabase() {
         maybeSingle: () => {
           ops.push("maybeSingle");
           if (table === "queue_entries") {
-            return Promise.resolve({ data: db.ownRow, error: db.ownError });
+            const row = db.ownRow;
+            const matchesEq = eqs.every(([col, val]) => {
+              if (col === "status") return row?.status === val;
+              if (col === "session_id") return val === SESSION_ID;
+              if (col === "player_id") return val === ORG;
+              return true;
+            });
+            const matchesIn = ins.every(
+              ([col, vals]) => col !== "status" || (row !== null && vals.includes(row.status))
+            );
+            return Promise.resolve({
+              data: row !== null && matchesEq && matchesIn ? row : null,
+              error: db.ownError,
+            });
           }
           return Promise.resolve({ data: null, error: null });
         },
@@ -196,6 +216,11 @@ describe("useOrganizerQueue — organizerQueueStatus (own queue_entries row)", (
     expect(own!.ops).toContain(`eq:session_id=${SESSION_ID}`);
     expect(own!.ops).toContain(`eq:player_id=${ORG}`);
     expect(own!.ops).toContain("maybeSingle");
+    // ALL statuses must be read — a status filter would drop a playing
+    // organizer from the own-row read and reopen the transition flash.
+    expect(own!.ops.some((op) => op.startsWith("eq:status=") || op.startsWith("in:status"))).toBe(
+      false
+    );
   });
 
   it("OJM-2: live-swap-in — the view drops the playing organizer before the roster refetch, yet no banner shows", async () => {
