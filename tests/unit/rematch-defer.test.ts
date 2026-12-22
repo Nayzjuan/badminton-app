@@ -385,8 +385,12 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "in_use" }],
       tail: [
-        { data: [], error: null }, // pending-fresh (no court needs a match)
-        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+        // Task 4 escape hold first reads the FRESH deferral state: pending-fresh
+        // (no ready published → no court needs a match) then in_progress: 1.
+        { data: [], error: null },
+        { data: [{ id: "live-1" }], error: null },
+        // hasFeedableCapacity → false (no spare; escape hold skipped), then defer.
+        { data: [], error: null },
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);
@@ -407,9 +411,9 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "available" }],
       tail: [
-        { data: [], error: null }, // pending-fresh: 0 ready published
+        { data: [], error: null }, // pending-fresh: 0 ready published (court available → needs a match)
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
-        { data: [], error: null }, // hasFeedableCapacity → false (hold skipped)
+        { data: [], error: null }, // hasFeedableCapacity → false (no spare; ordinary hold skipped)
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);
@@ -448,9 +452,9 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "in_use" }],
       tail: [
-        { data: [], error: null }, // pending-fresh
-        { data: [], error: null }, // no in_progress matches
-        { data: [], error: null }, // hasFeedableCapacity → false
+        { data: [], error: null }, // pending-fresh (no ready published)
+        { data: [], error: null }, // no in_progress matches → not the deferral state
+        { data: [], error: null }, // hasFeedableCapacity → false (no spare; ordinary hold skipped)
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);

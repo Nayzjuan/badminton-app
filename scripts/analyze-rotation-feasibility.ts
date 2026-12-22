@@ -2,7 +2,7 @@
  * Rotation freshness — draft-moment feasibility analysis (read-only).
  *
  * Supersedes the machine-local `.replay-cache/analyze-rotation-4.mjs` (Task 0 of
- * docs/plans/ROTATION_FRESHNESS_IMPLEMENTATION.md). For every engine draft in the
+ * docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md). For every engine draft in the
  * evidence window it reconstructs, from production history:
  *
  *   - whether a clean four (zero immediate-rematch pairs) was skill-legal,

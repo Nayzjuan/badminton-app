@@ -556,9 +556,28 @@ export function pullImprovesFreshness(
   baseStaleness: number,
   augStaleness: number,
   baseOverCap = 0,
-  overCap = 0
+  overCap = 0,
+  /**
+   * Immediate-rematch pairs in the waiting-only four this reach has to beat
+   * (Task 4 / escape holds). `wantsFresherFour` misses a rematch made only of
+   * former partners now facing each other: forcedRepeat false, staleness 0,
+   * over-cap 0 — yet still a rematch fallback. Passing `baseRematchPairs` lets
+   * a clean augmented four beat it. Default 0 = the pre-Task-4 predicate.
+   */
+  baseRematchPairs = 0,
+  /**
+   * Immediate-rematch pairs in the augmented four. Always 0 when the R1 flag
+   * is on (candidates with any immediate rematch are rejected before this
+   * predicate); passed explicitly so the rule is testable on its own.
+   */
+  augRematchPairs = 0
 ): boolean {
-  return forcedRepeat === true || augStaleness < baseStaleness || overCap < baseOverCap;
+  return (
+    forcedRepeat === true ||
+    augRematchPairs < baseRematchPairs ||
+    augStaleness < baseStaleness ||
+    overCap < baseOverCap
+  );
 }
 
 /**
@@ -1599,6 +1618,13 @@ export function buildCrossCourtProposal(
     flags?: PairRuleFlags;
     /** Over-cap count of the waiting-only four. 0 when R2 is off. */
     baseOverCap?: number;
+    /**
+     * Immediate-rematch pairs in the waiting-only four (Task 4 / escape holds).
+     * Passed through to `pullImprovesFreshness` so a clean four beats a rematch
+     * fallback even when opponent staleness is already 0. Default 0 = no change
+     * to the pre-Task-4 reach.
+     */
+    baseRematchPairs?: number;
   }
 ): CrossCourtPick | null {
   if (pool.length < 3 || bodies.length === 0) return null;
@@ -1610,6 +1636,7 @@ export function buildCrossCourtProposal(
   let best: (CrossCourtPick & { overCap: number }) | null = null;
   const r2 = args.flags?.sharedGamesPreference === true;
   const baseOverCap = r2 ? (args.baseOverCap ?? 0) : 0;
+  const baseRematchPairs = args.baseRematchPairs ?? 0;
 
   // The inner runAlgorithm calls below each get a pool of exactly 4, and
   // getEffectiveLookback(4) is 2 — far shorter than the 4–7 the real waiting
@@ -1695,13 +1722,20 @@ export function buildCrossCourtProposal(
           ? countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts)
           : 0;
         if (overCap > baseOverCap) continue;
+        const augRematchPairs = countImmediateRematchPairs(
+          fourIds,
+          args.lastOpponents,
+          args.lastPartners ?? new Map()
+        );
         if (
           !pullImprovesFreshness(
             args.forcedRepeat,
             args.baseStaleness,
             staleness,
             baseOverCap,
-            overCap
+            overCap,
+            baseRematchPairs,
+            augRematchPairs
           )
         ) {
           continue;
