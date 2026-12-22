@@ -24,10 +24,22 @@
 // count is "times already paired this session, including a live match and an
 // unpublished draft". PRIOR count: it never includes the match currently being
 // built. Last-sides are session-wide so the either-rule can see bench players.
+//
+// FRESHER-FOUR SUGGESTION. The positive remedy for the one case the warnings
+// cannot fix themselves: a full four that still contains a last-game pair.
+// `findFresherFourSuggestion` searches for ONE bench-for-slot replacement that
+// leaves zero last-game pairs and respects the engine's skill window and hard
+// partnership cap. It never mutates the selection; the UI applies a suggestion
+// only on an explicit tap.
 // ============================================================
 
 import { isImmediateRematchPair, pairKey } from "@/lib/matchmaking-core";
-import { MAX_OPPONENT_REPEATS, MAX_PARTNERSHIP_REPEATS, MAX_SHARED_GAMES } from "@/lib/constants";
+import {
+  MAX_OPPONENT_REPEATS,
+  MAX_PARTNERSHIP_REPEATS,
+  MAX_SHARED_GAMES,
+  SKILL_VARIANCE_MAX,
+} from "@/lib/constants";
 
 /** Four positional slots: [A1, A2, B1, B2]. null = free. */
 export type Slots = (string | null)[];
@@ -454,4 +466,169 @@ export function hasCleanAlternative(
     deriveCandidateMarkers(slots, candidateIds, counts, thresholds).map((m) => m.playerId)
   );
   return candidateIds.some((id) => !flagged.has(id));
+}
+
+// ── Fresher-four suggestion ────────────────────────────────────
+// Rule-driven, not score-driven: the organizer has already chosen the four,
+// so the only question is whether a legal fresher four is waiting. The search
+// does not reuse the engine's cost model — it checks the hard constraints the
+// engine would enforce (zero last-game pairs, ±SKILL_VARIANCE_MAX spread, and
+// both same-team partnerships under MAX_PARTNERSHIP_REPEATS) and returns the
+// first legal one-for-one swap in a deterministic order.
+
+/** A one-for-one replacement from the waiting bench into a positional slot. */
+export type FresherFourSuggestion = {
+  /** Slot whose occupant leaves; the incoming player takes the same team/slot. */
+  slotIndex: number;
+  outPlayerId: string;
+  inPlayerId: string;
+};
+
+/**
+ * `applicable` is true ONLY when the selection is a full, distinct four AND
+ * contains at least one last-game pair — the only state in which the UI shows
+ * either the swap or the "No fresher group is waiting." message.
+ * `suggestion` is null when applicable but no legal swap exists.
+ */
+export type FresherFourLookup = {
+  applicable: boolean;
+  suggestion: FresherFourSuggestion | null;
+};
+
+export const EMPTY_FRESHER_FOUR: FresherFourLookup = {
+  applicable: false,
+  suggestion: null,
+};
+
+/** True when the selected players include any last-game pair. */
+function slotsHaveLastGamePair(slots: Slots, counts: PairCounts): boolean {
+  const ids = normalize(slots).filter((x): x is string => !!x);
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      if (isLastGamePair(counts, ids[i], ids[j])) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Is `next` a four the engine would seat without a last-game pair, a
+ * skill-window breach, or a partnership-cap override?
+ *
+ * Every pair of the four is checked for last-game history, not only the
+ * outgoing slot's pairs: that covers a last-game opponent across the net AND
+ * last-game partners on the same team in one rule, and it is what "ZERO
+ * last-game pairs" means. The skill check is the same max−min <= variance
+ * invariant `isGroupValid` enforces on ScoredPlayer rows; taking a
+ * `skill_level_int` map here keeps this module free of engine row types.
+ * Both same-team pairs must be strictly under the hard partnership cap — the
+ * untouched team too, because suggesting a four with a capped team would be a
+ * four the engine itself refuses to seat.
+ */
+function isLegalFresherFour(
+  next: Slots,
+  skillById: ReadonlyMap<string, number>,
+  counts: PairCounts,
+  maxSkillVariance: number,
+  maxPartnershipRepeats: number
+): boolean {
+  const ids = next.filter((x): x is string => !!x);
+  if (ids.length !== SLOT_COUNT) return false;
+
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      if (isLastGamePair(counts, ids[i], ids[j])) return false;
+    }
+  }
+
+  let minSkill = Infinity;
+  let maxSkill = -Infinity;
+  for (const id of ids) {
+    const skill = skillById.get(id);
+    if (skill === undefined || !Number.isFinite(skill)) return false;
+    if (skill < minSkill) minSkill = skill;
+    if (skill > maxSkill) maxSkill = skill;
+  }
+  if (maxSkill - minSkill > maxSkillVariance) return false;
+
+  const teamPairs: Array<[string, string]> = [
+    [next[0] as string, next[1] as string],
+    [next[2] as string, next[3] as string],
+  ];
+  for (const [a, b] of teamPairs) {
+    if ((counts.partnerships.get(pairKey(a, b)) ?? 0) >= maxPartnershipRepeats) return false;
+  }
+
+  return true;
+}
+
+/**
+ * "Suggest a fresher four": find one bench-for-slot swap that removes EVERY
+ * last-game pair from the full selection.
+ *
+ * Deterministic by construction, with no sort of its own: slots are tried in
+ * positional order (A1, A2, B1, B2), and for each slot the caller's candidate
+ * order (the queue's waiting order) decides the tie. The first legal swap wins,
+ * so the same inputs always produce the same suggestion.
+ *
+ * The outgoing player is not chosen from the last-game pairs directly; every
+ * slot is tried and each RESULTING four is validated. That automatically
+ * handles one player who is part of two last-game pairs (only they can clear
+ * both), and rejects a swap that leaves a pair among the untouched three.
+ *
+ * `candidateIds` must already be the selectable bench: waiting, not paused,
+ * not selected. Selected ids are skipped defensively. A duplicate candidate is
+ * tried once. A player without a finite skill entry is unverifiable and cannot
+ * form a legal swap.
+ *
+ * Pure: inputs are never mutated. Returns `{ applicable: false }` for anything
+ * other than a full, distinct four containing a last-game pair.
+ */
+export function findFresherFourSuggestion(args: {
+  slots: Slots;
+  /** Selectable bench in display order: waiting, not paused, not selected. */
+  candidateIds: string[];
+  /** skill_level_int by player id, for the selected four and the bench. */
+  skillById: ReadonlyMap<string, number>;
+  counts: PairCounts;
+  /** Defaults to the engine's SKILL_VARIANCE_MAX. */
+  maxSkillVariance?: number;
+  /** Defaults to the engine's MAX_PARTNERSHIP_REPEATS. */
+  maxPartnershipRepeats?: number;
+}): FresherFourLookup {
+  const { slots, candidateIds, skillById, counts } = args;
+  const maxSkillVariance = args.maxSkillVariance ?? SKILL_VARIANCE_MAX;
+  const maxPartnershipRepeats = args.maxPartnershipRepeats ?? MAX_PARTNERSHIP_REPEATS;
+
+  const s = normalize(slots);
+  const selectedIds = s.filter((x): x is string => !!x);
+  if (selectedIds.length !== SLOT_COUNT || new Set(selectedIds).size !== SLOT_COUNT) {
+    return EMPTY_FRESHER_FOUR;
+  }
+  if (!slotsHaveLastGamePair(s, counts)) return EMPTY_FRESHER_FOUR;
+
+  const selectedSet = new Set(selectedIds);
+  const seen = new Set<string>();
+  const bench: string[] = [];
+  for (const id of candidateIds) {
+    if (selectedSet.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    bench.push(id);
+  }
+
+  for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex++) {
+    const outPlayerId = s[slotIndex] as string;
+    for (const inPlayerId of bench) {
+      const next: Slots = [...s];
+      next[slotIndex] = inPlayerId;
+      if (isLegalFresherFour(next, skillById, counts, maxSkillVariance, maxPartnershipRepeats)) {
+        return {
+          applicable: true,
+          suggestion: { slotIndex, outPlayerId, inPlayerId },
+        };
+      }
+    }
+  }
+
+  return { applicable: true, suggestion: null };
 }
