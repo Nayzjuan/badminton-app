@@ -35,6 +35,7 @@ import { computeMetrics, meanMetrics, type SessionMetrics } from "./replay/metri
 import type { ReplayDiagnostics, SessionFixture } from "./replay/types";
 import {
   isFreshnessRefreshEnabled,
+  isLeastRematchFallbackEnabled,
   isNoImmediateRematchEnabled,
   isSharedGamesPreferenceEnabled,
 } from "../src/lib/matchmaking-slots";
@@ -76,6 +77,7 @@ type Args = {
   freshness: boolean | undefined;
   noImmediateRematch: boolean | undefined;
   sharedGamesPreference: boolean | undefined;
+  leastRematchFallback: boolean | undefined;
   jitter: number;
 };
 
@@ -95,6 +97,7 @@ function parseArgs(argv: string[]): Args {
     freshness: undefined,
     noImmediateRematch: undefined,
     sharedGamesPreference: undefined,
+    leastRematchFallback: undefined,
     jitter: 0,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -108,6 +111,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === "--freshness") args.freshness = parseOnOff(argv[++i]);
     else if (a === "--no-rematch") args.noImmediateRematch = parseOnOff(argv[++i]);
     else if (a === "--shared-pref") args.sharedGamesPreference = parseOnOff(argv[++i]);
+    else if (a === "--least-rematch") args.leastRematchFallback = parseOnOff(argv[++i]);
     else if (a === "--session") {
       const id = argv[++i];
       if (id) args.sessions.push(id);
@@ -125,6 +129,7 @@ function parseArgs(argv: string[]): Args {
           "  --freshness on|off   override MATCHMAKING_FRESHNESS_REFRESH",
           "  --no-rematch on|off  override MATCHMAKING_NO_IMMEDIATE_REMATCH",
           "  --shared-pref on|off override MATCHMAKING_SHARED_GAMES_PREFERENCE",
+          "  --least-rematch on|off override MATCHMAKING_LEAST_REMATCH_FALLBACK",
         ].join("\n")
       );
       process.exit(0);
@@ -144,6 +149,7 @@ type SavedRunFlags = {
   freshness: boolean;
   noImmediateRematch: boolean;
   sharedGamesPreference: boolean;
+  leastRematchFallback: boolean;
   draftQueue: boolean;
   /** Optional so baselines saved before this flag existed still load. */
   noPromoteAfterFill?: boolean;
@@ -304,6 +310,8 @@ function printSession(
       `${diagnostics.noMatchEvents} no-match (${diagnostics.capSaturationEvents} cap-saturated)`
     );
   if (diagnostics.thinPoolEvents > 0) notes.push(`${diagnostics.thinPoolEvents} thin-pool skip(s)`);
+  if (diagnostics.leastRematchRefreshes > 0)
+    notes.push(`${diagnostics.leastRematchRefreshes} least-rematch refresh(es)`);
   if (engineLogLines > 0) notes.push(`${engineLogLines} engine log line(s) suppressed`);
   if (notes.length > 0) console.log(D(`\n  Engine diagnostics: ${notes.join(" · ")}`));
 
@@ -374,6 +382,7 @@ function emptyDiagnostics(): ReplayDiagnostics {
     wrapperMs: [],
     noMatchByReason: {},
     lessRepeatedRefreshes: 0,
+    leastRematchRefreshes: 0,
     restWaivedRetries: 0,
     rematchFallbacks: 0,
   };
@@ -406,6 +415,7 @@ function meanDiagnostics(all: ReplayDiagnostics[]): ReplayDiagnostics {
     wrapperMs: all.flatMap((d) => d.wrapperMs),
     noMatchByReason,
     lessRepeatedRefreshes: pick((d) => d.lessRepeatedRefreshes),
+    leastRematchRefreshes: pick((d) => d.leastRematchRefreshes ?? 0),
     restWaivedRetries: pick((d) => d.restWaivedRetries),
     rematchFallbacks: pick((d) => d.rematchFallbacks ?? 0),
   };
@@ -505,6 +515,11 @@ function printComparison(current: SavedRun, previous: SavedRun) {
         prev: ad.draftWaits?.length ? Math.max(...ad.draftWaits) : 0,
         cur: bd.draftWaits?.length ? Math.max(...bd.draftWaits) : 0,
       },
+      {
+        label: "leastRematchRefreshes",
+        prev: ad.leastRematchRefreshes ?? 0,
+        cur: bd.leastRematchRefreshes ?? 0,
+      },
       { label: "cycle avg", prev: a.avgCycleMin, cur: b.avgCycleMin },
       { label: "cycle p90", prev: a.p90CycleMin, cur: b.p90CycleMin },
       { label: "cycle max", prev: a.maxCycleMin, cur: b.maxCycleMin },
@@ -564,6 +579,7 @@ async function main() {
     freshness: args.freshness ?? isFreshnessRefreshEnabled(),
     noImmediateRematch: args.noImmediateRematch ?? isNoImmediateRematchEnabled(),
     sharedGamesPreference: args.sharedGamesPreference ?? isSharedGamesPreferenceEnabled(),
+    leastRematchFallback: args.leastRematchFallback ?? isLeastRematchFallbackEnabled(),
     draftQueue: args.draftQueue,
     noPromoteAfterFill: args.noPromoteAfterFill,
     jitter: args.jitter,
@@ -584,6 +600,7 @@ async function main() {
       `  flags: freshness=${flags.freshness ? "on" : "off"}` +
         ` no-rematch=${flags.noImmediateRematch ? "on" : "off"}` +
         ` shared-pref=${flags.sharedGamesPreference ? "on" : "off"}` +
+        ` least-rematch=${flags.leastRematchFallback ? "on" : "off"}` +
         ` draft-queue=${flags.draftQueue ? "on" : "off"}` +
         ` no-promote-after-fill=${flags.noPromoteAfterFill ? "on" : "off"}` +
         ` jitter=${flags.jitter}`
@@ -620,6 +637,7 @@ async function main() {
       freshness: flags.freshness,
       noImmediateRematch: flags.noImmediateRematch,
       sharedGamesPreference: flags.sharedGamesPreference,
+      leastRematchFallback: flags.leastRematchFallback,
     };
     let replayMetrics: SessionMetrics;
     let diagnostics: ReplayDiagnostics;

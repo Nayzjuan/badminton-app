@@ -30,7 +30,11 @@ const SKILL: SkillLevel[] = [
   "advanced",
 ];
 
-const R1: PairRuleFlags = { noImmediateRematch: true, sharedGamesPreference: false };
+const R1: PairRuleFlags = {
+  noImmediateRematch: true,
+  sharedGamesPreference: false,
+  leastRematchFallback: false,
+};
 
 function player(
   id: string,

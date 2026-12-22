@@ -113,6 +113,8 @@ export type ReplayDiagnostics = {
   noMatchByReason: Record<string, number>;
   /** Served fours replaced by the shared-games preference (R2). */
   lessRepeatedRefreshes: number;
+  /** Served fours re-picked with fewer rematch pairs by the least-rematch fallback. */
+  leastRematchRefreshes: number;
   /** Times the rest filter was waived for an R1 retry. */
   restWaivedRetries: number;
   /** Times R1 yielded a rematch because no clean four existed. */
@@ -126,6 +128,8 @@ export type ReplayOptions = {
   noImmediateRematch?: boolean;
   /** Override MATCHMAKING_SHARED_GAMES_PREFERENCE for this run. */
   sharedGamesPreference?: boolean;
+  /** Override MATCHMAKING_LEAST_REMATCH_FALLBACK for this run. */
+  leastRematchFallback?: boolean;
   /** Compose ahead like runEngineInternal instead of seating on court-free. */
   draftQueue?: boolean;
   /**
