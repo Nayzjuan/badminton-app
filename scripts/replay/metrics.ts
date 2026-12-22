@@ -31,6 +31,25 @@ export type SessionMetrics = {
   /** Back-to-back games that shared the same partner. */
   consecutivePartnerRepeats: number;
   consecutivePartnerRate: number;
+  /**
+   * Immediate-rematch pairs served, counted per PAIR per match: each of the
+   * six pairs in a four is one if either member shared the other's immediately
+   * previous match (partner or opponent). Unlike consecutiveOpponentRepeats
+   * this is not split-aware and is not a per-player count — it is the count
+   * the least-repeated fallback ranks a four by. A match with one returning
+   * pair contributes 1; a match where two returning pairs appear contributes 2.
+   */
+  rematchPairsServed: number;
+  /** Matches containing at least one immediate-rematch pair. */
+  rematchMatches: number;
+  /**
+   * Court-minutes with no match running across the session window [0, horizon]:
+   * `courtCount × horizon − match-minutes`. Needs a fixture context (court count
+   * + horizon); 0 when the caller did not supply one. Includes pre-first-serve
+   * idle time — constant for a given fixture, so before/after deltas are still
+   * the change in idle caused by the engine.
+   */
+  courtIdleMinutes: number;
   /** Back-to-back games sharing all 3 other players — an identical foursome. */
   consecutiveThreeOfFour: number;
   /** Back-to-back games carrying ≥2 of the other 3 players — the owner's complaint. */
@@ -112,8 +131,68 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
-export function computeMetrics(matches: PlayedMatch[], rosterSize: number): SessionMetrics {
+/** Fixture facts court-idle needs; omit when only the match list is available. */
+export type MetricsCourtContext = {
+  courtCount: number;
+  horizonMin: number;
+};
+
+/**
+ * Count immediate-rematch PAIRS served across the match list.
+ *
+ * Reconstructed from the match list alone, so the real session and the replay
+ * are scored by identical code: for each match in start order, each of the six
+ * pairs is a rematch when either member shared the other's previous match
+ * (same or opposite side). First games contribute nothing. This mirrors
+ * `isImmediateRematchPair` / `countImmediateRematchPairs` — both sides count.
+ */
+function countRematchPairs(matches: PlayedMatch[]): { pairs: number; matches: number } {
+  const ordered = [...matches].sort((a, b) => a.startMin - b.startMin || a.seq - b.seq);
+  const lastRoster = new Map<string, Set<string>>();
+  let pairs = 0;
+  let matchesWithRematch = 0;
+  for (const m of ordered) {
+    const ids = [...m.teamA, ...m.teamB];
+    let n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        if (lastRoster.get(ids[i])?.has(ids[j]) || lastRoster.get(ids[j])?.has(ids[i])) n++;
+      }
+    }
+    if (n > 0) {
+      pairs += n;
+      matchesWithRematch++;
+    }
+    const roster = new Set(ids);
+    for (const id of ids) lastRoster.set(id, roster);
+  }
+  return { pairs, matches: matchesWithRematch };
+}
+
+/**
+ * Court-minutes with no match running in [0, horizon]. Match intervals are
+ * clipped to the window: a match that starts before the horizon but ends after
+ * it only holds its court for the part inside the window.
+ */
+function countCourtIdleMinutes(matches: PlayedMatch[], context: MetricsCourtContext): number {
+  if (context.courtCount <= 0 || context.horizonMin <= 0) return 0;
+  const horizon = context.horizonMin;
+  let busy = 0;
+  for (const m of matches) {
+    const start = Math.max(0, Math.min(horizon, m.startMin));
+    const end = Math.max(0, Math.min(horizon, m.endMin));
+    if (end > start) busy += end - start;
+  }
+  return Math.max(0, context.courtCount * horizon - busy);
+}
+
+export function computeMetrics(
+  matches: PlayedMatch[],
+  rosterSize: number,
+  courtContext?: MetricsCourtContext
+): SessionMetrics {
   const timelines = buildTimelines(matches);
+  const rematchServed = countRematchPairs(matches);
 
   let consecutiveOpponentRepeats = 0;
   let consecutivePartnerRepeats = 0;
@@ -203,6 +282,10 @@ export function computeMetrics(matches: PlayedMatch[], rosterSize: number): Sess
     consecutiveCoPlayerRepeats,
     consecutivePairs,
 
+    rematchPairsServed: rematchServed.pairs,
+    rematchMatches: rematchServed.matches,
+    courtIdleMinutes: courtContext ? countCourtIdleMinutes(matches, courtContext) : 0,
+
     opponentVariety: opponentEncounters > 0 ? opponentCounts.size / opponentEncounters : 0,
     partnerVariety: partnerEncounters > 0 ? partnershipCounts.size / partnerEncounters : 0,
     opponentPairsOverCap: [...opponentCounts.values()].filter((n) => n > MAX_OPPONENT_REPEATS)
@@ -252,6 +335,9 @@ export function meanMetrics(all: SessionMetrics[]): SessionMetrics {
     consecutiveNearIdentical: pick((m) => m.consecutiveNearIdentical),
     consecutiveCoPlayerRepeats: pick((m) => m.consecutiveCoPlayerRepeats),
     consecutivePairs: pick((m) => m.consecutivePairs),
+    rematchPairsServed: pick((m) => m.rematchPairsServed),
+    rematchMatches: pick((m) => m.rematchMatches),
+    courtIdleMinutes: pick((m) => m.courtIdleMinutes),
     opponentVariety: pick((m) => m.opponentVariety),
     partnerVariety: pick((m) => m.partnerVariety),
     opponentPairsOverCap: pick((m) => m.opponentPairsOverCap),

@@ -9,6 +9,8 @@
 import { describe, expect, it } from "vitest";
 import { replaySession } from "../../scripts/replay/simulate";
 import { syntheticFixture } from "../../scripts/replay/synthetic";
+import { computeMetrics } from "../../scripts/replay/metrics";
+import type { PlayedMatch } from "../../scripts/replay/types";
 
 describe("synthetic fixtures", () => {
   it("same seed is byte-identical", () => {
@@ -68,5 +70,69 @@ describe("draft-queue replay", () => {
     const on = replaySession(fixture, { freshness: true, draftQueue: true });
     expect(off.matches.length).toBe(0);
     expect(on.matches.length).toBe(0);
+  });
+});
+
+describe("production-shape replay option", () => {
+  // 8 players, 1 court, 20-minute games. At t=0 four are composed and seated;
+  // the other four wait. At t=20 the court frees and the engine composes a
+  // second four AFTER the pre-fill promote found nothing on deck. The
+  // historical replay promoted again after the fill and seated it; production
+  // does not, so with `noPromoteAfterFill` that court must stay idle.
+  function eightPlayerFixture() {
+    return {
+      sessionId: "no-promote-after-fill",
+      name: "no-promote-after-fill",
+      day: "synthetic",
+      t0: "2026-01-01T00:00:00.000Z",
+      players: Array.from({ length: 8 }, (_, i) => ({
+        player_id: `p${i}`,
+        display_name: `P${i}`,
+        skill_level_int: 3,
+        skill_level: "intermediate",
+        joinMin: 0,
+      })),
+      courts: [{ id: "c0", name: "C0", durationsMin: Array(10).fill(20) }],
+      horizonMin: 60,
+      realMatches: [],
+    };
+  }
+
+  it("noPromoteAfterFill leaves the late-composed draft on deck instead of seating it", () => {
+    const fixture = eightPlayerFixture();
+    const historical = replaySession(fixture, {
+      freshness: false,
+      draftQueue: true,
+      noPromoteAfterFill: false,
+    });
+    const production = replaySession(fixture, {
+      freshness: false,
+      draftQueue: true,
+      noPromoteAfterFill: true,
+    });
+    expect(historical.matches.map((m) => m.startMin)).toEqual([0, 20, 40, 60]);
+    expect(production.matches.map((m) => m.startMin)).toEqual([0]);
+  });
+
+  it("reports court idle minutes and rematch pairs served from the match list", () => {
+    const match = (seq: number, startMin: number, endMin: number, ids: string[]): PlayedMatch => ({
+      seq,
+      courtId: "c0",
+      startMin,
+      endMin,
+      teamA: ids.slice(0, 2),
+      teamB: ids.slice(2),
+    });
+    // Match 2 repeats three of the four players from match 1 (p1, p2, p3):
+    // pair (p1,p2), (p1,p3), (p2,p3) = 3 immediate-rematch pairs.
+    const matches = [
+      match(1, 0, 20, ["p1", "p2", "p3", "p4"]),
+      match(2, 30, 50, ["p1", "p2", "p3", "p5"]),
+    ];
+    const m = computeMetrics(matches, 5, { courtCount: 1, horizonMin: 60 });
+    expect(m.rematchPairsServed).toBe(3);
+    expect(m.rematchMatches).toBe(1);
+    // Busy time is 20 + 20 = 40 of 60 court-minutes.
+    expect(m.courtIdleMinutes).toBe(20);
   });
 });

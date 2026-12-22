@@ -71,6 +71,8 @@ type Args = {
   compare: string | null;
   sessions: string[];
   draftQueue: boolean;
+  /** Drop the replay-only promote-after-fill so a late draft can leave a court idle. */
+  noPromoteAfterFill: boolean;
   freshness: boolean | undefined;
   noImmediateRematch: boolean | undefined;
   sharedGamesPreference: boolean | undefined;
@@ -89,6 +91,7 @@ function parseArgs(argv: string[]): Args {
     compare: null,
     sessions: [],
     draftQueue: false,
+    noPromoteAfterFill: false,
     freshness: undefined,
     noImmediateRematch: undefined,
     sharedGamesPreference: undefined,
@@ -100,6 +103,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === "--save") args.save = argv[++i] ?? null;
     else if (a === "--compare") args.compare = argv[++i] ?? null;
     else if (a === "--draft-queue") args.draftQueue = true;
+    else if (a === "--no-promote-after-fill") args.noPromoteAfterFill = true;
     else if (a === "--jitter") args.jitter = Number(argv[++i] ?? 0);
     else if (a === "--freshness") args.freshness = parseOnOff(argv[++i]);
     else if (a === "--no-rematch") args.noImmediateRematch = parseOnOff(argv[++i]);
@@ -116,6 +120,7 @@ function parseArgs(argv: string[]): Args {
           "  --compare <label>    diff this run against a saved one",
           "  --session <uuid>     replay one session (repeatable)",
           "  --draft-queue        compose on-deck like runEngineInternal (P0-6)",
+          "  --no-promote-after-fill  production shape: do not promote again after the fill",
           "  --jitter <k>         run K replays with seeds 1..K (±10% duration); print means",
           "  --freshness on|off   override MATCHMAKING_FRESHNESS_REFRESH",
           "  --no-rematch on|off  override MATCHMAKING_NO_IMMEDIATE_REMATCH",
@@ -140,6 +145,8 @@ type SavedRunFlags = {
   noImmediateRematch: boolean;
   sharedGamesPreference: boolean;
   draftQueue: boolean;
+  /** Optional so baselines saved before this flag existed still load. */
+  noPromoteAfterFill?: boolean;
   jitter: number;
 };
 
@@ -223,7 +230,9 @@ function gitHead(): string {
 
 // ─── Report ──────────────────────────────────────────────────────────────────
 
-function metricRows(m: SessionMetrics): [string, string][] {
+function metricRows(m: SessionMetrics, diagnostics?: ReplayDiagnostics): [string, string][] {
+  const maxWait =
+    diagnostics && diagnostics.draftWaits.length > 0 ? Math.max(...diagnostics.draftWaits) : null;
   return [
     ["Matches", String(m.matches)],
     [
@@ -237,6 +246,12 @@ function metricRows(m: SessionMetrics): [string, string][] {
     ["Identical foursomes", `${m.consecutiveThreeOfFour}  (3 of 3 co-players repeated)`],
     ["Near-identical foursomes", `${m.consecutiveNearIdentical}  (≥2 of 3 co-players repeated)`],
     ["Co-player back-to-back", String(m.consecutiveCoPlayerRepeats)],
+    [
+      "Rematch pairs served",
+      `${m.rematchPairsServed}  (in ${m.rematchMatches} match${m.rematchMatches === 1 ? "" : "es"})`,
+    ],
+    ["Court idle minutes", m.courtIdleMinutes.toFixed(1)],
+    ["Max wait at draft", maxWait === null ? "—" : `${maxWait.toFixed(1)} min`],
     ["Pairs over shared cap", `${m.pairsOverSharedCap}  (max ${m.maxSharedGames}×)`],
     ["Opponent variety", pct(m.opponentVariety)],
     ["Partner variety", pct(m.partnerVariety)],
@@ -260,12 +275,7 @@ function printSession(
   fixture: SessionFixture,
   real: SessionMetrics,
   replay: SessionMetrics,
-  diagnostics: {
-    noMatchEvents: number;
-    capSaturationEvents: number;
-    forcedRepeats: number;
-    thinPoolEvents: number;
-  },
+  diagnostics: ReplayDiagnostics,
   engineLogLines: number
 ) {
   const playerCount = fixture.players.length;
@@ -280,7 +290,7 @@ function printSession(
   console.log(sep("·", 108));
 
   const realRows = metricRows(real);
-  const replayRows = metricRows(replay);
+  const replayRows = metricRows(replay, diagnostics);
   for (let i = 0; i < realRows.length; i++) {
     const [label, realVal] = realRows[i];
     const replayVal = replayRows[i][1];
@@ -480,6 +490,21 @@ function printComparison(current: SavedRun, previous: SavedRun) {
         prev: ad.rematchFallbacks ?? 0,
         cur: bd.rematchFallbacks ?? 0,
       },
+      {
+        label: "rematchPairsServed",
+        prev: a.rematchPairsServed ?? 0,
+        cur: b.rematchPairsServed ?? 0,
+      },
+      {
+        label: "courtIdleMinutes",
+        prev: a.courtIdleMinutes ?? 0,
+        cur: b.courtIdleMinutes ?? 0,
+      },
+      {
+        label: "maxWaitMinutes",
+        prev: ad.draftWaits?.length ? Math.max(...ad.draftWaits) : 0,
+        cur: bd.draftWaits?.length ? Math.max(...bd.draftWaits) : 0,
+      },
       { label: "cycle avg", prev: a.avgCycleMin, cur: b.avgCycleMin },
       { label: "cycle p90", prev: a.p90CycleMin, cur: b.p90CycleMin },
       { label: "cycle max", prev: a.maxCycleMin, cur: b.maxCycleMin },
@@ -540,6 +565,7 @@ async function main() {
     noImmediateRematch: args.noImmediateRematch ?? isNoImmediateRematchEnabled(),
     sharedGamesPreference: args.sharedGamesPreference ?? isSharedGamesPreferenceEnabled(),
     draftQueue: args.draftQueue,
+    noPromoteAfterFill: args.noPromoteAfterFill,
     jitter: args.jitter,
   };
   const hash = engineHash(flags);
@@ -559,6 +585,7 @@ async function main() {
         ` no-rematch=${flags.noImmediateRematch ? "on" : "off"}` +
         ` shared-pref=${flags.sharedGamesPreference ? "on" : "off"}` +
         ` draft-queue=${flags.draftQueue ? "on" : "off"}` +
+        ` no-promote-after-fill=${flags.noPromoteAfterFill ? "on" : "off"}` +
         ` jitter=${flags.jitter}`
     )
   );
@@ -586,8 +613,10 @@ async function main() {
     console.log = (...a: unknown[]) => engineLog.push(a.join(" "));
     console.warn = (...a: unknown[]) => engineLog.push(a.join(" "));
 
+    const courtContext = { courtCount: fixture.courts.length, horizonMin: fixture.horizonMin };
     const baseOpts = {
       draftQueue: args.draftQueue,
+      noPromoteAfterFill: args.noPromoteAfterFill,
       freshness: flags.freshness,
       noImmediateRematch: flags.noImmediateRematch,
       sharedGamesPreference: flags.sharedGamesPreference,
@@ -603,14 +632,14 @@ async function main() {
             ...baseOpts,
             durationJitter: { seed, pct: 0.1 },
           });
-          metricRuns.push(computeMetrics(run.matches, fixture.players.length));
+          metricRuns.push(computeMetrics(run.matches, fixture.players.length, courtContext));
           diagRuns.push(run.diagnostics);
         }
         replayMetrics = meanMetrics(metricRuns);
         diagnostics = meanDiagnostics(diagRuns);
       } else {
         const run = replaySession(fixture, baseOpts);
-        replayMetrics = computeMetrics(run.matches, fixture.players.length);
+        replayMetrics = computeMetrics(run.matches, fixture.players.length, courtContext);
         diagnostics = run.diagnostics;
       }
     } finally {
@@ -618,7 +647,7 @@ async function main() {
       console.warn = realWarn;
     }
 
-    const real = computeMetrics(fixture.realMatches, fixture.players.length);
+    const real = computeMetrics(fixture.realMatches, fixture.players.length, courtContext);
 
     realAll.push(real);
     replayAll.push(replayMetrics);
@@ -642,6 +671,14 @@ async function main() {
   console.log(sep("·"));
   printAggregate("REAL (as played)", realAll);
   printAggregate("ENGINE REPLAY", replayAll);
+  const totalOf = (all: SessionMetrics[], pick: (m: SessionMetrics) => number) =>
+    all.reduce((acc, m) => acc + pick(m), 0);
+  console.log(
+    D(
+      `  rematch pairs served: REAL ${totalOf(realAll, (m) => m.rematchPairsServed)} · ENGINE ${totalOf(replayAll, (m) => m.rematchPairsServed)}` +
+        `   ·   court idle min: REAL ${totalOf(realAll, (m) => m.courtIdleMinutes).toFixed(1)} · ENGINE ${totalOf(replayAll, (m) => m.courtIdleMinutes).toFixed(1)}`
+    )
+  );
   console.log(sep("·"));
   console.log(
     D(
