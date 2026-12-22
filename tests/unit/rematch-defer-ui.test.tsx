@@ -139,9 +139,15 @@ describe("OnDeckPanel — Publish & start on Court N (Task 3a)", () => {
     // The card moved into the published (On Deck) section — the optimistic
     // published state was NOT reverted after the second step failed.
     await waitFor(() => expect(screen.getByText(/On Deck #1/)).toBeInTheDocument());
-    expect(
-      screen.getByText(/Published, but could not start on Court 1: Court is busy\./)
-    ).toBeInTheDocument();
+    // The error is the LATER state update (after the rejected Call Next): it
+    // can render one tick after the optimistic published move. Wait for it —
+    // a bare getByText here flaked in CI when the intermediate render was
+    // observed first (run 51106024095).
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Published, but could not start on Court 1: Court is busy\./)
+      ).toBeInTheDocument()
+    );
     expect(onPublish).toHaveBeenCalledTimes(1);
     expect(onCallNext).toHaveBeenCalledTimes(1);
   });
