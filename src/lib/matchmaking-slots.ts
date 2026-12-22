@@ -15,10 +15,17 @@ import {
   CRITICAL_WAIT_MINUTES,
   GATE_HOLD_MINUTES,
   GATE_POOL_THRESHOLD,
+  HARD_CAP_GAMES_CEILING,
+  HARD_WAIT_CAP_MINUTES,
   MIN_FREE_POOL_FOR_ON_DECK,
   PLAYERS_PER_MATCH,
 } from "@/lib/constants";
-import { getDynamicDraftCap, type PairRuleFlags } from "@/lib/matchmaking-core";
+import {
+  getDynamicDraftCap,
+  isRedZonePlayer,
+  type PairRuleFlags,
+  type ScoredPlayer,
+} from "@/lib/matchmaking-core";
 import { isHeldAwaitingReadiness } from "@/lib/cross-court/derive-held-state";
 
 export type PendingCapRow = {
@@ -113,4 +120,91 @@ export function readPairRuleFlags(): PairRuleFlags {
     sharedGamesPreference: isSharedGamesPreferenceEnabled(),
     leastRematchFallback: isLeastRematchFallbackEnabled(),
   };
+}
+
+// ─────────────────────────────────────────────────────────────
+// Task 3 — MATCHMAKING_REMATCH_DEFER
+// ─────────────────────────────────────────────────────────────
+// The only Task 3 flag. Unlike the pair-rule flags above (unset = ON), this
+// one ships OFF: an unset/empty variable is OFF. Only an explicit "on"
+// (trimmed, case-insensitive) enables it, because deferring trades a served
+// rematch for an idle court and the rollout is deliberate. Do NOT route this
+// through isEnvFlagEnabled.
+export function isRematchDeferEnabled(
+  env: string | undefined = process.env.MATCHMAKING_REMATCH_DEFER
+): boolean {
+  return env != null && env.trim().toLowerCase() === "on";
+}
+
+/**
+ * A pending row can fill a free court only when it is published and READY:
+ * an unpublished draft is hidden from promotion, and an unready held draft is
+ * not promotable yet (held_ready_at must be stamped and due).
+ */
+export function isReadyPublishedPending(row: PendingCapRow, nowMs: number = Date.now()): boolean {
+  if (!row.is_published) return false;
+  if (!row.is_held) return true;
+  if (row.held_ready_at === null) return false;
+  return new Date(row.held_ready_at).getTime() <= nowMs;
+}
+
+/**
+ * Task 3b's "a court needs a match" test: an `available` court outnumbers the
+ * published, ready pending matches that could fill it. When it does, the
+ * engine must serve the best four it has (even a rematch) rather than wait —
+ * the free court would otherwise idle.
+ */
+export function aCourtNeedsMatch(args: {
+  courts: ReadonlyArray<{ status: string }>;
+  pending: ReadonlyArray<PendingCapRow>;
+  nowMs?: number;
+}): boolean {
+  const now = args.nowMs ?? Date.now();
+  const available = args.courts.filter((c) => c.status === "available").length;
+  const readyPublished = args.pending.filter((m) => isReadyPublishedPending(m, now)).length;
+  return available > readyPublished;
+}
+
+/**
+ * Deferral never waits on the front of the queue: a Red Zone or Hard Cap
+ * anchor is seated now. `isRedZonePlayer` already covers every Hard Cap wait
+ * (25 >= 20), but the Hard Cap test is stated explicitly so the two tiers
+ * cannot drift apart.
+ */
+export function anchorBlocksRematchDefer(
+  anchor: Pick<ScoredPlayer, "wait_minutes" | "priorityScore" | "isPulled" | "games_played">
+): boolean {
+  if (anchor.isPulled) return false;
+  if (isRedZonePlayer(anchor)) return true;
+  const wait = anchor.wait_minutes ?? 0;
+  return wait >= HARD_WAIT_CAP_MINUTES && anchor.games_played < HARD_CAP_GAMES_CEILING;
+}
+
+/**
+ * Task 3b's after-compose decision. Defer (stop WITHOUT committing the
+ * fallback) only when ALL of these hold:
+ *   - the flag is explicitly on;
+ *   - this is not Call Next (`bypassGate` — "fill this court now");
+ *   - the four in hand is the rematch fallback (no clean four existed);
+ *   - no court needs a match (otherwise a court would idle for no gain);
+ *   - at least one match is in progress (something can finish and wake us up);
+ *   - the anchor is not Red Zone or Hard Cap.
+ * A deferral is NOT cap saturation: no cap-saturation alert is broadcast.
+ */
+export function shouldDeferRematchFallback(args: {
+  enabled: boolean;
+  bypassGate: boolean;
+  rematchFallback: boolean;
+  anchorIsUrgent: boolean;
+  courtNeedsMatch: boolean;
+  inProgressCount: number;
+}): boolean {
+  return (
+    args.enabled &&
+    !args.bypassGate &&
+    args.rematchFallback === true &&
+    !args.anchorIsUrgent &&
+    !args.courtNeedsMatch &&
+    args.inProgressCount > 0
+  );
 }

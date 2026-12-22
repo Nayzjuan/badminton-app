@@ -1,6 +1,6 @@
 # Rotation freshness — implementation plan
 
-**Status:** ready to hand off. Owner decisions D1–D4 were approved on 2026-12-22. Tasks 0–3 are cleared to build in order; Task 4 is conditional on Task 3's results. No code has been changed.
+**Status:** implemented 2026-12-22 on stacked branches `freshness/rotation-task0` → `-task1` → `-task2` → `-task3` (not merged, not deployed). Tasks 0–3 are built in order; Task 4 (escape holds) is NOT started — it is conditional on Task 3's results and still needs the owner's go-ahead. Owner decisions D1–D4 were approved on 2026-12-22. `MATCHMAKING_REMATCH_DEFER` shipped off (explicit `on` only); Task 1's `MATCHMAKING_LEAST_REMATCH_FALLBACK` is on by default as specified.
 **Written:** 2026-12-22 against `origin/main` at `472c0bc`.
 **Authority:** this file wins over `ROTATION_FRESHNESS.md`, `ROTATION_FRESHNESS_ANALYSIS.md` and the two review documents in Downloads. Use those for background only.
 **How the engine works today:** `docs/MATCHMAKING_ENGINE.md`. Delete this plan when the work ships.
@@ -177,6 +177,12 @@ No engine change. Independent of the other tasks.
 - `MATCHMAKING_NO_IMMEDIATE_REMATCH`: turning it off removes the rematch preference entirely, so it is **not** a rollback for this work. Use each task's own flag.
 
 Out of scope: proactive holds, background timers, repeats two games later, and blocking manual rematches.
+
+### Task 1–3 results (2026-12-22, pre-merge)
+
+- **Task 1.** `composeEngineProposal` now tries `findLeastRematchFour` on the rematch yield (`MATCHMAKING_LEAST_REMATCH_FALLBACK`, unset = on). Replay (`--draft-queue`, 7 cached fixtures, `task0-baseline-draft` vs `task1-after-draft`): the replacement fired 8 times and each replacement strictly reduced its own four's rematch pairs, but the session chain is chaotic — one session (10/3) went 26 → 43 rematch pairs, so the aggregate moved 173 → 179 (rematchFallbacks 98 → 104). Court idle was unchanged (279.1). The local fixtures are the old 7-session cache, not the 13-session evidence window, so this is not a verdict on the plan's expected 4-court gain; it is recorded so no one reads the change as proven by replay.
+- **Task 2.** Manual builder: pure `findFresherFourSuggestion` + explicit “Use this swap” callout; no auto-apply; “No fresher group is waiting.” when applicable and no legal swap.
+- **Task 3.** `MATCHMAKING_REMATCH_DEFER` (default off). Deferral, late-seat-own-court, court claim on Call Next, draft-mode “Publish & start on Court N”, and `rematch_deferred` toast implemented; unit + real-DB tests added. Task 4 not built.
 
 ## 6. Release and measurement
 

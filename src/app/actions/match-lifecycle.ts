@@ -14,6 +14,7 @@ import { after } from "next/server";
 import { createServiceClient } from "@/utils/supabase/service";
 import {
   promoteOnDeckMatchInternal,
+  refillFreedCourtAfterPromotion,
   scheduleEngineForSession,
   recomputeHeldReadiness,
 } from "@/app/actions/matchmaking";
@@ -393,12 +394,18 @@ async function endMatchInternal(
     // Phase 6: this match just completed, which may have freed a held draft's
     // pulled body — refresh readiness so a now-ready held draft can take the court.
     await recomputeHeldReadiness(db, match.session_id);
-    const promoted = await promoteOnDeckMatchInternal(db, match.session_id, match.court_id, {
-      trigger: "after_score",
+    const afterScoreStartedBy = {
+      trigger: "after_score" as const,
       triggerMatchId: matchId,
       triggerActorId: actor.id,
       triggerActorName: actor.name,
-    });
+    };
+    const promoted = await promoteOnDeckMatchInternal(
+      db,
+      match.session_id,
+      match.court_id,
+      afterScoreStartedBy
+    );
     // Second pass is the useful one: the first run almost always answers
     // "not yet" because promotionsSinceFreed is counted AFTER this promote.
     // The engine heartbeat used to be the only second pass, and it is skipped
@@ -413,8 +420,20 @@ async function endMatchInternal(
         .eq("id", match.court_id);
     }
     if (promoted.code !== "start_logging_missing") {
-      // Either way, run the engine to refill on-deck from the queue.
-      await scheduleEngineForSession(match.session_id);
+      if (!promoted.success) {
+        // Task 3a: nothing was on deck. Run the engine inline and try THIS
+        // court once more (auto-publish + flag on; with the flag off the
+        // helper just calls scheduleEngineForSession, exactly as before).
+        await refillFreedCourtAfterPromotion(
+          db,
+          match.session_id,
+          match.court_id,
+          afterScoreStartedBy
+        );
+      } else {
+        // An on-deck match took the court — refill the slot behind it.
+        await scheduleEngineForSession(match.session_id);
+      }
     }
   }
 
@@ -966,17 +985,25 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
   //    If no on-deck match exists, free the court immediately.
   //    Mirrors the endMatchAction pipeline so behaviour is consistent.
   let startLoggingMissing = false;
+  let promotedOnFree = false;
   if (match.court_id) {
     // Phase 6: a cancelled match also frees a held draft's pulled body — refresh readiness.
     await recomputeHeldReadiness(db, match.session_id);
-    const promoted = await promoteOnDeckMatchInternal(db, match.session_id, match.court_id, {
-      trigger: "after_cancel",
+    const afterCancelStartedBy = {
+      trigger: "after_cancel" as const,
       triggerMatchId: matchId,
       triggerActorId: cancelActor.id,
       triggerActorName: cancelActor.name,
-    });
+    };
+    const promoted = await promoteOnDeckMatchInternal(
+      db,
+      match.session_id,
+      match.court_id,
+      afterCancelStartedBy
+    );
     await recomputeHeldReadiness(db, match.session_id);
     startLoggingMissing = promoted.code === "start_logging_missing";
+    promotedOnFree = promoted.success;
     if (!promoted.success && !startLoggingMissing) {
       // Nothing on deck — free the court for manual use.
       await db
@@ -984,10 +1011,23 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
         .update({ status: "available" as const })
         .eq("id", match.court_id);
     }
+    // Task 3a: on a failed promotion, run the engine inline and try THIS
+    // court once more (auto-publish + flag on; flag off = old schedule).
+    // A successful promotion keeps the old after() refill below.
+    if (!promoted.success && !startLoggingMissing) {
+      await refillFreedCourtAfterPromotion(
+        db,
+        match.session_id,
+        match.court_id,
+        afterCancelStartedBy
+      );
+    }
   }
 
   // 5. Refill on-deck pool (engine exits silently if toggle is OFF).
-  if (!startLoggingMissing) {
+  // Skipped when the failed-promotion path above already ran the engine; a
+  // successful promotion still uses the published after() refill.
+  if (!startLoggingMissing && (promotedOnFree || !match.court_id)) {
     await scheduleEngineForSession(match.session_id);
   }
 

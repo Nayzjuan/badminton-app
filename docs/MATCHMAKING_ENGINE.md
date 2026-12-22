@@ -135,8 +135,11 @@ Then wrappers in `composeEngineProposal`:
 
 - **Freshness refresh** (`runAlgorithmWithFreshness`): if the four is `forcedRepeat` or `isBackToBackRepeat` (≥3 of 4 from *someone’s* last game), may replace with a ±2 four that is not less fair. Cannot stall. Off with `MATCHMAKING_FRESHNESS_REFRESH=false`.
 - **Shared-games preference** (`findLessRepeatedFour`): if any pair already shares 2 games (partners + opponents), search a four with fewer over-cap pairs. No alternative → original four + a warning log. Soft.
+- **Least-repeated fallback** (`findLeastRematchFour`, `MATCHMAKING_LEAST_REMATCH_FALLBACK`, unset = on): runs on the *yielded* rematch four only, after the shared-games preference. Keeps the anchor and every served Red Zone player; ±2 skill window; anchor partnership-cap pre-filter; `snakeDraft` without `usedCapOverride`; diversity + rejected-roster checks; total games-ahead no higher than the served four’s. Rank = `countImmediateRematchPairs` → over-cap pairs → `fairness + CONSECUTIVE_OPPONENT_PENALTY × staleness`. Served only when it has **strictly fewer** immediate-rematch pairs; otherwise the yielded four stands, so the fallback can never stall or tie. `rematchFallback` stays true; `sharedOverCapPairs` / `backToBackRepeat` are recomputed; `leastRematchRefresh: true`. Flag off = pre-Task-1 output. Replay diagnostic: `leastRematchRefreshes` (`--least-rematch on|off`).
 
 **The rematch yield (current production):** if the rematch-free pass returns `rematchBlocked` (a four exists only with rematch on), `runEngineInternal` calls `composeEngineProposal` again with `rematchFallback: true`, which re-runs with rematch **off** and **serves that four**. Rest is not waived. That is why a last waiting group who just played together can be seated. A rematch that appears *without* this yield is skipped before `executeMatch`. A rematch **held** pick is dropped; the waiting four is kept.
+
+**Rematch deferral (Task 3b, `MATCHMAKING_REMATCH_DEFER`, explicit `on` only).** `isRematchDeferEnabled` is the one flag that ships OFF when unset — it does not use `isEnvFlagEnabled`. After compose, before the hold/commit path, `runEngineInternal` stops WITHOUT committing when ALL of these hold: the flag is on; not Call Next (`bypassGate`); `result.rematchFallback`; no court needs a match (`available` courts ≤ published, ready pending matches — a held draft counts only when `held_ready_at` is stamped and due); at least one `in_progress` match; anchor is not Red Zone or Hard Cap. The pending set is re-read fresh for this decision (earlier slots may have committed), and any read error fails safe toward serving. A deferral logs and broadcasts `rematch_deferred` — **not** `cap_saturation` (no cap notice). Organizers see “Waiting for a better mix. Next court to finish will be included.” Call Next never defers. The next court end/cancel (or a queue join) runs the engine again. Flag off = today’s path.
 
 ---
 
@@ -173,6 +176,8 @@ Session-wide “you already played them twice tonight” is mostly **soft**. Con
 
 When the waiting-only four is **stale** (`wantsFresherFour`: forced repeat, or someone would face a last-game opponent, or shared-games over-cap), the engine may pull **one** still-playing body and commit a **held** draft: 3 waiters (`drafted`) + 1 body left `playing`.
 
+Task 3b’s deferral check runs before the hold branch: with the flag on, a rematch fallback in the deferral state stops the run (so no hold is attempted); if any deferral guard fails, the hold path runs exactly as below.
+
 Then, in order, all must be true:
 
 1. `!bypassGate` (Call Next never holds)
@@ -193,11 +198,14 @@ If a published ready pending match exists, promote it.
 
 If not, and auto-matchmaking is ON: `runEngineInternal(sessionId, true)`.
 
+With `MATCHMAKING_REMATCH_DEFER=on`, Call Next first **claims** the court (atomic `courts.status` update `available` → `in_use`, matched on court id + session id). If no row changes the court is no longer available and the call stops; every later failure returns the claim to `available`. The same claim is used by Task 3a’s late-draft retry, so two competing starts on one court can seat at most one match.
+
 `bypassGate = true` means:
 
 - do not defer the 4-person soft gate
 - do not apply the slot-2+ pool diversity cap
 - **do not hold**
+- **never take the Task 3b rematch-deferral stop**
 - slot 0 is born **published** even in draft mode, so the immediate promote retry can seat it
 
 That is the “fill this court now” path.
@@ -214,6 +222,8 @@ That is the “fill this court now” path.
 
 Organizer manual rosters bypass every engine cap. The manual builder warns (last-game, shared ≥2, teammate, opponent); it does not block.
 
+**Task 3a — seating a late draft (`MATCHMAKING_REMATCH_DEFER=on`).** When a match end or cancel finds nothing to promote, the freed court is set `available`; auto-publish sessions then run the engine inline, **claim** that same court (`available` → `in_use`, court id + session id) and retry promotion once on it with the existing `after_score` / `after_cancel` trigger and match id. Claim failure (another start won) → stop; failed promotion → release the claim back to `available`. Other empty courts are never auto-started. Draft-mode sessions never auto-seat: the engine still fills the review queue, and when a court is free and nothing is published on deck the first publishable draft offers **“Publish & start on Court N”** (publish, then the existing Call Next; if Call Next fails the match stays published and the error is shown).
+
 ---
 
 ## 13. Output flags
@@ -224,10 +234,21 @@ Organizer manual rosters bypass every engine cap. The manual builder warns (last
 | `forcedRepeat` | Diversity failed / Tier 3 / Red Zone fall-through / last-resort |
 | `capSaturation` | No legal match |
 | `capSaturationReason` | `immediate_rematch` > `session_cap` > `consecutive` |
-| `rematchFallback` | This four is the yielded rematch |
+| `rematchFallback` | This four is the yielded rematch (`leastRematchRefresh` may also be set) |
 | `sharedOverCapPairs` | Over-cap pairs in the four actually served |
+| `leastRematchRefresh` | The yielded rematch four was replaced by `findLeastRematchFour` |
 
 Cap saturation broadcasts to the organizer on-deck notice.
+
+**Environment flags** (all read per call):
+
+| Flag | Default | Effect |
+|---|---|---|
+| `MATCHMAKING_FRESHNESS_REFRESH` | on | freshness refresh wrapper |
+| `MATCHMAKING_NO_IMMEDIATE_REMATCH` | on | rematch-free first pass + yield |
+| `MATCHMAKING_SHARED_GAMES_PREFERENCE` | on | `findLessRepeatedFour` |
+| `MATCHMAKING_LEAST_REMATCH_FALLBACK` | on | `findLeastRematchFour` on the yield |
+| `MATCHMAKING_REMATCH_DEFER` | **off** (explicit `on` only) | Task 3: deferral, late-draft seating, court claim, “Publish & start” |
 
 ---
 
@@ -239,13 +260,14 @@ Cap saturation broadcasts to the organizer on-deck notice.
 4. Diversity + rejection → swap → rotate → accept
 5. Freshness refresh (may replace; cannot stall)
 6. Shared-games preference (may replace; cannot stall)
+6b. Least-repeated fallback (on the rematch yield only; strictly fewer rematch pairs, else the yielded four stands)
 7. Fresh-first (`gamesAhead`)
 8. Anchor overlap map
 9. Opponent cap + consecutive-opponent penalty (soft)
 10. Team balance
 11. Wait inside a fairness tier
 
-Then, **outside** that list, production **yields** rematch (§7) and **refuses hold** when Call Next, empty on-deck, or the anchor has waited ≥ 17 minutes (§10). Those two overrides are why a 2-court night can cycle the same cluster even though rematch and hold exist.
+Then, **outside** that list, production **yields** rematch (§7), may **defer** that yield while every court is busy when `MATCHMAKING_REMATCH_DEFER=on` (§7), and **refuses hold** when Call Next, empty on-deck, or the anchor has waited ≥ 17 minutes (§10). Those overrides are why a 2-court night can cycle the same cluster even though rematch and hold exist.
 
 ---
 
@@ -286,7 +308,12 @@ To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 | `src/app/actions/matchmaking.ts` | Engine loop, hold decision, Call Next, readiness heartbeat |
 | `src/lib/matchmaking-core.ts` | Pure algorithm, scoring, hold predicates, compose wrapper |
 | `src/lib/matchmaking-db.ts` | Pool, snapshot, pair counts, `executeMatch` / `executeHeldMatch`, `hasFeedableCapacity` |
-| `src/lib/matchmaking-slots.ts` | Draft cap, soft gate, env kill switches |
+| `src/lib/matchmaking-slots.ts` | Draft cap, soft gate, env kill switches; Task 3 flag + deferral / court-need helpers |
 | `src/lib/constants.ts` | Thresholds |
 | `src/lib/cross-court/derive-held-state.ts` | HOLDING / RESTING / READY |
 | `scripts/replay-sessions.ts` | Replay real sessions; compare to what the organizer actually ran |
+| `scripts/analyze-rotation-feasibility.ts` | Read-only draft-moment feasibility analysis (Task 0; `--legacy` reproduces the original table) |
+| `tests/unit/least-rematch-fallback.test.ts` | Task 1: `countImmediateRematchPairs` / `findLeastRematchFour` / flag |
+| `tests/unit/rematch-defer.test.ts` | Task 3: flag, deferral decision, `runEngineForSession` deferral paths |
+| `tests/integration/rematch-defer-realdb.test.ts` | Task 3 real DB: late seat, competing start, draft lifecycle, cancel |
+| `tests/unit/fresher-four.test.ts` (+ `use-fresher-four`, `queue-control-fresher-four`) | Task 2: “Suggest a fresher four” |

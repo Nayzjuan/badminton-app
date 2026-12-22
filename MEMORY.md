@@ -17,17 +17,14 @@
 
 ---
 
-## Organizer Join Queue while playing
+## 2026-12-22 — rotation freshness: Tasks 0–3 on stacked branches (NOT merged)
 
-Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`" as idle. That view omits `playing`, so an organizer on court (or in the post-score window before the queue refetch) saw "You're not in the queue". They were not dropped: `queue_entries` stays `playing` then `waiting`; `join_queue` is `unchanged`. Fix: hide unless idle (`shouldShowOrganizerJoinQueue` + `activeMatches` roster + the organizer's own `queue_entries` status read by `useOrganizerQueue` across all statuses, incl. `playing`) and `fetchQueue` from `endMatch` / `cancelMatch`. Own-row read closes the live-swap/transition flash where the queue view drops the organizer before the roster refetch. Pins OJQ-W/D/OD/P/P2/IDLE, OJQ-WIRE-COURT/PLAYING/QUEUED/IDLE, OJM-1..4, OJW-1..3, OJQ-P-COURT, OJQ-OD-CARD, OJQ-END-UI, OJQ-END-DB.
-
-## 2026-10-04 — CI follow-up after #100
-
-`use-organizer-dashboard.ts` was below the perFile floor (lines 78 / statements 75 / branches 70) because Auto-publish and courtside offline/timeout were never driven. OD-CS covers those. I-3 used 8 waiters; after the first four, `shouldContinueSlot` sees 4 and stops (`PLAYERS_PER_MATCH + MIN_FREE_POOL_FOR_ON_DECK`). Fixture is 12 so slot 2 can fire. Branch `fix/ci-after-held-readiness`.
-
-## 2026-10-04 — organizer mutation resilience (slow net)
-
-`scheduleEngineForSession` is `export async function` on `matchmaking.ts` only. Courtside chrome uses `runCourtsideAction` (5s / 12s / offline). Engine refill after score/clear/publish/toggle-ON/successful Call Next is scheduled via `after()`. Sticky draft strip + `clearUnpublishedDraftsAction`. Out of this ship: Queue Create / live-swap pending. Plan: `docs/ORGANIZER_MUTATION_RESILIENCE_PLAN.md`.
+Plan: `docs/plans/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 numbers recorded there; tightened checks left every count unchanged — Task 3's 9 of 25 stands; Task 4 escape holds NOT built, needs owner go-ahead). Branches on `origin/main`: `freshness/rotation-task0` → `-task1` → `-task2` → `-task3`; nothing merged/deployed/written to prod.
+- Task 0: `scripts/analyze-rotation-feasibility.ts` (`--legacy` reproduces old table; default adds partnership caps, pull streaks, already-held). Replay adds rematch-pairs-served / court-idle-minutes / max-wait and `--no-promote-after-fill`.
+- Task 1: `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) — `countImmediateRematchPairs` + `findLeastRematchFour` on the rematch yield only; replay `leastRematchRefreshes`. `I-6` now also turns this off to isolate freshness.
+- Task 2: “Suggest a fresher four” callout — pure `findFresherFourSuggestion`, explicit `Use this swap`, never auto-applies, else “No fresher group is waiting.”
+- Task 3 (`MATCHMAKING_REMATCH_DEFER`, default **off**, explicit `on` only): 3b defers a rematch fallback when no court needs a match, ≥1 in_progress and anchor not Red/Hard Cap (never Call Next) → `rematch_deferred` broadcast toast (not cap_saturation). 3a: auto-publish end/cancel runs engine inline, claims court `available`→`in_use`, retries that court; draft mode “Publish & start on Court N”; Call Next claims court (flag on), serialising competing starts.
+Tests: `rematch-defer.test.ts`, `rematch-defer-ui.test.tsx`, `rematch-defer-realdb.test.ts`, `least-rematch-fallback.test.ts`, `fresher-four*`. Integration needs `tests/integration/.env` matching local DB: local DB had `feat/club-pin-lookup` migrations not on origin/main; copied untracked to run, removed again.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
 

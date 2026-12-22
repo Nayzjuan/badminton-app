@@ -61,6 +61,7 @@ import { Clock, EyeOff, PauseCircle } from "lucide-react";
 import type { EnrichedMatch } from "@/hooks/use-organizer-data";
 import { deriveReuseNotice, type ReuseQueueRow } from "@/lib/derive-reuse-notice";
 import type { CapSaturationPayload } from "@/lib/broadcast";
+import type { MatchmakingResult } from "@/app/actions/matchmaking";
 import type { SkillLevel } from "@/types/database";
 import { SortableCard, OverlayCard, CapSaturationNotice } from "./sortable-card";
 import {
@@ -248,6 +249,19 @@ interface OnDeckPanelProps {
   sourceCompletedAtById?: ReadonlyMap<string, string>;
   onUnlockHold?: (matchId: string) => Promise<{ error?: string }>;
   onHeldRefresh?: () => void;
+  /**
+   * Task 3 flag (MATCHMAKING_REMATCH_DEFER, explicit `on` only). The one-tap
+   * "Publish & start on Court N" is only offered while this is true.
+   */
+  rematchDeferEnabled?: boolean;
+  /**
+   * First free court when nothing is on deck (no published pending match).
+   * Non-null only when the one-tap path is available; the first publishable
+   * draft card renders "Publish & start on <name>".
+   */
+  startCourt?: { id: string; name: string } | null;
+  /** Existing Call Next action — the second step of Publish & start. */
+  onCallNextMatch?: (courtId: string) => Promise<MatchmakingResult>;
 }
 
 // ── Main panel ────────────────────────────────────────────────
@@ -278,6 +292,9 @@ function OnDeckPanelInner({
   sourceCompletedAtById,
   onUnlockHold,
   onHeldRefresh,
+  rematchDeferEnabled = false,
+  startCourt = null,
+  onCallNextMatch,
 }: OnDeckPanelProps) {
   const [clearingIdsLocal, setClearingIdsLocal] = useState<Set<string>>(new Set());
   const [publishingIdsLocal, setPublishingIdsLocal] = useState<Set<string>>(new Set());
@@ -467,6 +484,78 @@ function OnDeckPanelInner({
     // naturally by the useEffect above.
   }
 
+  // ── Task 3a: Publish & start handler (draft mode, one-tap) ───
+  // Step 1 publishes the draft through the existing publish action. Step 2
+  // runs the EXISTING Call Next against the free court. If step 2 fails the
+  // match STAYS published (we deliberately do not revert the optimistic
+  // state) and the failure is shown on the card — the organizer can then press
+  // Call Next on the court card when ready.
+  async function handlePublishAndStart(matchId: string) {
+    if (stopIfOffline()) return;
+    if (!startCourt || !onCallNextMatch) return;
+    setPublishingIds((prev) => new Set(prev).add(matchId));
+    setOptimisticPublishedIds((prev) => new Set(prev).add(matchId));
+    setErrors((prev) => {
+      const e = { ...prev };
+      delete e[matchId];
+      return e;
+    });
+
+    const pubOutcome = await runCourtsideAction(onPublishMatch(matchId), {
+      onSlow: () => toast(COURTSIDE_SLOW_COPY),
+    });
+    const pubResult =
+      pubOutcome.status === "ok"
+        ? pubOutcome.value
+        : { error: pubOutcome.status === "timeout" ? COURTSIDE_TIMEOUT_COPY : pubOutcome.error };
+
+    if (pubResult.error) {
+      // Step 1 failed → nothing was published; revert the optimistic state.
+      setPublishingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(matchId);
+        return next;
+      });
+      setOptimisticPublishedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(matchId);
+        return next;
+      });
+      setErrors((prev) => ({ ...prev, [matchId]: pubResult.error! }));
+      return;
+    }
+
+    // Step 2: the existing Call Next, now that the match is published.
+    const nextOutcome = await runCourtsideAction(onCallNextMatch(startCourt.id), {
+      onSlow: () => toast(COURTSIDE_SLOW_COPY),
+    });
+    setPublishingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(matchId);
+      return next;
+    });
+
+    const failure =
+      nextOutcome.status === "ok"
+        ? nextOutcome.value.success
+          ? null
+          : nextOutcome.value.message
+        : nextOutcome.status === "timeout"
+          ? COURTSIDE_TIMEOUT_COPY
+          : nextOutcome.error;
+    if (failure) {
+      // Published but not seated. Keep the optimistic published state and the
+      // published row intact; surface the second-step error on the card.
+      setErrors((prev) => ({
+        ...prev,
+        [matchId]: `Published, but could not start on ${startCourt.name}: ${failure}`,
+      }));
+      return;
+    }
+    // Success: the Call Next hook refetches courts + active matches, so this
+    // card leaves the pending list as the match becomes in_progress.
+  }
+
   // ── Derived section lists ──────────────────────────────────
   // Both sections reference orderedMatches so drag across the
   // draft/published boundary preserves the global sort order.
@@ -499,6 +588,20 @@ function OnDeckPanelInner({
     [draftMatches]
   );
   const draftCount = publishableDraftMatches.length;
+
+  // Task 3a one-tap eligibility: flag on, draft mode, a free court when
+  // NOTHING is published on deck, and a publishable draft to act on. Only the
+  // first publishable draft gets the action, so two drafts never both point at
+  // the same free court.
+  const canPublishAndStart =
+    rematchDeferEnabled &&
+    !autoPublishIsOn &&
+    startCourt !== null &&
+    onCallNextMatch !== undefined &&
+    publishedMatches.length === 0;
+  const publishAndStartMatchId = canPublishAndStart
+    ? (publishableDraftMatches[0]?.id ?? null)
+    : null;
 
   const hasRestingHold = useMemo(
     () =>
@@ -774,6 +877,10 @@ function OnDeckPanelInner({
                     onUnlockHold={onUnlockHold}
                     onHeldRefresh={onHeldRefresh}
                     onPlayerTap={onPlayerTap}
+                    publishAndStartCourtName={
+                      publishAndStartMatchId === match.id ? startCourt?.name : null
+                    }
+                    onPublishAndStart={handlePublishAndStart}
                   />
                 ))}
               </div>

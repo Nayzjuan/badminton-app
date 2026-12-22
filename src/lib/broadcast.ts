@@ -352,6 +352,31 @@ export async function broadcastCapSaturation(
   await postBroadcast(`session-events:${sessionId}`, "cap_saturation", payload);
 }
 
+// ── rematch_deferred ──────────────────────────────────────
+//
+// Task 3b: the engine composed a rematch fallback and stopped WITHOUT
+// committing it, because every court is busy and the next one to finish may
+// yield a fresher four. This is deliberately NOT cap_saturation: no pair cap
+// blocked anything and the organizer must not see the cap-saturation notice.
+// Fire-and-forget; losing one event only costs the informational toast.
+export interface RematchDeferredPayload {
+  /** ISO instant the deferral decision was taken. */
+  at: string;
+}
+
+/**
+ * Notify organizers that a rematch fallback was deferred until a court frees.
+ *
+ * Channel: session-events:{sessionId}
+ * Event:   rematch_deferred
+ */
+export async function broadcastRematchDeferred(
+  sessionId: string,
+  payload: RematchDeferredPayload
+): Promise<void> {
+  await postBroadcast(`session-events:${sessionId}`, "rematch_deferred", payload);
+}
+
 // ── draft_cap_phase ───────────────────────────────────────
 
 export type DraftCapPhase = "clearing" | "generating" | "done";

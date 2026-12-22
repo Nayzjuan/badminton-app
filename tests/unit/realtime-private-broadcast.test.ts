@@ -48,6 +48,7 @@ import {
   broadcastOrganizerIntervention,
   broadcastDraftCapPhase,
   broadcastQueueNotice,
+  broadcastRematchDeferred,
 } from "@/lib/broadcast";
 import { subscribeToOrganizerBroadcast } from "@/lib/realtime";
 
@@ -256,6 +257,24 @@ describe("private session-events broadcast", () => {
     });
   });
 
+  it("RPB-9 rematch_deferred rides the same private topic (not cap_saturation)", async () => {
+    await broadcastRematchDeferred(SESSION_ID, { at: "2026-06-01T12:00:00.000Z" });
+    const msg = lastFetchBody().messages[0];
+
+    const { client, channelCalls } = makeFakeClient();
+    const unsub = subscribeToOrganizerBroadcast(client as never, SESSION_ID, {
+      onIntervention: vi.fn(),
+    });
+    releaseAuth();
+    await flush();
+    unsub();
+
+    expect(msg.topic).toBe(channelCalls[0].name);
+    expect(msg.private).toBe(true);
+    expect(msg.event).toBe("rematch_deferred");
+    expect(msg.payload).toEqual({ at: "2026-06-01T12:00:00.000Z" });
+  });
+
   it("RPB-6 registers listeners only — the client never sends on this channel", async () => {
     const { client, chan } = makeFakeClient();
     const unsub = subscribeToOrganizerBroadcast(client as never, SESSION_ID, {
@@ -265,7 +284,7 @@ describe("private session-events broadcast", () => {
     releaseAuth();
     await flush();
 
-    expect(chan.on).toHaveBeenCalledTimes(8);
+    expect(chan.on).toHaveBeenCalledTimes(9);
     expect(chan.send).not.toHaveBeenCalled();
     unsub();
     expect(client.removeChannel).toHaveBeenCalledTimes(1);

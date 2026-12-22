@@ -333,6 +333,16 @@ export function useOrganizerSession(
       onCapSaturation: (payload: CapSaturationPayload) => {
         setCapSaturation(payload);
       },
+      // Task 3b: the engine held back a rematch fallback because every court
+      // is busy and the next one to finish may mix the pool. Informational —
+      // NOT cap saturation, so it never sets `capSaturation`. A short toast is
+      // enough: the next court finish / any new draft clears the situation.
+      onRematchDeferred: () => {
+        toast.info("Waiting for a better mix. Next court to finish will be included.", {
+          duration: 6_000,
+          closeButton: true,
+        });
+      },
       onDraftsPublished: (payload: DraftsPublishedPayload) => {
         if (!payload.actorId || payload.actorId === currentUserIdRef.current) return;
         const who = payload.actorName ?? "A co-organizer";

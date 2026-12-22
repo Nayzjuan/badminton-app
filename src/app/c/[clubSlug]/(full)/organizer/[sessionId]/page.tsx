@@ -13,6 +13,7 @@ import { getClubBySlug, getRequestUser } from "@/lib/clubs";
 import { OrganizerDashboard } from "@/components/organizer/organizer-dashboard";
 import { SessionRecap } from "@/components/organizer/session-recap";
 import { PUBLIC_PROFILE_COLUMNS, PUBLIC_SESSION_COLUMNS } from "@/types/database";
+import { isRematchDeferEnabled } from "@/lib/matchmaking-slots";
 
 interface PageProps {
   params: Promise<{ clubSlug: string; sessionId: string }>;
@@ -81,5 +82,15 @@ export default async function ClubOrganizerDashboardPage({ params }: PageProps) 
     co_organizer_invite_token: null,
   }));
 
-  return <OrganizerDashboard profile={profile} session={session} otherSessions={otherSessions} />;
+  // Task 3's flag is server-only env (explicit `on`; unset = off). Read it here
+  // and hand the boolean to the client shell so the one-tap "Publish & start on
+  // Court N" action is offered only when the flag is on.
+  return (
+    <OrganizerDashboard
+      profile={profile}
+      session={session}
+      otherSessions={otherSessions}
+      rematchDeferEnabled={isRematchDeferEnabled()}
+    />
+  );
 }

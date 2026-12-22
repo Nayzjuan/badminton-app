@@ -28,6 +28,7 @@ import type {
   DraftCapPhasePayload,
   QueueNoticePayload,
   DraftsPublishedPayload,
+  RematchDeferredPayload,
 } from "@/lib/broadcast";
 
 type TypedClient = SupabaseClient<Database>;
@@ -324,6 +325,11 @@ export type OrganizerBroadcastHandlers = {
   /** Fired when the partner-pair cap blocks match formation for a waiting player. */
   onCapSaturation?: (payload: CapSaturationPayload) => void;
   /**
+   * Fired when the engine deferred a rematch fallback while every court is
+   * busy (Task 3b). Not a cap-saturation event — no pair cap blocked anything.
+   */
+  onRematchDeferred?: (payload: RematchDeferredPayload) => void;
+  /**
    * Fired during a draft-cap reset: 'clearing' → 'generating' → 'done'.
    * All co-organizers use this to display the lockout overlay in sync.
    */
@@ -382,6 +388,7 @@ export function subscribeToOrganizerBroadcast(
     onAutoMatchmakingToggled,
     onAutoPublishToggled,
     onCapSaturation,
+    onRematchDeferred,
     onDraftCapPhaseChanged,
     onQueueNotice,
     onDraftsPublished,
@@ -427,6 +434,13 @@ export function subscribeToOrganizerBroadcast(
       .on("broadcast", { event: "cap_saturation" }, (msg: { payload: CapSaturationPayload }) => {
         onCapSaturation?.(msg.payload);
       })
+      .on(
+        "broadcast",
+        { event: "rematch_deferred" },
+        (msg: { payload: RematchDeferredPayload }) => {
+          onRematchDeferred?.(msg.payload);
+        }
+      )
       .on("broadcast", { event: "draft_cap_phase" }, (msg: { payload: DraftCapPhasePayload }) => {
         onDraftCapPhaseChanged?.(msg.payload);
       })
