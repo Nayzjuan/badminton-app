@@ -424,12 +424,21 @@ async function endMatchInternal(
         // Task 3a: nothing was on deck. Run the engine inline and try THIS
         // court once more (auto-publish + flag on; with the flag off the
         // helper just calls scheduleEngineForSession, exactly as before).
-        await refillFreedCourtAfterPromotion(
-          db,
-          match.session_id,
-          match.court_id,
-          afterScoreStartedBy
-        );
+        //
+        // Best effort, like the after() engine trigger it replaced: the score
+        // is already committed and players are requeued, so an engine failure
+        // must not turn this into a failed `endMatchAction`. The helper's own
+        // finally/finally releases any court claim before the error lands here.
+        try {
+          await refillFreedCourtAfterPromotion(
+            db,
+            match.session_id,
+            match.court_id,
+            afterScoreStartedBy
+          );
+        } catch (err) {
+          console.error("[endMatch] late-draft refill failed (non-fatal):", err);
+        }
       } else {
         // An on-deck match took the court — refill the slot behind it.
         await scheduleEngineForSession(match.session_id);
@@ -1015,12 +1024,18 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
     // court once more (auto-publish + flag on; flag off = old schedule).
     // A successful promotion keeps the old after() refill below.
     if (!promoted.success && !startLoggingMissing) {
-      await refillFreedCourtAfterPromotion(
-        db,
-        match.session_id,
-        match.court_id,
-        afterCancelStartedBy
-      );
+      // Best effort: the cancel is already committed. An engine failure must
+      // not fail the cancel action (the old after() path had the same contract).
+      try {
+        await refillFreedCourtAfterPromotion(
+          db,
+          match.session_id,
+          match.court_id,
+          afterCancelStartedBy
+        );
+      } catch (err) {
+        console.error("[cancelMatch] late-draft refill failed (non-fatal):", err);
+      }
     }
   }
 

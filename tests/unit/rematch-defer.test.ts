@@ -17,7 +17,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
+vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
 vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
+vi.mock("@/app/actions/_shared", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/actions/_shared")>()),
+  isSessionActive: vi.fn(async () => true),
+  getActorContext: vi.fn(async (userId: string) => ({ id: userId, name: "Test Organizer" })),
+}));
 vi.mock("@/lib/notifications/push-server", () => ({
   pushToPlayers: vi.fn().mockResolvedValue({ sent: 0, errors: 0 }),
 }));
@@ -27,8 +33,13 @@ vi.mock("@/lib/broadcast", () => ({
 }));
 
 import { createServiceClient } from "@/utils/supabase/service";
+import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { broadcastCapSaturation, broadcastRematchDeferred } from "@/lib/broadcast";
-import { runEngineForSession } from "@/app/actions/matchmaking";
+import {
+  callNextMatch,
+  promoteOnDeckMatchInternal,
+  runEngineForSession,
+} from "@/app/actions/matchmaking";
 import {
   aCourtNeedsMatch,
   anchorBlocksRematchDefer,
@@ -258,13 +269,54 @@ function makeBuilder(response: MockResponse) {
   return b;
 }
 
-function makeMockClient(fromResponses: MockResponse[], rpcResponses: MockResponse[] = []) {
+/** A builder whose every await rejects — simulates a thrown network/query error. */
+function makeRejectingBuilder(message: string) {
+  const b: Record<string, unknown> = {};
+  b.then = (onFulfilled: (v: unknown) => unknown, onRejected: (e: unknown) => unknown) =>
+    Promise.reject(new Error(message)).then(onFulfilled, onRejected);
+  b.catch = (onRejected: (e: unknown) => unknown) =>
+    Promise.reject(new Error(message)).catch(onRejected);
+  b.single = () => Promise.reject(new Error(message));
+  b.maybeSingle = () => Promise.reject(new Error(message));
+  for (const method of [
+    "select",
+    "eq",
+    "neq",
+    "in",
+    "order",
+    "limit",
+    "range",
+    "or",
+    "is",
+    "not",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "contains",
+    "filter",
+    "upsert",
+    "update",
+    "insert",
+  ]) {
+    b[method] = () => b;
+  }
+  return b;
+}
+
+function makeMockClient(
+  fromResponses: MockResponse[],
+  rpcResponses: MockResponse[] = [],
+  rejectFromIndices: number[] = []
+) {
   let fromIdx = 0;
   let rpcIdx = 0;
   const queriedTables: string[] = [];
   const from = vi.fn((table: string) => {
     queriedTables.push(table);
-    const result = fromResponses[fromIdx++] ?? { data: null, error: null };
+    const idx = fromIdx++;
+    if (rejectFromIndices.includes(idx)) return makeRejectingBuilder("simulated query failure");
+    const result = fromResponses[idx] ?? { data: null, error: null };
     return makeBuilder(result);
   });
   const rpc = vi.fn(() => {
@@ -373,10 +425,16 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
 
   it("RD-ENG-3: does not defer when the anchor is Red Zone", async () => {
     // Anchor p0 waits 22 min → RED_ZONE; everyone else waits 10.
+    // The tail provides the two fresh reads that WOULD make deferral fire if
+    // the anchor-urgency guard were removed: no ready pending + 1 in_progress
+    // on a court with no free slot. The guard must skip those reads and serve.
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "in_use" }],
       waitMinutes: [22, 10, 10, 10],
-      tail: [], // anchor urgent → the deferral block does not even query freshness
+      tail: [
+        { data: [], error: null }, // pending-fresh (if the guard did not skip)
+        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+      ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);
 
@@ -418,5 +476,122 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
 
     expect(mock.rpc).toHaveBeenCalledWith("create_match_with_players", expect.anything());
     expect(broadcastRematchDeferred).not.toHaveBeenCalled();
+  });
+});
+
+// ── RD-CALLNEXT: Call Next (bypassGate) never defers ─────────
+
+const COURT_A = "00000000-0000-4000-8000-0000000000a1";
+const COURT_B = "00000000-0000-4000-8000-0000000000b2";
+const CALL_NEXT_STARTED_BY = {
+  trigger: "call_next" as const,
+  actorId: "test-user",
+  actorName: "Test Organizer",
+};
+
+describe("RD-CALLNEXT: Call Next never defers (bypassGate wiring)", () => {
+  it("RD-CALLNEXT-1: engine run under bypassGate commits the rematch fallback instead of deferring", async () => {
+    // Two courts, both busy after the claim: A is the court Call Next claimed
+    // (available → in_use), B holds the one in_progress match. With pending=0
+    // and available=0, the only thing stopping the Task 3b deferral is
+    // bypassGate. If that guard were removed the engine would defer and the
+    // commit RPC would never run.
+    const mock = makeMockClient(
+      [
+        { data: { created_by: "test-user", club_id: "club-1" }, error: null }, // 0 isSessionOrganizer: sessions
+        { data: null, error: null }, // 1 isSessionOrganizer: session_organizers
+        { data: { id: COURT_A }, error: null }, // 2 court ownership gate
+        { data: [{ id: COURT_A }], error: null }, // 3 claim available → in_use
+        { data: { id: COURT_A }, error: null }, // 4 promote #1: court ownership
+        { data: [], error: null }, // 5 promote #1: published pending
+        { data: [], error: null }, // 6 promote #1: draft-blocking read
+        { data: { is_auto_matchmaking_on: true }, error: null }, // 7 toggle
+        {
+          data: [
+            { id: COURT_B, status: "in_use" },
+            { id: COURT_A, status: "in_use" },
+          ],
+          error: null,
+        }, // 8 engine courts
+        { data: stalePool(), error: null }, // 9 engine waiting rows
+        { data: [], error: null }, // 10 engine pending rows
+        { data: { max_auto_drafts_override: null, auto_publish: true }, error: null }, // 11 engine session
+        { data: [], error: null }, // 12 engine match_events
+        { data: [{ id: "m-old" }], error: null }, // 13 slot snapshot: match ids
+        { data: stalePool(), error: null }, // 14 slot pool
+        { data: STALE_ROSTER, error: null }, // 15 slot match_players
+        { data: { id: COURT_A }, error: null }, // 16 promote #2: court ownership
+        { data: [], error: null }, // 17 promote #2: published pending
+        { data: [], error: null }, // 18 promote #2: draft-blocking read
+        { data: [], error: null }, // 19 release guard: in_progress on court A
+        { data: null, error: null }, // 20 release claim → available
+      ],
+      [{ data: null, error: { message: "stop after one slot" } }] // commit RPC error stops the slot
+    );
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } }, error: null }),
+      },
+    } as never);
+
+    const result = await callNextMatch(SESSION_ID, COURT_A);
+
+    // The engine committed instead of deferring: create_match_with_players ran.
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_match_with_players",
+      expect.objectContaining({ p_session_id: SESSION_ID, p_origin: "auto" })
+    );
+    expect(broadcastRematchDeferred).not.toHaveBeenCalled();
+    expect(broadcastCapSaturation).not.toHaveBeenCalled();
+    // Retry promotion found nothing in this fixture → the call fails as before.
+    expect(result.success).toBe(false);
+  });
+});
+
+// ── RD-PROM: a post-RPC failure must not fail a committed promotion ──
+
+describe("RD-PROM: post-start side-effect failures cannot fail the promotion", () => {
+  it("RD-PROM-1: the start RPC commits, then the profile lookup throws → still success", async () => {
+    const mock = makeMockClient(
+      [
+        { data: { id: COURT_A }, error: null }, // courts ownership
+        {
+          data: [
+            {
+              id: "m1",
+              is_published: true,
+              is_held: false,
+              held_ready_at: null,
+              is_mixed_level: false,
+            },
+          ],
+          error: null,
+        }, // pending published
+        {
+          data: [
+            { player_id: "p0", team: "a" },
+            { player_id: "p1", team: "a" },
+            { player_id: "p2", team: "b" },
+            { player_id: "p3", team: "b" },
+          ],
+          error: null,
+        }, // match_players
+        { count: 0, data: null, error: null }, // queue_entries left count
+      ],
+      [{ data: { success: true, match_id: "m1", event_id: "e1" }, error: null }], // start_match_on_court
+      [4] // index 4 = the profiles lookup after the committed start
+    );
+
+    const result = await promoteOnDeckMatchInternal(
+      mock as never,
+      SESSION_ID,
+      COURT_A,
+      CALL_NEXT_STARTED_BY
+    );
+
+    expect(mock.rpc).toHaveBeenCalledWith("start_match_on_court", expect.anything());
+    expect(result.success).toBe(true);
+    expect(result.matchId).toBe("m1");
   });
 });

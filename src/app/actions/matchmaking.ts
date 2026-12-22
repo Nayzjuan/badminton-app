@@ -318,12 +318,41 @@ async function claimAvailableCourt(
   return (data ?? []).length > 0;
 }
 
-/** Release a claim made by claimAvailableCourt after the promotion failed. */
+/**
+ * Release a claim made by claimAvailableCourt after the promotion failed.
+ *
+ * SAFETY: never free a court that already holds an `in_progress` match. A
+ * caller can believe a promotion failed when an exception landed AFTER
+ * `start_match_on_court` committed (e.g. the post-start profile read threw);
+ * releasing the claim then would mark an occupied court `available` and let
+ * the next Call Next seat a second match on it. A read error also refuses the
+ * release (fail closed) — an occupied court is the worse failure.
+ */
 async function releaseCourtClaim(
   supabase: ReturnType<typeof createServiceClient>,
   sessionId: string,
   courtId: string
 ): Promise<void> {
+  const { data: live, error: liveErr } = await supabase
+    .from("matches")
+    .select("id")
+    .eq("session_id", sessionId)
+    .eq("court_id", courtId)
+    .eq("status", "in_progress")
+    .limit(1);
+  if (liveErr) {
+    console.warn(
+      `[matchmaking] releaseCourtClaim: in-progress check failed — keeping court in_use: ${liveErr.message}`
+    );
+    return;
+  }
+  if ((live ?? []).length > 0) {
+    console.warn(
+      `[matchmaking] releaseCourtClaim: court ${courtId} already has an in_progress match — refusing to free it`
+    );
+    return;
+  }
+
   const { error } = await supabase
     .from("courts")
     .update({ status: "available" as const })
@@ -1359,15 +1388,33 @@ export async function promoteOnDeckMatchInternal(
 
   const playerIds = (matchPlayers ?? []).map((mp) => mp.player_id);
 
-  // Court call: ping every player on this match (OS-level notification for
-  // backgrounded/locked phones). Fired after the response flushes so it
-  // never delays or fails the promotion. pushToPlayers no-ops on empty.
-  after(() => pushToPlayers(playerIds, "COURT_CALL", sessionId));
-
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id, display_name")
-    .in("id", playerIds);
+  // ── The start RPC has COMMITTED. From here on the promotion succeeded. ──
+  // Everything below is best effort: an exception in a notification or the
+  // display-name lookup must not be reported as a failed promotion. Callers
+  // (callNextMatch / refillFreedCourtAfterPromotion) treat a throw or a
+  // failure as "promotion did not happen" and would otherwise release the
+  // court claim / retry — on a match that is already in_progress.
+  let profiles: Array<{ id: string; display_name: string }> | null = null;
+  try {
+    // Court call: ping every player on this match (OS-level notification for
+    // backgrounded/locked phones). Fired after the response flushes so it
+    // never delays or fails the promotion. pushToPlayers no-ops on empty.
+    after(() => pushToPlayers(playerIds, "COURT_CALL", sessionId));
+  } catch (err) {
+    console.warn(
+      "[matchmaking] promoteOnDeckMatch: COURT_CALL scheduling failed (non-fatal):",
+      err
+    );
+  }
+  try {
+    const { data: profileRows } = await supabase
+      .from("profiles")
+      .select("id, display_name")
+      .in("id", playerIds);
+    profiles = profileRows ?? null;
+  } catch (err) {
+    console.warn("[matchmaking] promoteOnDeckMatch: profile lookup failed (non-fatal):", err);
+  }
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.id, p.display_name]));
   const teamANames = (matchPlayers ?? [])

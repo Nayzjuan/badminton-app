@@ -479,7 +479,9 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     });
   }
 
-  function releaseFinishedCourts(nowMin: number) {
+  /** Returns true when at least one court finished a match at this instant. */
+  function releaseFinishedCourts(nowMin: number): boolean {
+    let released = false;
     for (const court of courts) {
       if (court.occupants === null) continue;
       if (court.freeAtMin > nowMin + EPSILON_MIN) continue;
@@ -494,7 +496,9 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
         }
       }
       court.occupants = null;
+      released = true;
     }
+    return released;
   }
 
   function promoteDrafts(nowMin: number) {
@@ -571,6 +575,33 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     initialTick = false;
   }
 
+  // Production-shaped ticks when `noPromoteAfterFill` is on. The historical
+  // replay called promoteDrafts() before AND after the fill on EVERY tick,
+  // which is not what production does:
+  //   • court-free tick (a match ended / was cancelled): promote what is
+  //     already on deck BEFORE the engine creates a draft; do NOT promote the
+  //     draft the engine just composed (`fillDraftSlots`). That draft waits
+  //     for the next match end or an explicit Call Next.
+  //   • arrival / leave tick: production's queue actions run the engine only;
+  //     they never promote. (Unless a court also finished at that instant —
+  //     then it is a court-free tick.)
+  //   • bootstrap: the organizer's first Call Next. The first time a fill
+  //     leaves something on deck while a court is free, promote once. It is
+  //     NOT tied to t=0 — players may not have arrived by then.
+  let bootstrapCallNextPending = noPromoteAfterFill;
+  function tickProduction(nowMin: number, kind: "initial" | "arrival" | "leave" | "court") {
+    const released = releaseFinishedCourts(nowMin);
+    if (kind === "court" || released) promoteDrafts(nowMin);
+    fillDraftSlots(nowMin);
+    if (bootstrapCallNextPending) {
+      const freeCourt = courts.some((c) => c.occupants === null);
+      if (freeCourt && onDeck.length > 0) {
+        promoteDrafts(nowMin);
+        bootstrapCallNextPending = false;
+      }
+    }
+  }
+
   // ── Event loop ──────────────────────────────────────────────
   // Events are court-free instants, player arrivals, and (synthetics) leaves,
   // processed in time order. Ties resolve arrivals first so a player who lands
@@ -585,7 +616,8 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
   ].sort((a, b) => a - b);
 
   if (draftQueueMode) {
-    tickDraftQueue(0);
+    if (noPromoteAfterFill) tickProduction(0, "initial");
+    else tickDraftQueue(0);
   } else {
     fillFreeCourts(0);
   }
@@ -605,15 +637,19 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
       nextArrival <= nextLeave
     ) {
       arrivals.shift();
-      if (draftQueueMode) tickDraftQueue(nextArrival);
-      else fillFreeCourts(nextArrival);
+      if (draftQueueMode) {
+        if (noPromoteAfterFill) tickProduction(nextArrival, "arrival");
+        else tickDraftQueue(nextArrival);
+      } else fillFreeCourts(nextArrival);
       continue;
     }
 
     if (nextLeave <= next + EPSILON_MIN && nextLeave < nextCourtFree) {
       departures.shift();
-      if (draftQueueMode) tickDraftQueue(nextLeave);
-      else {
+      if (draftQueueMode) {
+        if (noPromoteAfterFill) tickProduction(nextLeave, "leave");
+        else tickDraftQueue(nextLeave);
+      } else {
         processLeaves(nextLeave);
         fillFreeCourts(nextLeave);
       }
@@ -621,7 +657,8 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     }
 
     if (draftQueueMode) {
-      tickDraftQueue(next);
+      if (noPromoteAfterFill) tickProduction(next, "court");
+      else tickDraftQueue(next);
     } else {
       releaseFinishedCourts(next);
       fillFreeCourts(next);
