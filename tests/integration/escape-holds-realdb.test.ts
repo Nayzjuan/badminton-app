@@ -156,6 +156,10 @@ type SeedOpts = {
   partnerRematch?: boolean;
   /** Add a pre-existing unready escape hold + a second spare (D4 setup). */
   withExistingHold?: boolean;
+  /** Instead of a second in-use court + match, add this many available courts. */
+  freeCourtsAfterSource?: number;
+  /** Make the spare an UNPUBLISHED pending draft (draft-mode idle-gate setup). */
+  unpublishedSpare?: boolean;
 };
 
 async function seed(opts: SeedOpts = {}) {
@@ -173,7 +177,17 @@ async function seed(opts: SeedOpts = {}) {
   await setAutoPublish(session.id, autoPublish);
 
   const court1 = await makeCourt({ sessionId: session.id, name: "Court 1", status: "in_use" });
-  const court2 = await makeCourt({ sessionId: session.id, name: "Court 2", status: "in_use" });
+  let court2: { id: string } | null = null;
+  const freeCourts: { id: string }[] = [];
+  if (opts.freeCourtsAfterSource && opts.freeCourtsAfterSource > 0) {
+    for (let k = 0; k < opts.freeCourtsAfterSource; k++) {
+      freeCourts.push(
+        await makeCourt({ sessionId: session.id, name: `Court ${k + 2}`, status: "available" })
+      );
+    }
+  } else {
+    court2 = await makeCourt({ sessionId: session.id, name: "Court 2", status: "in_use" });
+  }
 
   // Waiting quartet: anchor (0 games, top score) + three 1-game waiters.
   const anchorEntry = await makeQueueEntry({ sessionId: session.id, playerId: anchor.id });
@@ -235,32 +249,48 @@ async function seed(opts: SeedOpts = {}) {
     isPublished: true,
   });
   await startMatch(source.id, 12);
-  const other = await makeMatch({
-    sessionId: session.id,
-    teamA: [c1.id, c2.id],
-    teamB: [c3.id, c4.id],
-    courtId: court2.id,
-    status: "in_progress",
-    isPublished: true,
-  });
-  await startMatch(other.id, 6);
+  let other: { id: string } | null = null;
+  if (court2) {
+    other = await makeMatch({
+      sessionId: session.id,
+      teamA: [c1.id, c2.id],
+      teamB: [c3.id, c4.id],
+      courtId: court2.id,
+      status: "in_progress",
+      isPublished: true,
+    });
+    await startMatch(other.id, 6);
+  }
 
   // Spare feedable match: a published pending on-deck match for hasFeedableCapacity.
   let spareId: string | null = null;
   if (!noSpare) {
     const sparePlayers = await players(4);
-    await Promise.all(
-      sparePlayers.map((p) =>
-        makeQueueEntry({ sessionId: session.id, playerId: p.id, status: "waiting" })
-      )
-    );
-    const spare = await makeMatchViaRpc({
-      sessionId: session.id,
-      teamA: [sparePlayers[0].id, sparePlayers[1].id],
-      teamB: [sparePlayers[2].id, sparePlayers[3].id],
-      isPublished: true,
-    });
-    spareId = spare.id;
+    if (opts.unpublishedSpare) {
+      // Unpublished pending draft: counts as feedable for hasFeedableCapacity
+      // but NOT as a ready published match for aCourtNeedsMatch (so a free
+      // court still "needs a match").
+      const spare = await makeMatch({
+        sessionId: session.id,
+        teamA: [sparePlayers[0].id, sparePlayers[1].id],
+        teamB: [sparePlayers[2].id, sparePlayers[3].id],
+        isPublished: false,
+      });
+      spareId = spare.id;
+    } else {
+      await Promise.all(
+        sparePlayers.map((p) =>
+          makeQueueEntry({ sessionId: session.id, playerId: p.id, status: "waiting" })
+        )
+      );
+      const spare = await makeMatchViaRpc({
+        sessionId: session.id,
+        teamA: [sparePlayers[0].id, sparePlayers[1].id],
+        teamB: [sparePlayers[2].id, sparePlayers[3].id],
+        isPublished: true,
+      });
+      spareId = spare.id;
+    }
   }
 
   let existingHoldId: string | null = null;
@@ -310,6 +340,7 @@ async function seed(opts: SeedOpts = {}) {
     other,
     court1,
     court2,
+    freeCourts,
     spareId,
     existingHoldId,
   };
@@ -480,6 +511,51 @@ describe("Task 4 escape holds (Real DB)", () => {
       (id) => id !== s.anchor.id && !s.waiters.map((w) => w.id).includes(id)
     );
     expect(s.bodies.map((b) => b.id)).toContain(body);
+  });
+
+  it("EH-DB-8: auto-publish — a free court that needs a match blocks the escape hold; fallback committed", async () => {
+    // 3 courts: 1 in use (source) + 2 available, 1 ready published spare.
+    // available (2) > ready pending (1) → aCourtNeedsMatch is TRUE. An escape
+    // hold would leave the second free court with nothing to play (only the one
+    // spare covers one court). The escape hold must be skipped and the fallback
+    // served — D1 / the 0-added-court-idle limit.
+    const s = await seed({
+      autoPublish: true,
+      freeCourtsAfterSource: 2,
+      partnerRematch: true, // wantsFresherFour false: only the rematchFallback trigger armed
+    });
+    expect(s.freeCourts).toHaveLength(2);
+
+    await runEngineForSession(s.session.id);
+    await flushAfterCallbacks();
+
+    expect(await heldDrafts(s.session.id)).toHaveLength(0);
+    const pending = await pendingNonHeld(s.session.id);
+    // spare + the committed fallback (a new published pending match).
+    expect(pending).toHaveLength(2);
+    expect(pending.filter((m) => m.is_published)).toHaveLength(2);
+  });
+
+  it("EH-DB-9: draft mode — 1 available court + 1 unpublished draft pending + in_progress: no escape hold, fallback committed", async () => {
+    // Reviewer's 2-court draft shape: available=1 > readyPublished=0 (the spare
+    // is unpublished), inProgress=1, feedable=1 > held=0. D4 and capacity pass,
+    // so ONLY the deferral-state gate keeps the free court from idling.
+    const s = await seed({
+      autoPublish: false,
+      freeCourtsAfterSource: 1,
+      unpublishedSpare: true,
+      partnerRematch: true,
+    });
+    expect(s.freeCourts).toHaveLength(1);
+
+    await runEngineForSession(s.session.id);
+    await flushAfterCallbacks();
+
+    expect(await heldDrafts(s.session.id)).toHaveLength(0);
+    const pending = await pendingNonHeld(s.session.id);
+    // the unpublished spare + the committed fallback draft.
+    expect(pending).toHaveLength(2);
+    expect(pending.filter((m) => m.is_published)).toHaveLength(0);
   });
 
   it("EH-DB-6: a Red Zone anchor is never held (D3) — the fallback is served instead", async () => {

@@ -1026,10 +1026,57 @@ async function runEngineInternal(
     // Task 4 shares MATCHMAKING_REMATCH_DEFER: with the flag off this is the
     // previous hold trigger and margin exactly (escapeHold is false).
     const escapeHold = rematchDefer && result.rematchFallback === true && !bypassGate;
+
+    // Task 4 escape holds are only allowed in the state where the run would
+    // otherwise DEFER — and that state is read FRESH here, with the same two
+    // queries the deferral below uses. Without this gate an escape hold could
+    // be created while a court is free and only the fallback four can fill it
+    // (hasFeedableCapacity only proves one spare pending exists, not that it
+    // covers every free court), leaving that court idle until the pulled body
+    // finishes — a D1 violation and a regression against the Task 3 tip. Read
+    // errors fail toward SERVING the fallback (courtNeedsMatch true), as they
+    // do for the deferral.
+    let escapeHoldContext: {
+      pendingForDecision: PendingCapRow[] | null;
+      inProgressCount: number;
+      courtNeedsMatch: boolean;
+    } | null = null;
+    if (escapeHold && anchorAllowsEscapeHold(workingPool[0])) {
+      const [pendingFresh, inProgressFresh] = await Promise.all([
+        supabase
+          .from("matches")
+          .select("id, is_published, is_held, held_ready_at")
+          .eq("session_id", sessionId)
+          .eq("status", "pending"),
+        supabase
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("status", "in_progress"),
+      ]);
+      const pendingForDecision =
+        pendingFresh.error || pendingFresh.data == null
+          ? null
+          : (pendingFresh.data as PendingCapRow[]);
+      const inProgressCount =
+        inProgressFresh.error || inProgressFresh.data == null ? 0 : inProgressFresh.data.length;
+      const courtNeedsMatch = pendingForDecision
+        ? aCourtNeedsMatch({ courts: courts ?? [], pending: pendingForDecision })
+        : true;
+      escapeHoldContext = { pendingForDecision, inProgressCount, courtNeedsMatch };
+    }
+    const escapeEligible =
+      escapeHoldContext !== null &&
+      escapeHoldContext.pendingForDecision !== null &&
+      !escapeHoldContext.courtNeedsMatch &&
+      escapeHoldContext.inProgressCount > 0;
+
     // Escape holds only: the rematch pair count of the fallback four they must
-    // beat. Non-escape holds pass 0, so the pre-Task-4 predicate is unchanged
-    // (flag off included).
-    const baseRematchPairs = escapeHold
+    // beat. Every other hold passes 0, so the pre-Task-4 predicate is unchanged
+    // (flag off included). Outside the deferral state — a court needs a match,
+    // or nothing is in progress — the ordinary pre-Task-4 hold path is used
+    // unchanged (wantsFresherFour + anchorBlocksReach, and no D4).
+    const baseRematchPairs = escapeEligible
       ? countImmediateRematchPairs(
           [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id),
           lastOpponents,
@@ -1037,18 +1084,18 @@ async function runEngineInternal(
         )
       : 0;
     const holdWanted =
-      escapeHold ||
+      escapeEligible ||
       wantsFresherFour(
         result.forcedRepeat,
         baseStaleness,
         pairFlags.sharedGamesPreference ? result.sharedOverCapPairs : 0
       );
-    const holdAnchorAllowed = escapeHold ? anchorAllowsEscapeHold(workingPool[0]) : !anchorBlocked;
+    const holdAnchorAllowed = escapeEligible || !anchorBlocked;
 
     let holdCapacityOk = false;
     if (holdWanted && !bypassGate && holdAnchorAllowed) {
       holdCapacityOk = await hasFeedableCapacity(supabase, sessionId);
-      if (holdCapacityOk && escapeHold && courtCount <= 2) {
+      if (holdCapacityOk && escapeEligible && courtCount <= 2) {
         const unreadyHolds = await countUnreadyHeldDrafts(supabase, sessionId);
         if (escapeHoldBlockedByD4({ courtCount, unreadyHolds })) holdCapacityOk = false;
       }
@@ -1149,33 +1196,14 @@ async function runEngineInternal(
     // same run may have committed matches. If either read fails we fail SAFE
     // toward serving the fallback — a read error must never leave a court
     // idle on purpose.
-    if (
-      rematchDefer &&
-      !bypassGate &&
-      result.rematchFallback === true &&
-      !anchorBlocksRematchDefer(workingPool[0])
-    ) {
-      const [pendingFresh, inProgressFresh] = await Promise.all([
-        supabase
-          .from("matches")
-          .select("id, is_published, is_held, held_ready_at")
-          .eq("session_id", sessionId)
-          .eq("status", "pending"),
-        supabase
-          .from("matches")
-          .select("id")
-          .eq("session_id", sessionId)
-          .eq("status", "in_progress"),
-      ]);
-      const pendingForDecision =
-        pendingFresh.error || pendingFresh.data == null
-          ? null
-          : (pendingFresh.data as PendingCapRow[]);
-      const inProgressCount =
-        inProgressFresh.error || inProgressFresh.data == null ? 0 : inProgressFresh.data.length;
-      const courtNeedsMatch = pendingForDecision
-        ? aCourtNeedsMatch({ courts: courts ?? [], pending: pendingForDecision })
-        : true;
+    if (escapeHoldContext) {
+      // Exactly the condition the old guard spelled out: rematchDefer &&
+      // !bypassGate && result.rematchFallback && !anchorBlocksRematchDefer —
+      // the context is only built when the escape hold's anchor is allowed,
+      // which is the complement of anchorBlocksRematchDefer. Reuse the FRESH
+      // reads taken above; nothing has been written since (a committed hold
+      // already `continue`d).
+      const { pendingForDecision, inProgressCount, courtNeedsMatch } = escapeHoldContext;
       if (
         pendingForDecision &&
         shouldDeferRematchFallback({
