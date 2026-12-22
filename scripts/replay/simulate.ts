@@ -50,6 +50,7 @@ import {
 } from "../../src/lib/matchmaking-db";
 import {
   isFreshnessRefreshEnabled,
+  isLeastRematchFallbackEnabled,
   isNoImmediateRematchEnabled,
   isSharedGamesPreferenceEnabled,
   planSlots,
@@ -137,6 +138,7 @@ function emptyDiagnostics(): ReplayDiagnostics {
     wrapperMs: [],
     noMatchByReason: {},
     lessRepeatedRefreshes: 0,
+    leastRematchRefreshes: 0,
     restWaivedRetries: 0,
     rematchFallbacks: 0,
   };
@@ -170,6 +172,7 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
   const pairFlags: PairRuleFlags = {
     noImmediateRematch: options.noImmediateRematch ?? isNoImmediateRematchEnabled(),
     sharedGamesPreference: options.sharedGamesPreference ?? isSharedGamesPreferenceEnabled(),
+    leastRematchFallback: options.leastRematchFallback ?? isLeastRematchFallbackEnabled(),
   };
   const draftQueueMode = options.draftQueue === true;
   // Production runs promotion BEFORE the engine on a match end, then never
@@ -421,6 +424,7 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     stallOpen = false;
     if (result.forcedRepeat) diagnostics.forcedRepeats++;
     if (result.lessRepeatedRefresh) diagnostics.lessRepeatedRefreshes++;
+    if (result.leastRematchRefresh) diagnostics.leastRematchRefreshes++;
     if (result.rematchFallback) diagnostics.rematchFallbacks++;
     if (freshnessOn && (result.refreshed || result.backToBackRepeat || result.forcedRepeat)) {
       diagnostics.refreshAttempts++;

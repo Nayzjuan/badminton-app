@@ -27,6 +27,7 @@ faker.seed(4040);
 afterEach(async () => {
   await truncateTracked();
   delete process.env.MATCHMAKING_FRESHNESS_REFRESH;
+  delete process.env.MATCHMAKING_LEAST_REMATCH_FALLBACK;
 });
 
 async function setupSession() {
@@ -189,6 +190,10 @@ describe("I-3 / I-4 sibling draft is last game for the next slot", () => {
 describe("I-6 kill switch", () => {
   it("MATCHMAKING_FRESHNESS_REFRESH=false serves today's near-identical four", async () => {
     process.env.MATCHMAKING_FRESHNESS_REFRESH = "false";
+    // Isolate the freshness kill switch: the separate least-rematch fallback
+    // (MATCHMAKING_LEAST_REMATCH_FALLBACK, default on, Task 1) would otherwise
+    // replace the yielded four and change the roster this test pins.
+    process.env.MATCHMAKING_LEAST_REMATCH_FALLBACK = "off";
     const { session } = await setupSession();
     const dom = await player("lower_intermediate");
     const pat = await player("beginner");

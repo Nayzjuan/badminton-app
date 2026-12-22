@@ -412,6 +412,28 @@ export function hasImmediateRematch(
   return false;
 }
 
+/**
+ * Count every unordered pair in `playerIds` that shared either player's last
+ * committed game — partner or opponent. `hasImmediateRematch` answers "is any
+ * pair a rematch"; this answers "how many", which is what ranks the
+ * least-rematch fallback (fewer repeated people first).
+ */
+export function countImmediateRematchPairs(
+  playerIds: string[],
+  lastOpponents: LastOpponents = new Map(),
+  lastPartners: LastPartners = new Map()
+): number {
+  let count = 0;
+  for (let i = 0; i < playerIds.length; i++) {
+    for (let j = i + 1; j < playerIds.length; j++) {
+      if (isImmediateRematchPair(playerIds[i], playerIds[j], lastOpponents, lastPartners)) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
 // Skill gap between the two teams of a split — 0 means perfectly balanced.
 function splitSkillGap(split: TeamSplit): number {
   return Math.abs(
@@ -1403,11 +1425,14 @@ export type AlgorithmResult = {
 export type PairRuleFlags = {
   noImmediateRematch: boolean;
   sharedGamesPreference: boolean;
+  /** Rank the R1-off fallback four by immediate-rematch pairs (Task 1). */
+  leastRematchFallback: boolean;
 };
 
 export const PAIR_RULE_FLAGS_OFF: PairRuleFlags = {
   noImmediateRematch: false,
   sharedGamesPreference: false,
+  leastRematchFallback: false,
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -2642,6 +2667,142 @@ export function findLessRepeatedFour(
   return best?.proposal ?? null;
 }
 
+/**
+ * Rank the R1-off fallback four's replacements by how many immediate-rematch
+ * pairs they contain. Mirrors findLessRepeatedFour's guards:
+ *   - keep the anchor and every Red Zone player in the served four;
+ *   - ±2 skill window, partnership cap (snakeDraft must not useCapOverride),
+ *     diversity and rejection checks;
+ *   - never exceed the served four's total games-ahead;
+ *   - rank by rematch pairs, then over-cap pairs, then the existing cost
+ *     (fairness + CONSECUTIVE_OPPONENT_PENALTY × staleness).
+ * Returns null unless the candidate has STRICTLY fewer rematch pairs than the
+ * served four, so the fallback can only improve — never stall or tie.
+ */
+export function findLeastRematchFour(
+  pool: ScoredPlayer[],
+  served: MatchProposal,
+  args: {
+    partnershipCounts: Map<string, number>;
+    overlapMap: Map<string, number>;
+    recentRosters: string[][];
+    opponentCounts: Map<string, number>;
+    rejectedRosters: string[][];
+    lastOpponents: LastOpponents;
+    lastPartners: LastPartners;
+  }
+): MatchProposal | null {
+  if (pool.length < 4) return null;
+  const anchor = pool[0];
+  const servedFour = [...served.teamA, ...served.teamB];
+  const servedIds = servedFour.map((p) => p.player_id);
+  const servedIdSet = new Set(servedIds);
+  const servedRematchPairs = countImmediateRematchPairs(
+    servedIds,
+    args.lastOpponents,
+    args.lastPartners
+  );
+  if (servedRematchPairs === 0) return null;
+
+  const poolMinGames = pool.reduce(
+    (min, p) => (p.isPulled ? min : Math.min(min, p.games_played)),
+    Infinity
+  );
+  const baselineGames = Number.isFinite(poolMinGames) ? poolMinGames : 0;
+  const servedCompanions = servedFour.filter((p) => p.player_id !== anchor.player_id);
+  const servedGamesAhead = servedCompanions.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0);
+  const servedRedZone = servedFour.filter((p) => isRedZonePlayer(p));
+
+  // No R1 candidate filter here: this search runs only on the R1-off fallback
+  // four, so rematches are allowed — just fewer of them.
+  const candidates = pool
+    .slice(1)
+    .filter(
+      (c) =>
+        (args.partnershipCounts.get(pairKey(anchor.player_id, c.player_id)) ?? 0) <
+        MAX_PARTNERSHIP_REPEATS
+    )
+    .filter((c) => Math.abs(c.skill_level_int - anchor.skill_level_int) <= SKILL_VARIANCE_MAX);
+
+  const n = candidates.length;
+  if (n < 3) return null;
+  const activeRosters = args.recentRosters.slice(0, getEffectiveLookback(n + 1));
+  const scored = scoreCandidates(
+    candidates,
+    args.overlapMap,
+    Number.isFinite(poolMinGames) ? poolMinGames : undefined
+  );
+  const scoreById = new Map(scored.map((s) => [s.candidate.player_id, s.score]));
+
+  let best: {
+    proposal: MatchProposal;
+    rematchPairs: number;
+    overCap: number;
+    cost: number;
+  } | null = null;
+
+  for (let i = 0; i < n - 2; i++) {
+    for (let j = i + 1; j < n - 1; j++) {
+      for (let k = j + 1; k < n; k++) {
+        const triple = [candidates[i], candidates[j], candidates[k]];
+        const four = [anchor, ...triple];
+        if (triple.filter((c) => c.isPulled).length > 1) continue;
+        if (!isGroupValid(four, SKILL_VARIANCE_MAX)) continue;
+        const fourIds = four.map((p) => p.player_id);
+        const fourIdSet = new Set(fourIds);
+        if (fourIds.every((id) => servedIdSet.has(id))) continue;
+        if (!servedRedZone.every((p) => fourIdSet.has(p.player_id))) continue;
+        if (triple.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0) > servedGamesAhead) {
+          continue;
+        }
+        const rematchPairs = countImmediateRematchPairs(
+          fourIds,
+          args.lastOpponents,
+          args.lastPartners
+        );
+        if (rematchPairs >= servedRematchPairs) continue;
+        if (isDiversityViolation(fourIds, activeRosters)) continue;
+        if (isRejectedRoster(fourIds, args.rejectedRosters)) continue;
+
+        const draft = snakeDraft(
+          four,
+          args.partnershipCounts,
+          MAX_PARTNERSHIP_REPEATS,
+          args.opponentCounts,
+          MAX_OPPONENT_REPEATS,
+          args.lastOpponents,
+          args.lastPartners
+        );
+        if (!draft || draft.usedCapOverride) continue;
+
+        const overCap = countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts);
+        const fairness =
+          (scoreById.get(triple[0].player_id) ?? 0) +
+          (scoreById.get(triple[1].player_id) ?? 0) +
+          (scoreById.get(triple[2].player_id) ?? 0);
+        const staleness = countConsecutiveOpponentRepeats(draft, args.lastOpponents);
+        const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
+
+        if (
+          !best ||
+          rematchPairs < best.rematchPairs ||
+          (rematchPairs === best.rematchPairs && overCap < best.overCap) ||
+          (rematchPairs === best.rematchPairs && overCap === best.overCap && cost < best.cost)
+        ) {
+          best = {
+            proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
+            rematchPairs,
+            overCap,
+            cost,
+          };
+        }
+      }
+    }
+  }
+
+  return best?.proposal ?? null;
+}
+
 export function runAlgorithmWithFreshness(
   pool: ScoredPlayer[],
   partnershipCounts: Map<string, number>,
@@ -2721,6 +2882,8 @@ export type EngineProposalResult = FreshnessResult & {
   /** Over-cap pair count of the four actually served. 0 when R2 is off. */
   sharedOverCapPairs: number;
   lessRepeatedRefresh?: true;
+  /** True when the R1-off fallback four was re-picked with fewer rematch pairs. */
+  leastRematchRefresh?: true;
   /**
    * True when the first pass was rematch-blocked and this four is the R1-off
    * yield. Absent on a rematch-free serve and on a hard miss.
@@ -2824,6 +2987,40 @@ export function composeEngineProposal(
     );
     if (yielded.proposal) {
       console.warn("[matchmaking] immediate rematch preference: no clean four — serving rematch");
+      if (flags.leastRematchFallback) {
+        // `yielded` already ran the shared-games preference in the recursive
+        // call. Now try to serve a four with strictly fewer immediate-rematch
+        // pairs than that fallback; if none exists, keep it unchanged.
+        const replacement = findLeastRematchFour(pool, yielded.proposal, {
+          partnershipCounts: inputs.partnershipCounts,
+          overlapMap: inputs.overlapMap,
+          recentRosters: inputs.recentRosters,
+          opponentCounts: inputs.opponentCounts,
+          rejectedRosters,
+          lastOpponents,
+          lastPartners,
+        });
+        if (replacement) {
+          const newIds = [...replacement.teamA, ...replacement.teamB].map((p) => p.player_id);
+          console.warn("[matchmaking] least-rematch fallback: serving a four with fewer rematches");
+          // The replacement is now the served four: re-derive the fields that
+          // describe it and keep rematchFallback. Earlier-stage markers
+          // (refreshed / lessRepeatedRefresh / forcedRepeat) describe fours
+          // this one superseded, matching applySharedGamesPreference.
+          return {
+            proposal: replacement,
+            capSaturation: false,
+            backToBackRepeat: isBackToBackRepeat(newIds, lastOpponents, lastPartners),
+            sharedOverCapPairs: countOverCapPairs(
+              newIds,
+              inputs.partnershipCounts,
+              inputs.opponentCounts
+            ),
+            leastRematchRefresh: true,
+            rematchFallback: true,
+          };
+        }
+      }
       return { ...yielded, rematchFallback: true };
     }
   }

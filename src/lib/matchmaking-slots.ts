@@ -101,9 +101,16 @@ export function isSharedGamesPreferenceEnabled(
   return isEnvFlagEnabled(env);
 }
 
+export function isLeastRematchFallbackEnabled(
+  env: string | undefined = process.env.MATCHMAKING_LEAST_REMATCH_FALLBACK
+): boolean {
+  return isEnvFlagEnabled(env);
+}
+
 export function readPairRuleFlags(): PairRuleFlags {
   return {
     noImmediateRematch: isNoImmediateRematchEnabled(),
     sharedGamesPreference: isSharedGamesPreferenceEnabled(),
+    leastRematchFallback: isLeastRematchFallbackEnabled(),
   };
 }
