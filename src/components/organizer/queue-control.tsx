@@ -28,6 +28,13 @@
 // row is "never played with them" or "played once" and the organizer cannot
 // tell which. Independently gated (see freshMarkersAreInformative), so either
 // family can be on screen alone; the legend describes whichever are live.
+//
+// FRESHER-FOUR SUGGESTION: when the full four still contains a last-game pair,
+// a non-sticky callout below the bar offers one bench-for-slot swap that
+// clears every last-game pair within the skill window and partnership cap.
+// Applying it is an explicit tap that replaces that ONE positional slot and
+// bumps selectionEpoch; ignoring it leaves the CTA and the original teams
+// untouched. If no legal swap is waiting the callout says so instead.
 // ============================================================
 
 import { useId, useMemo, useState } from "react";
@@ -38,7 +45,7 @@ import { VipTag } from "@/components/ui/vip-tag";
 import { SKILL_LEVELS } from "@/types/database";
 import { QueueSkillGroups } from "@/components/organizer/queue-skill-groups";
 import { PausedBadge } from "@/components/organizer/paused-badge";
-import { ManualMatchBar } from "@/components/organizer/manual-match-bar";
+import { FresherFourCallout, ManualMatchBar } from "@/components/organizer/manual-match-bar";
 import { RepeatPairDetails } from "@/components/organizer/repeat-pair-details";
 import {
   FreshMarker,
@@ -49,7 +56,13 @@ import type { FreshContext } from "@/components/organizer/repeat-marker";
 import { useFlipList } from "@/hooks/use-flip-list";
 import { usePairCounts } from "@/hooks/use-pair-counts";
 import { useRepeatPairing } from "@/hooks/use-repeat-pairing";
-import { deriveTeams, EMPTY_SLOTS, filledCount, type Slots } from "@/lib/repeat-pairing";
+import {
+  deriveTeams,
+  EMPTY_SLOTS,
+  filledCount,
+  type FresherFourSuggestion,
+  type Slots,
+} from "@/lib/repeat-pairing";
 import {
   updatePlayerSkill,
   getPlayerPin,
@@ -218,6 +231,27 @@ export function QueueControl({
       const mirror = slotIndex < 2 ? slotIndex + 2 : slotIndex - 2;
       next[slotIndex] = next[mirror];
       next[mirror] = player;
+      return next;
+    });
+  }
+
+  /**
+   * Apply the fresher-four suggestion on an explicit tap.
+   *
+   * The incoming player takes the outgoing player's EXACT positional slot
+   * (same team), so the team preview after the swap is still the lineup that
+   * gets created. The epoch bump makes this a user-initiated selection change,
+   * so the live region re-announces the new (usually clean) selection instead
+   * of leaving the old warning frozen. A stale suggestion (selection already
+   * changed) is a no-op rather than a write into the wrong slot.
+   */
+  function applyFresherFour(s: FresherFourSuggestion) {
+    if (slots[s.slotIndex] !== s.outPlayerId) return;
+    setSelectionEpoch((n) => n + 1);
+    setSlots((prev) => {
+      if (prev[s.slotIndex] !== s.outPlayerId) return prev;
+      const next = [...prev];
+      next[s.slotIndex] = s.inPlayerId;
       return next;
     });
   }
@@ -400,6 +434,17 @@ export function QueueControl({
   );
 
   /**
+   * skill_level_int by player id for the fresher-four search. Every queue row
+   * already carries it, so the suggestion needs no extra fetch; the same map
+   * covers the selected four and the selectable bench.
+   */
+  const skillById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of queue) map.set(entry.player_id, entry.skill_level_int);
+    return map;
+  }, [queue]);
+
+  /**
    * The pool a marker can legitimately apply to: waiting, not paused, not
    * already selected. Excluding on_deck/drafted matters twice over — those
    * rows aren't tappable, and including them would let `hasCleanAlternative`
@@ -423,6 +468,8 @@ export function QueueControl({
     markerContext,
     legendFamilies,
     pulsedPairKeys,
+    suggestion,
+    noFresherFour,
   } = useRepeatPairing({
     slots,
     candidateIds,
@@ -430,6 +477,7 @@ export function QueueControl({
     selectionEpoch,
     suppressed: capSaturationActive,
     capSaturationReason,
+    skillById,
     nameOf,
   });
 
@@ -532,6 +580,18 @@ export function QueueControl({
           {error}
         </p>
       )}
+
+      {/* Fresher-four suggestion — the positive remedy for a full selection
+          that still contains a last-game pair. It lives BELOW the height-capped
+          sticky bar (this is an action block, not a status line) and is never
+          auto-applied: ignoring it leaves the selection and the Add to On Deck
+          CTA exactly as they were. */}
+      <FresherFourCallout
+        suggestion={suggestion}
+        noFresherFour={noFresherFour}
+        nameOf={nameOf}
+        onApply={applyFresherFour}
+      />
 
       {/* Non-sticky half of the warning — full pair rows + the actual prior
           matches behind each count. Scrolls normally. */}

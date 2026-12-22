@@ -30,15 +30,23 @@
 // the engine's own cap-saturation notice is up, except when that notice is
 // an immediate rematch: last-game warnings stay visible because that is
 // the moment the organizer is told to assign by hand.
+//
+// FRESHER-FOUR SUGGESTION. A positive action, not a warning, so it sits
+// outside the avoidability gate AND cap-saturation suppression: it only exists
+// when a legal swap is actually waiting, and the saturation notice is exactly
+// when the organizer overrides by hand. It rides the same episode counts
+// snapshot as the warnings so a background draft cannot rewrite it mid-tap.
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_REPEAT_THRESHOLDS,
+  EMPTY_FRESHER_FOUR,
   deriveCandidateMarkers,
   deriveFreshCandidates,
   derivePairWarnings,
   eligibleCandidates,
+  findFresherFourSuggestion,
   filledCount,
   freshMarkersAreInformative,
   hasCleanAlternative,
@@ -48,6 +56,8 @@ import {
   partnerSlotIndex,
   SLOT_COUNT,
   type CandidateMarker,
+  type FresherFourLookup,
+  type FresherFourSuggestion,
   type PairCounts,
   type PairWarning,
   type Slots,
@@ -91,6 +101,24 @@ export type RepeatPairingState = {
    * a pair already shown in it.
    */
   pulsedPairKeys: ReadonlySet<string>;
+  /**
+   * One bench-for-slot swap that removes EVERY last-game pair from the full
+   * selection, or null. Derived from the same episode counts snapshot as the
+   * warnings, but deliberately NOT gated by the avoidability gate or
+   * `suppressed`: a suggestion only exists when a legal fresher four is
+   * waiting, so it is a positive remedy rather than an accusation — and the
+   * engine's cap-saturation notice is exactly when the organizer overrides by
+   * hand.
+   */
+  suggestion: FresherFourSuggestion | null;
+  /**
+   * True only when the full selection contains a last-game pair and no legal
+   * fresher swap is waiting. Drives the exact copy "No fresher group is
+   * waiting." — never shown for a partial pick or a four with no last-game
+   * pair. Also independent of the warning gate/suppression, for the same
+   * reason as `suggestion`.
+   */
+  noFresherFour: boolean;
 };
 
 const NO_MARKERS: Map<string, CandidateMarker> = new Map();
@@ -122,6 +150,13 @@ export function useRepeatPairing(params: {
    * visible — that is the moment the organizer is told to assign by hand.
    */
   capSaturationReason?: "session_cap" | "consecutive" | "immediate_rematch" | null;
+  /**
+   * skill_level_int by player id for the selected four and the selectable
+   * bench. Optional so callers that only need the warning surfaces (and the
+   * existing hook tests) need not supply it; without it no swap can be proven
+   * legal and the fresher-four surfaces stay off.
+   */
+  skillById?: ReadonlyMap<string, number>;
   nameOf: NameLookup;
 }): RepeatPairingState {
   const {
@@ -131,6 +166,7 @@ export function useRepeatPairing(params: {
     selectionEpoch,
     suppressed,
     capSaturationReason,
+    skillById,
     nameOf,
   } = params;
   const rematchNotice = suppressed && capSaturationReason === "immediate_rematch";
@@ -235,6 +271,16 @@ export function useRepeatPairing(params: {
     if (!freshMarkersAreInformative(list.length, pool.length)) return NO_FRESH;
     return new Set(list);
   }, [counts, slots, candidateIds]);
+
+  // ── 2b. Fresher-four suggestion ──────────────────────────────
+  // Same episode counts snapshot as the warnings, deliberately NOT behind
+  // `gateOpen` or `suppressed` (see the state doc above). Live candidateIds
+  // are fine — a bench row that gets drafted really is no longer waiting — and
+  // skillById arrives with those rows.
+  const fresherFour = useMemo<FresherFourLookup>(() => {
+    if (!counts || !skillById || skillById.size === 0) return EMPTY_FRESHER_FOUR;
+    return findFresherFourSuggestion({ slots, candidateIds, skillById, counts });
+  }, [counts, slots, candidateIds, skillById]);
 
   // ── 3. Stable headline ───────────────────────────────────────
   const [headlineKey, setHeadlineKey] = useState<string | null>(null);
@@ -352,5 +398,7 @@ export function useRepeatPairing(params: {
     markerContext,
     legendFamilies,
     pulsedPairKeys,
+    suggestion: fresherFour.suggestion,
+    noFresherFour: fresherFour.applicable && fresherFour.suggestion === null,
   };
 }

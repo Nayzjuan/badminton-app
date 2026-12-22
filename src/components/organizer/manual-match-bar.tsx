@@ -30,12 +30,24 @@
 // through the sticky bar. `cc-accent` (teal) already means SELECTED on this
 // screen, so it marks readiness (4 of 4) and never the warning; the warning
 // is `cc-amber` with the relation carried on icon + label.
+//
+// FRESHER-FOUR CALLOUT. `FresherFourCallout` is co-located here but renders
+// OUTSIDE the sticky bar: the bar is height-capped and the suggestion is an
+// action block with its own 44px button, so it sits directly below the bar in
+// normal flow. It appears only for a full selection whose four contains a
+// last-game pair; ignoring it leaves the selection and the CTA untouched.
 // ============================================================
 
 import { AlertTriangle, Swords } from "lucide-react";
 import { pairHeadline } from "@/lib/repeat-pairing-copy";
 import type { NameLookup } from "@/lib/repeat-pairing-copy";
-import { deriveTeams, filledCount, type PairWarning, type Slots } from "@/lib/repeat-pairing";
+import {
+  deriveTeams,
+  filledCount,
+  type FresherFourSuggestion,
+  type PairWarning,
+  type Slots,
+} from "@/lib/repeat-pairing";
 
 interface ManualMatchBarProps {
   slots: Slots;
@@ -210,6 +222,101 @@ export function ManualMatchBar({
         </div>
       )}
     </div>
+  );
+}
+
+// ── Fresher-four callout ─────────────────────────────────────
+
+/** Positional slot name in the builder's own vocabulary: A1, A2, B1, B2. */
+function slotName(slotIndex: number): string {
+  return `${slotIndex < 2 ? "A" : "B"}${(slotIndex % 2) + 1}`;
+}
+
+/** Exact copy for "a last-game pair is in the four and nothing legal is waiting". */
+const NO_FRESHER_FOUR_COPY = "No fresher group is waiting.";
+
+interface FresherFourCalloutProps {
+  /** The deterministic one-swap suggestion, when one exists. */
+  suggestion: FresherFourSuggestion | null;
+  /** True only for a full four with a last-game pair and no legal swap. */
+  noFresherFour: boolean;
+  nameOf: NameLookup;
+  onApply: (suggestion: FresherFourSuggestion) => void;
+}
+
+/**
+ * The explicit, non-blocking action that offers a fresher four.
+ *
+ * Not rendered inside the sticky bar: the bar is hard-capped and this is an
+ * action, not a one-line status. It sits directly below the bar in normal
+ * flow and disappears whenever the selection is not a full four with a
+ * last-game pair. Nothing applies itself — `onApply` only fires on the
+ * button; the Add to On Deck CTA keeps working unchanged if the organizer
+ * ignores it.
+ *
+ * Colour: `cc-fresh` (the FRESH-chip hue), not `cc-accent` — teal already
+ * means SELECTED here. The swap itself is spelled out in the visible line and
+ * in the button's accessible name, so the team and slot are never carried by
+ * colour alone.
+ */
+export function FresherFourCallout({
+  suggestion,
+  noFresherFour,
+  nameOf,
+  onApply,
+}: FresherFourCalloutProps) {
+  if (suggestion) {
+    const outName = nameOf(suggestion.outPlayerId);
+    const inName = nameOf(suggestion.inPlayerId);
+    const slot = slotName(suggestion.slotIndex);
+    const team = `Team ${slot[0]}`;
+
+    return (
+      <section
+        data-testid="fresher-four-suggestion"
+        aria-label="Fresher four suggestion"
+        className="clip-cut-sm flex flex-wrap items-center gap-x-3 gap-y-2 border
+                   border-cc-fresh/40 bg-cc-fresh-dim px-3 py-2.5"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="font-command text-[9.5px] uppercase tracking-[0.13em] text-cc-fresh">
+            Fresher four available
+          </p>
+          <p data-testid="fresher-four-swap" className="mt-0.5 text-sm text-cc-t1">
+            <span className="font-semibold">{outName}</span> out,{" "}
+            <span className="font-semibold">{inName}</span> in · {team}, slot {slot}
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="apply-fresher-four"
+          onClick={() => onApply(suggestion)}
+          // The button's name carries the whole swap so a screen reader hears
+          // who leaves, who arrives, and where — the visible line is a sibling,
+          // not part of the button's accessible name.
+          aria-label={`Use this swap: replace ${outName} with ${inName} in ${team}, slot ${slot}`}
+          className="clip-cut-badge min-h-[44px] shrink-0 whitespace-nowrap border
+                     border-cc-fresh/60 bg-cc-fresh px-4 font-command text-[10px]
+                     uppercase tracking-[0.12em] text-cc-btn-on-accent transition-colors
+                     duration-200 hover:bg-cc-fresh/85 focus-visible:outline-none
+                     focus-visible:ring-2 focus-visible:ring-cc-fresh"
+        >
+          Use this swap
+        </button>
+      </section>
+    );
+  }
+
+  if (!noFresherFour) return null;
+
+  // The sentence is the whole message — no hedging, no extra advice.
+  return (
+    <p
+      data-testid="fresher-four-none"
+      className="clip-cut-sm border border-cc-border bg-cc-bg-2 px-3 py-2.5 text-sm text-cc-t2"
+    >
+      {NO_FRESHER_FOUR_COPY}
+    </p>
   );
 }
 
