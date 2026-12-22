@@ -128,6 +128,16 @@ export type ReplayOptions = {
   sharedGamesPreference?: boolean;
   /** Compose ahead like runEngineInternal instead of seating on court-free. */
   draftQueue?: boolean;
+  /**
+   * Production shape: a match end / cancel promotes first, then runs the
+   * engine, and does NOT promote again after the fill. The draft-queue replay
+   * has always called promoteDrafts() a second time after fillDraftSlots();
+   * set this true to drop that replay-only promotion so a court stays idle
+   * whenever a late draft is composed after the fill. The initial tick is
+   * exempt — it stands in for the organizer's first Call Next, without which
+   * no match would ever reach a court.
+   */
+  noPromoteAfterFill?: boolean;
   waitSlackMinutes?: number;
   durationJitter?: { seed: number; pct: number };
 };

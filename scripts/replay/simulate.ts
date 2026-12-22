@@ -172,6 +172,11 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     sharedGamesPreference: options.sharedGamesPreference ?? isSharedGamesPreferenceEnabled(),
   };
   const draftQueueMode = options.draftQueue === true;
+  // Production runs promotion BEFORE the engine on a match end, then never
+  // promotes after the fill. The historical replay did a second promote after
+  // fillDraftSlots(); opt out of it with `noPromoteAfterFill` to measure the
+  // real court-idle exposure of a late-composed draft.
+  const noPromoteAfterFill = options.noPromoteAfterFill === true;
   const waitSlack = options.waitSlackMinutes;
   const jitterRnd = options.durationJitter ? mulberry32(options.durationJitter.seed) : null;
   const jitterPct = options.durationJitter?.pct ?? 0;
@@ -547,11 +552,19 @@ export function replaySession(fixture: SessionFixture, options: ReplayOptions = 
     }
   }
 
+  // The initial tick still seats what it fills: it stands in for the
+  // organizer's first Call Next, which is the only way the very first match
+  // reaches a court in production. After that, no-promote-after-fill means
+  // exactly that: a court that frees can only be re-filled by a pre-fill
+  // promotion (an on-deck match that already existed), never by the draft the
+  // engine composes during the fill.
+  let initialTick = true;
   function tickDraftQueue(nowMin: number) {
     releaseFinishedCourts(nowMin);
     promoteDrafts(nowMin);
     fillDraftSlots(nowMin);
-    promoteDrafts(nowMin);
+    if (!noPromoteAfterFill || initialTick) promoteDrafts(nowMin);
+    initialTick = false;
   }
 
   // ── Event loop ──────────────────────────────────────────────
