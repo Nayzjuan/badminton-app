@@ -549,6 +549,76 @@ describe("RD-CALLNEXT: Call Next never defers (bypassGate wiring)", () => {
   });
 });
 
+// ── RD-CLAIM: release is fail-closed and never throws out of a finally ──
+
+describe("RD-CLAIM: releaseCourtClaim protects an occupied court and never throws", () => {
+  // callNextMatch with flag on, court A available, no on-deck match, toggle OFF:
+  // claim succeeds, promotion #1 fails, then the failure path returns through
+  // the finally that releases the claim. The release guard's in-progress read
+  // decides whether the court may be freed.
+  function releaseFixture(tail: MockResponse[], rejectIdx: number[] = []) {
+    return makeMockClient(
+      [
+        { data: { created_by: "test-user", club_id: "club-1" }, error: null }, // 0 organizer: sessions
+        { data: null, error: null }, // 1 organizer: session_organizers
+        { data: { id: COURT_A }, error: null }, // 2 court ownership gate
+        { data: [{ id: COURT_A }], error: null }, // 3 claim available → in_use
+        { data: { id: COURT_A }, error: null }, // 4 promote #1: court ownership
+        { data: [], error: null }, // 5 promote #1: published pending
+        { data: [], error: null }, // 6 promote #1: draft-blocking read
+        { data: { is_auto_matchmaking_on: false }, error: null }, // 7 toggle OFF → return failure
+        ...tail,
+      ],
+      [],
+      rejectIdx
+    );
+  }
+
+  it("RD-CLAIM-1: an in_progress match on the court blocks the release (court stays in_use)", async () => {
+    const mock = releaseFixture([{ data: [{ id: "live-on-court" }], error: null }]);
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } }, error: null }),
+      },
+    } as never);
+
+    const result = await callNextMatch(SESSION_ID, COURT_A);
+
+    expect(result).toMatchObject({ success: false });
+    // The in-progress read consumed call #8; no `courts` UPDATE followed —
+    // the claim was held, not released.
+    expect(mock.queriedTables).toEqual([
+      "sessions",
+      "session_organizers",
+      "courts",
+      "courts",
+      "courts",
+      "matches",
+      "matches",
+      "sessions",
+      "matches",
+    ]);
+  });
+
+  it("RD-CLAIM-2: a rejected release read does not reject the action and leaves the court as-is", async () => {
+    // Call #8 (the release guard's matches read) throws instead of returning.
+    const mock = releaseFixture([], [8]);
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } }, error: null }),
+      },
+    } as never);
+
+    // Must resolve, not reject: the throw happens inside the finally release.
+    const result = await callNextMatch(SESSION_ID, COURT_A);
+    expect(result).toMatchObject({ success: false });
+    // No `courts` update call followed the failed in-progress read (fail closed).
+    expect(mock.queriedTables.filter((t) => t === "courts")).toHaveLength(3);
+  });
+});
+
 // ── RD-PROM: a post-RPC failure must not fail a committed promotion ──
 
 describe("RD-PROM: post-start side-effect failures cannot fail the promotion", () => {

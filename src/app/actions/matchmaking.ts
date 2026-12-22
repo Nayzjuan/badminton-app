@@ -283,7 +283,15 @@ export async function callNextMatch(
         : "Not enough players in the queue to form a match.",
     };
   } finally {
-    if (holdsCourtClaim) await releaseCourtClaim(service, sessionId, courtId);
+    if (holdsCourtClaim) {
+      // releaseCourtClaim never throws, but guard the finally anyway: a
+      // rejection here would replace the action's returned result.
+      try {
+        await releaseCourtClaim(service, sessionId, courtId);
+      } catch (err) {
+        console.warn("[matchmaking] callNextMatch: releasing court claim failed:", err);
+      }
+    }
   }
 }
 
@@ -304,18 +312,26 @@ async function claimAvailableCourt(
   sessionId: string,
   courtId: string
 ): Promise<boolean> {
-  const { data, error } = await supabase
-    .from("courts")
-    .update({ status: "in_use" as const })
-    .eq("id", courtId)
-    .eq("session_id", sessionId)
-    .eq("status", "available")
-    .select("id");
-  if (error) {
-    console.warn(`[matchmaking] claimAvailableCourt failed: ${error.message}`);
+  try {
+    const { data, error } = await supabase
+      .from("courts")
+      .update({ status: "in_use" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId)
+      .eq("status", "available")
+      .select("id");
+    if (error) {
+      console.warn(`[matchmaking] claimAvailableCourt failed: ${error.message}`);
+      return false;
+    }
+    return (data ?? []).length > 0;
+  } catch (err) {
+    // A thrown query (aborted fetch / mock / future shouldThrowOnError) must
+    // not escape as an unhandled server-action rejection. Without a confirmed
+    // row we do NOT own the court, so report a lost claim and stop.
+    console.warn("[matchmaking] claimAvailableCourt threw — claim abandoned:", err);
     return false;
   }
-  return (data ?? []).length > 0;
 }
 
 /**
@@ -333,34 +349,42 @@ async function releaseCourtClaim(
   sessionId: string,
   courtId: string
 ): Promise<void> {
-  const { data: live, error: liveErr } = await supabase
-    .from("matches")
-    .select("id")
-    .eq("session_id", sessionId)
-    .eq("court_id", courtId)
-    .eq("status", "in_progress")
-    .limit(1);
-  if (liveErr) {
-    console.warn(
-      `[matchmaking] releaseCourtClaim: in-progress check failed — keeping court in_use: ${liveErr.message}`
-    );
-    return;
-  }
-  if ((live ?? []).length > 0) {
-    console.warn(
-      `[matchmaking] releaseCourtClaim: court ${courtId} already has an in_progress match — refusing to free it`
-    );
-    return;
-  }
+  // Never throws: this runs in a caller's `finally`, where a rejection would
+  // replace the action's own result with an unhandled error. Any failure here
+  // leaves the court as it is (fail closed — an occupied court is the worse
+  // failure than an idle one).
+  try {
+    const { data: live, error: liveErr } = await supabase
+      .from("matches")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("court_id", courtId)
+      .eq("status", "in_progress")
+      .limit(1);
+    if (liveErr) {
+      console.warn(
+        `[matchmaking] releaseCourtClaim: in-progress check failed — keeping court in_use: ${liveErr.message}`
+      );
+      return;
+    }
+    if ((live ?? []).length > 0) {
+      console.warn(
+        `[matchmaking] releaseCourtClaim: court ${courtId} already has an in_progress match — refusing to free it`
+      );
+      return;
+    }
 
-  const { error } = await supabase
-    .from("courts")
-    .update({ status: "available" as const })
-    .eq("id", courtId)
-    .eq("session_id", sessionId)
-    .eq("status", "in_use");
-  if (error) {
-    console.warn(`[matchmaking] releaseCourtClaim failed: ${error.message}`);
+    const { error } = await supabase
+      .from("courts")
+      .update({ status: "available" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId)
+      .eq("status", "in_use");
+    if (error) {
+      console.warn(`[matchmaking] releaseCourtClaim failed: ${error.message}`);
+    }
+  } catch (err) {
+    console.warn("[matchmaking] releaseCourtClaim threw — leaving court as-is:", err);
   }
 }
 
@@ -426,7 +450,13 @@ export async function refillFreedCourtAfterPromotion(
     promotedOk = promoted.success;
     return { promoted: promotedOk };
   } finally {
-    if (!promotedOk) await releaseCourtClaim(supabase, sessionId, courtId);
+    if (!promotedOk) {
+      try {
+        await releaseCourtClaim(supabase, sessionId, courtId);
+      } catch (err) {
+        console.warn("[matchmaking] refillFreedCourt: releasing court claim failed:", err);
+      }
+    }
   }
 }
 
