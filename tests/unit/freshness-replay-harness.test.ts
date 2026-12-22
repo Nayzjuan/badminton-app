@@ -114,6 +114,73 @@ describe("production-shape replay option", () => {
     expect(production.matches.map((m) => m.startMin)).toEqual([0]);
   });
 
+  it("noPromoteAfterFill: arrival ticks never promote a late draft (production does not)", () => {
+    // 8 players at t=0, 4 more at t=25; 1 court, 20-minute games.
+    // With the flag on, the t=20 court-free tick leaves its new draft on deck
+    // (no post-fill promote) and the t=25 ARRIVAL tick must NOT promote it
+    // either — a queue join in production runs the engine only. The historical
+    // replay promoted on every tick and produced [0, 25, 45]; production-shape
+    // seats only the bootstrap match at t=0.
+    const fixture = {
+      sessionId: "arrival-tick-no-promote",
+      name: "arrival-tick-no-promote",
+      day: "synthetic",
+      t0: "2026-01-01T00:00:00.000Z",
+      players: [...Array(8).fill(0), ...Array(4).fill(25)].map((joinMin, i) => ({
+        player_id: `p${i}`,
+        display_name: `P${i}`,
+        skill_level_int: 3,
+        skill_level: "intermediate",
+        joinMin,
+      })),
+      courts: [{ id: "c0", name: "C0", durationsMin: Array(10).fill(20) }],
+      horizonMin: 60,
+      realMatches: [],
+    };
+    const historical = replaySession(fixture, {
+      freshness: false,
+      draftQueue: true,
+      noPromoteAfterFill: false,
+    });
+    const production = replaySession(fixture, {
+      freshness: false,
+      draftQueue: true,
+      noPromoteAfterFill: true,
+    });
+    expect(historical.matches.map((m) => m.startMin)).toEqual([0, 20, 40, 60]);
+    expect(production.matches.map((m) => m.startMin)).toEqual([0]);
+  });
+
+  it("noPromoteAfterFill: the bootstrap Call Next is not tied to t=0", () => {
+    // 8 players join at t=1..8; nobody is present at t=0. The first fill that
+    // leaves a draft on deck while a court is free (t=4) must still seat it —
+    // the old initial-tick exemption only fired at t=0, so a staggered start
+    // could seat nothing at all.
+    const fixture = {
+      sessionId: "staggered-bootstrap",
+      name: "staggered-bootstrap",
+      day: "synthetic",
+      t0: "2026-01-01T00:00:00.000Z",
+      players: Array.from({ length: 8 }, (_, i) => ({
+        player_id: `p${i}`,
+        display_name: `P${i}`,
+        skill_level_int: 3,
+        skill_level: "intermediate",
+        joinMin: i + 1,
+      })),
+      courts: [{ id: "c0", name: "C0", durationsMin: Array(10).fill(15) }],
+      horizonMin: 60,
+      realMatches: [],
+    };
+    const production = replaySession(fixture, {
+      freshness: false,
+      draftQueue: true,
+      noPromoteAfterFill: true,
+    });
+    expect(production.matches.length).toBeGreaterThan(0);
+    expect(production.matches[0].startMin).toBe(4);
+  });
+
   it("reports court idle minutes and rematch pairs served from the match list", () => {
     const match = (seq: number, startMin: number, endMin: number, ids: string[]): PlayedMatch => ({
       seq,

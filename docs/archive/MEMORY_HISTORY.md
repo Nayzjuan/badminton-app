@@ -6780,3 +6780,18 @@ This was my mistake — I should have read the function source before invoking i
 
 ---
 
+---
+
+## Archived from MEMORY.md on 2026-12-22 (rotation freshness Task 0–3)
+
+## Organizer Join Queue while playing
+
+Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`" as idle. That view omits `playing`, so an organizer on court (or in the post-score window before the queue refetch) saw "You're not in the queue". They were not dropped: `queue_entries` stays `playing` then `waiting`; `join_queue` is `unchanged`. Fix: hide unless idle (`shouldShowOrganizerJoinQueue` + `activeMatches` roster + the organizer's own `queue_entries` status read by `useOrganizerQueue` across all statuses, incl. `playing`) and `fetchQueue` from `endMatch` / `cancelMatch`. Own-row read closes the live-swap/transition flash where the queue view drops the organizer before the roster refetch. Pins OJQ-W/D/OD/P/P2/IDLE, OJQ-WIRE-COURT/PLAYING/QUEUED/IDLE, OJM-1..4, OJW-1..3, OJQ-P-COURT, OJQ-OD-CARD, OJQ-END-UI, OJQ-END-DB.
+
+## 2026-10-04 — CI follow-up after #100
+
+`use-organizer-dashboard.ts` was below the perFile floor (lines 78 / statements 75 / branches 70) because Auto-publish and courtside offline/timeout were never driven. OD-CS covers those. I-3 used 8 waiters; after the first four, `shouldContinueSlot` sees 4 and stops (`PLAYERS_PER_MATCH + MIN_FREE_POOL_FOR_ON_DECK`). Fixture is 12 so slot 2 can fire. Branch `fix/ci-after-held-readiness`.
+
+## 2026-10-04 — organizer mutation resilience (slow net)
+
+`scheduleEngineForSession` is `export async function` on `matchmaking.ts` only. Courtside chrome uses `runCourtsideAction` (5s / 12s / offline). Engine refill after score/clear/publish/toggle-ON/successful Call Next is scheduled via `after()`. Sticky draft strip + `clearUnpublishedDraftsAction`. Out of this ship: Queue Create / live-swap pending. Plan: `docs/ORGANIZER_MUTATION_RESILIENCE_PLAN.md`.

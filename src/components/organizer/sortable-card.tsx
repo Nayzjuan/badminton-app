@@ -366,6 +366,13 @@ interface SortableCardProps {
   sourceCompletedAt?: string | null;
   onClear: (id: string) => void;
   onPublish: (id: string) => void;
+  /**
+   * Task 3a — when non-null, the draft's primary button becomes
+   * "Publish & start on <court>" and calls onPublishAndStart instead of
+   * onPublish. Only the first publishable draft receives it.
+   */
+  publishAndStartCourtName?: string | null;
+  onPublishAndStart?: (id: string) => void;
   onUnlockHold?: (id: string) => Promise<{ error?: string }>;
   onHeldRefresh?: () => void;
   onPlayerTap: (ctx: Omit<SwapContext, "mode">) => void;
@@ -385,6 +392,8 @@ export function SortableCard({
   sourceCompletedAt = null,
   onClear,
   onPublish,
+  publishAndStartCourtName = null,
+  onPublishAndStart,
   onUnlockHold,
   onHeldRefresh,
   onPlayerTap,
@@ -597,7 +606,10 @@ export function SortableCard({
             {/* Publish button — drafts only, and never while a hold is unready. */}
             {effectivelyDraft && !awaitingHold && (
               <button
-                onClick={() => onPublish(match.id)}
+                onClick={() => {
+                  if (publishAndStartCourtName && onPublishAndStart) onPublishAndStart(match.id);
+                  else onPublish(match.id);
+                }}
                 disabled={isPublishing || isPickingMode}
                 className="flex min-w-0 items-center justify-center gap-1.5 clip-cut-sm
                          bg-cc-accent hover:bg-cc-accent/90
@@ -607,7 +619,11 @@ export function SortableCard({
                          @max-[380px]/card:flex-1"
               >
                 <CheckCircle className="h-3.5 w-3.5 shrink-0" />
-                {isPublishing ? "Publishing…" : "Publish"}
+                {isPublishing
+                  ? "Publishing…"
+                  : publishAndStartCourtName
+                    ? `Publish & start on ${publishAndStartCourtName}`
+                    : "Publish"}
               </button>
             )}
 

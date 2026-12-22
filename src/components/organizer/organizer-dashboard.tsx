@@ -63,12 +63,20 @@ interface OrganizerDashboardProps {
   profile: Profile;
   session: Session;
   otherSessions?: Session[];
+  /**
+   * Server-read Task 3 flag (MATCHMAKING_REMATCH_DEFER, explicit `on` only).
+   * Client components cannot read server env; the organizer page passes this
+   * so the draft-mode one-tap "Publish & start on Court N" only appears while
+   * the flag is on. Default false keeps existing renders/tests unchanged.
+   */
+  rematchDeferEnabled?: boolean;
 }
 
 export function OrganizerDashboard({
   profile,
   session,
   otherSessions = [],
+  rematchDeferEnabled = false,
 }: OrganizerDashboardProps) {
   // Active club slug when rendered under /c/[clubSlug]/… ; null on legacy routes.
   const clubSlug = useClubSlug();
@@ -156,6 +164,18 @@ export function OrganizerDashboard({
     () => new Set(inProgressMatches.map((m) => m.id)),
     [inProgressMatches]
   );
+  // ── Task 3a: draft-mode one-tap "Publish & start on Court N" ────────
+  // A free court plus NOTHING already on deck (no published pending match) is
+  // the state where publishing the next draft can also seat it immediately via
+  // the existing Call Next. Court choice is deterministic: the first available
+  // court in the board's own order. Flag off → never offered.
+  const startCourt = useMemo(() => {
+    if (!rematchDeferEnabled) return null;
+    if (onDeckMatches.some((m) => m.is_published)) return null;
+    const court = courts.find((c) => c.status === "available");
+    return court ? { id: court.id, name: court.name } : null;
+  }, [rematchDeferEnabled, onDeckMatches, courts]);
+
   const heldQueueChips = useMemo(
     () => heldQueueChipsForDrafts(draftMatches, inProgressMatchIds),
     [draftMatches, inProgressMatchIds]
@@ -666,6 +686,9 @@ export function OrganizerDashboard({
                 onHeldRefresh={() => {
                   void refreshHeld();
                 }}
+                rematchDeferEnabled={rematchDeferEnabled}
+                startCourt={startCourt}
+                onCallNextMatch={callNextMatch}
               />
 
               <ActiveCourts

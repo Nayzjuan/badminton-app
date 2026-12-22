@@ -38,7 +38,7 @@
 import { after } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
-import { broadcastCapSaturation } from "@/lib/broadcast";
+import { broadcastCapSaturation, broadcastRematchDeferred } from "@/lib/broadcast";
 import { pushToPlayers } from "@/lib/notifications/push-server";
 import { logPublishedEvents } from "@/lib/match-event-log";
 import {
@@ -61,11 +61,16 @@ import {
   isRedZonePlayer,
 } from "@/lib/matchmaking-core";
 import {
+  aCourtNeedsMatch,
+  anchorBlocksRematchDefer,
   isFreshnessRefreshEnabled,
+  isRematchDeferEnabled,
   planSlots,
   readPairRuleFlags,
-  softGateDecision,
   shouldContinueSlot,
+  shouldDeferRematchFallback,
+  softGateDecision,
+  type PendingCapRow,
 } from "@/lib/matchmaking-slots";
 import {
   fetchActivePoolDetailed,
@@ -210,51 +215,249 @@ export async function callNextMatch(
     return { success: false, message: "That court does not belong to this session." };
   }
 
-  // 1. Try to promote an existing on-deck match.
-  let promoted = await promoteOnDeckMatchInternal(service, sessionId, courtId, startedBy);
-  if (promoted.success) {
-    // Refill the on-deck slot we just consumed — only if toggle is ON.
-    // runEngineForSession checks is_auto_matchmaking_on before running,
-    // preventing draft generation when the organizer has paused auto-matchmaking.
-    await scheduleEngineForSession(sessionId);
-    return promoted;
+  // ── Task 3: claim the court before any promotion (flag on only) ──
+  // start_match_on_court does not check that the court is free (fact 2 in
+  // the plan), so two starts could otherwise seat two matches on one court.
+  // The atomic available → in_use update serialises every flag-on start
+  // path: this one and the late-draft retry in refillFreedCourtAfterPromotion.
+  // With the flag off, Call Next behaves exactly as before.
+  const rematchDefer = isRematchDeferEnabled();
+  if (rematchDefer) {
+    const claimed = await claimAvailableCourt(service, sessionId, courtId);
+    if (!claimed) {
+      return { success: false, message: "That court is not available." };
+    }
   }
-  if (promoted.code === "start_logging_missing") return promoted;
+  // The claim is held until a promotion succeeds. Every other exit — an early
+  // failure return OR a thrown action — releases it in the finally block, so a
+  // new early return can never silently trap the court in `in_use`.
+  let holdsCourtClaim = rematchDefer;
+  try {
+    // 1. Try to promote an existing on-deck match.
+    let promoted = await promoteOnDeckMatchInternal(service, sessionId, courtId, startedBy);
+    if (promoted.success) {
+      // Refill the on-deck slot we just consumed — only if toggle is ON.
+      // runEngineForSession checks is_auto_matchmaking_on before running,
+      // preventing draft generation when the organizer has paused auto-matchmaking.
+      await scheduleEngineForSession(sessionId);
+      holdsCourtClaim = false;
+      return promoted;
+    }
+    if (promoted.code === "start_logging_missing") return promoted;
 
-  // 2. No on-deck match — check toggle.
-  // Must use the service client: the sessions table RLS SELECT policy only
-  // grants read to sessions.created_by, so co-organizers would silently
-  // receive null from an RLS-scoped client.
-  const { data: session } = await service
-    .from("sessions")
-    .select("is_auto_matchmaking_on")
-    .eq("id", sessionId)
-    .single();
+    // 2. No on-deck match — check toggle.
+    // Must use the service client: the sessions table RLS SELECT policy only
+    // grants read to sessions.created_by, so co-organizers would silently
+    // receive null from an RLS-scoped client.
+    const { data: session } = await service
+      .from("sessions")
+      .select("is_auto_matchmaking_on")
+      .eq("id", sessionId)
+      .single();
 
-  if (!session?.is_auto_matchmaking_on) {
+    if (!session?.is_auto_matchmaking_on) {
+      return {
+        success: false,
+        message: "No on-deck matches. Auto-matchmaking is paused — create one manually.",
+      };
+    }
+
+    // 3. Toggle ON: run engine now, then retry promotion.
+    // bypassGate=true: organizer explicitly requested a match — don't let the
+    // soft gate defer it. Serve the best available group immediately.
+    const engine = await runEngineInternal(service, sessionId, true);
+    promoted = await promoteOnDeckMatchInternal(service, sessionId, courtId, startedBy);
+    if (promoted.success) {
+      holdsCourtClaim = false;
+      return promoted;
+    }
+    if (promoted.code === "start_logging_missing") return promoted;
+    // Surface the draft-blocking signal so the organizer sees "review drafts"
+    // rather than the generic "not enough players" when drafts are the real reason.
+    if (promoted.hasDraftsBlocking) return promoted;
+
     return {
       success: false,
-      message: "No on-deck matches. Auto-matchmaking is paused — create one manually.",
+      message: engine.rematchBlocked
+        ? "No legal match right now — every available group would repeat someone's last game. Assign manually or wait for a court to finish."
+        : "Not enough players in the queue to form a match.",
     };
+  } finally {
+    if (holdsCourtClaim) {
+      // releaseCourtClaim never throws, but guard the finally anyway: a
+      // rejection here would replace the action's returned result.
+      try {
+        await releaseCourtClaim(service, sessionId, courtId);
+      } catch (err) {
+        console.warn("[matchmaking] callNextMatch: releasing court claim failed:", err);
+      }
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Task 3a — court claim + seating a late draft on a freed court
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Atomically claim a FREE court: `available` → `in_use`, matched on court id
+ * AND session id (and the current status, so exactly one caller can win).
+ *
+ * This is the compare-and-swap that replaces trusting the read that found a
+ * free court. Returns false when no row changed — the court is no longer
+ * available, so the caller must stop rather than seat a second match on it.
+ */
+async function claimAvailableCourt(
+  supabase: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("courts")
+      .update({ status: "in_use" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId)
+      .eq("status", "available")
+      .select("id");
+    if (error) {
+      console.warn(`[matchmaking] claimAvailableCourt failed: ${error.message}`);
+      return false;
+    }
+    return (data ?? []).length > 0;
+  } catch (err) {
+    // A thrown query (aborted fetch / mock / future shouldThrowOnError) must
+    // not escape as an unhandled server-action rejection. Without a confirmed
+    // row we do NOT own the court, so report a lost claim and stop.
+    console.warn("[matchmaking] claimAvailableCourt threw — claim abandoned:", err);
+    return false;
+  }
+}
+
+/**
+ * Release a claim made by claimAvailableCourt after the promotion failed.
+ *
+ * SAFETY: never free a court that already holds an `in_progress` match. A
+ * caller can believe a promotion failed when an exception landed AFTER
+ * `start_match_on_court` committed (e.g. the post-start profile read threw);
+ * releasing the claim then would mark an occupied court `available` and let
+ * the next Call Next seat a second match on it. A read error also refuses the
+ * release (fail closed) — an occupied court is the worse failure.
+ */
+async function releaseCourtClaim(
+  supabase: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string
+): Promise<void> {
+  // Never throws: this runs in a caller's `finally`, where a rejection would
+  // replace the action's own result with an unhandled error. Any failure here
+  // leaves the court as it is (fail closed — an occupied court is the worse
+  // failure than an idle one).
+  try {
+    const { data: live, error: liveErr } = await supabase
+      .from("matches")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("court_id", courtId)
+      .eq("status", "in_progress")
+      .limit(1);
+    if (liveErr) {
+      console.warn(
+        `[matchmaking] releaseCourtClaim: in-progress check failed — keeping court in_use: ${liveErr.message}`
+      );
+      return;
+    }
+    if ((live ?? []).length > 0) {
+      console.warn(
+        `[matchmaking] releaseCourtClaim: court ${courtId} already has an in_progress match — refusing to free it`
+      );
+      return;
+    }
+
+    const { error } = await supabase
+      .from("courts")
+      .update({ status: "available" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId)
+      .eq("status", "in_use");
+    if (error) {
+      console.warn(`[matchmaking] releaseCourtClaim failed: ${error.message}`);
+    }
+  } catch (err) {
+    console.warn("[matchmaking] releaseCourtClaim threw — leaving court as-is:", err);
+  }
+}
+
+/**
+ * Task 3a — after a match end / cancel found nothing to promote, run the
+ * engine inline and try THAT SAME court once more.
+ *
+ * Only active with MATCHMAKING_REMATCH_DEFER explicitly on; with it off this
+ * schedules the engine exactly as before. Auto-publish only: in draft mode
+ * nothing the engine writes is promotable, and the organizer gets an explicit
+ * "Publish & start on Court N" action on the draft instead.
+ *
+ * Ordering is load-bearing:
+ *   1. run the engine inline (it checks the auto-matchmaking toggle itself);
+ *   2. atomically claim the freed court available → in_use — if no row
+ *      changed, another start won it; stop;
+ *   3. promote on that court, reusing the caller's after_score / after_cancel
+ *      trigger and triggering match id (the start RPC accepts no other
+ *      automatic triggers);
+ *   4. if the promotion fails, release the claim back to available.
+ * Never touches any other empty court: an organizer may have left one empty
+ * on purpose.
+ */
+export async function refillFreedCourtAfterPromotion(
+  supabase: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  startedBy: MatchStartAttribution
+): Promise<{ promoted: boolean }> {
+  if (!isRematchDeferEnabled()) {
+    await scheduleEngineForSession(sessionId);
+    return { promoted: false };
   }
 
-  // 3. Toggle ON: run engine now, then retry promotion.
-  // bypassGate=true: organizer explicitly requested a match — don't let the
-  // soft gate defer it. Serve the best available group immediately.
-  const engine = await runEngineInternal(service, sessionId, true);
-  promoted = await promoteOnDeckMatchInternal(service, sessionId, courtId, startedBy);
-  if (promoted.success) return promoted;
-  if (promoted.code === "start_logging_missing") return promoted;
-  // Surface the draft-blocking signal so the organizer sees "review drafts"
-  // rather than the generic "not enough players" when drafts are the real reason.
-  if (promoted.hasDraftsBlocking) return promoted;
+  const { data: session } = await supabase
+    .from("sessions")
+    .select("auto_publish")
+    .eq("id", sessionId)
+    .maybeSingle();
+  if (!session?.auto_publish) {
+    // Draft mode: still refill the review queue, but never auto-seat; the
+    // organizer's "Publish & start" action owns the seat.
+    await scheduleEngineForSession(sessionId);
+    return { promoted: false };
+  }
 
-  return {
-    success: false,
-    message: engine.rematchBlocked
-      ? "No legal match right now — every available group would repeat someone's last game. Assign manually or wait for a court to finish."
-      : "Not enough players in the queue to form a match.",
-  };
+  // 1. Run the engine inline. This is the same entry point queue joins use:
+  //    it checks is_auto_matchmaking_on, applies the soft gate / caps, and
+  //    writes the late draft. Nothing is promoted by the engine itself.
+  await runEngineForSession(sessionId);
+
+  // 2. Claim the freed court. The caller already set it `available`.
+  if (!(await claimAvailableCourt(supabase, sessionId, courtId))) {
+    return { promoted: false };
+  }
+
+  // 3. Retry promotion on the SAME court (never another empty court). If the
+  // promotion fails — or throws — the claim goes back to `available`; the
+  // draft stays on deck.
+  let promotedOk = false;
+  try {
+    const promoted = await promoteOnDeckMatchInternal(supabase, sessionId, courtId, startedBy);
+    promotedOk = promoted.success;
+    return { promoted: promotedOk };
+  } finally {
+    if (!promotedOk) {
+      try {
+        await releaseCourtClaim(supabase, sessionId, courtId);
+      } catch (err) {
+        console.warn("[matchmaking] refillFreedCourt: releasing court claim failed:", err);
+      }
+    }
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -394,7 +597,7 @@ async function runEngineInternal(
 ): Promise<{ rematchBlocked: boolean }> {
   const { data: courts, error: courtsErr } = await supabase
     .from("courts")
-    .select("id")
+    .select("id, status")
     .eq("session_id", sessionId)
     .neq("status", "closed");
 
@@ -509,6 +712,8 @@ async function runEngineInternal(
   const autoPublish = shouldAutoPublishMatch(sessionRow?.auto_publish ?? false);
   const freshnessRefresh = isFreshnessRefreshEnabled();
   const pairFlags = readPairRuleFlags();
+  // Task 3: explicit `on` only — unset means OFF (see isRematchDeferEnabled).
+  const rematchDefer = isRematchDeferEnabled();
 
   const waitingCount = waitingRows?.length ?? 0;
   const { dynamicCap, effectiveCap, draftCount, slotsAvailable } = planSlots({
@@ -554,7 +759,8 @@ async function runEngineInternal(
   console.log(
     `[engine] runEngineInternal: mode=${autoPublish ? "auto" : "draft"} courts=${courtCount} ` +
       `waiting=${waitingCount} pending=${draftCount} dynamic=${dynamicCap} ` +
-      `effective=${effectiveCap} slots=${slotsAvailable} freshnessRefresh=${freshnessRefresh ? "on" : "off"}`
+      `effective=${effectiveCap} slots=${slotsAvailable} freshnessRefresh=${freshnessRefresh ? "on" : "off"} ` +
+      `rematchDefer=${rematchDefer ? "on" : "off"}`
   );
   if (slotsAvailable <= 0) {
     console.log(
@@ -722,6 +928,69 @@ async function runEngineInternal(
         );
       }
       break;
+    }
+
+    // ── Task 3b: defer a rematch fallback while every court is busy ──
+    // The four in hand is a rematch fallback (no clean four existed). If no
+    // court is free — `available` courts do not outnumber published, ready
+    // pending matches — committing it now locks in a rematch that the next
+    // court to finish can still avoid. Stop WITHOUT committing only when ALL
+    // of the guards in shouldDeferRematchFallback hold; Call Next
+    // (`bypassGate`) never defers and means "fill this court now".
+    //
+    // A deferral is NOT cap saturation: nothing broadcasts capSaturation.
+    // Organizers get a separate informational `rematch_deferred` event.
+    // Reads are FRESH (not the run-start pendingRows): earlier slots in this
+    // same run may have committed matches. If either read fails we fail SAFE
+    // toward serving the fallback — a read error must never leave a court
+    // idle on purpose.
+    if (
+      rematchDefer &&
+      !bypassGate &&
+      result.rematchFallback === true &&
+      !anchorBlocksRematchDefer(workingPool[0])
+    ) {
+      const [pendingFresh, inProgressFresh] = await Promise.all([
+        supabase
+          .from("matches")
+          .select("id, is_published, is_held, held_ready_at")
+          .eq("session_id", sessionId)
+          .eq("status", "pending"),
+        supabase
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("status", "in_progress"),
+      ]);
+      const pendingForDecision =
+        pendingFresh.error || pendingFresh.data == null
+          ? null
+          : (pendingFresh.data as PendingCapRow[]);
+      const inProgressCount =
+        inProgressFresh.error || inProgressFresh.data == null ? 0 : inProgressFresh.data.length;
+      const courtNeedsMatch = pendingForDecision
+        ? aCourtNeedsMatch({ courts: courts ?? [], pending: pendingForDecision })
+        : true;
+      if (
+        pendingForDecision &&
+        shouldDeferRematchFallback({
+          enabled: rematchDefer,
+          bypassGate,
+          rematchFallback: true,
+          anchorIsUrgent: anchorBlocksRematchDefer(workingPool[0]),
+          courtNeedsMatch,
+          inProgressCount,
+        })
+      ) {
+        console.log(
+          `[matchmaking] runEngineInternal: slot ${i + 1}/${slotsAvailable} — rematch fallback ` +
+            `deferred: no court needs a match, ${inProgressCount} in progress — waiting for a court to finish`
+        );
+        void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {
+          console.warn("[matchmaking] broadcastRematchDeferred failed (non-fatal):", err);
+        });
+        break;
+      }
     }
 
     // ── Cross-court augmented composition (Phase 4) ──────────────
@@ -1149,15 +1418,33 @@ export async function promoteOnDeckMatchInternal(
 
   const playerIds = (matchPlayers ?? []).map((mp) => mp.player_id);
 
-  // Court call: ping every player on this match (OS-level notification for
-  // backgrounded/locked phones). Fired after the response flushes so it
-  // never delays or fails the promotion. pushToPlayers no-ops on empty.
-  after(() => pushToPlayers(playerIds, "COURT_CALL", sessionId));
-
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id, display_name")
-    .in("id", playerIds);
+  // ── The start RPC has COMMITTED. From here on the promotion succeeded. ──
+  // Everything below is best effort: an exception in a notification or the
+  // display-name lookup must not be reported as a failed promotion. Callers
+  // (callNextMatch / refillFreedCourtAfterPromotion) treat a throw or a
+  // failure as "promotion did not happen" and would otherwise release the
+  // court claim / retry — on a match that is already in_progress.
+  let profiles: Array<{ id: string; display_name: string }> | null = null;
+  try {
+    // Court call: ping every player on this match (OS-level notification for
+    // backgrounded/locked phones). Fired after the response flushes so it
+    // never delays or fails the promotion. pushToPlayers no-ops on empty.
+    after(() => pushToPlayers(playerIds, "COURT_CALL", sessionId));
+  } catch (err) {
+    console.warn(
+      "[matchmaking] promoteOnDeckMatch: COURT_CALL scheduling failed (non-fatal):",
+      err
+    );
+  }
+  try {
+    const { data: profileRows } = await supabase
+      .from("profiles")
+      .select("id, display_name")
+      .in("id", playerIds);
+    profiles = profileRows ?? null;
+  } catch (err) {
+    console.warn("[matchmaking] promoteOnDeckMatch: profile lookup failed (non-fatal):", err);
+  }
 
   const profileMap = new Map((profiles ?? []).map((p) => [p.id, p.display_name]));
   const teamANames = (matchPlayers ?? [])
