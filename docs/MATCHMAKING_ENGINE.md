@@ -2,7 +2,7 @@
 
 Present-tense description of production behaviour. **Source of truth for numbers:** `src/lib/constants.ts`. **Source of truth for the algorithm:** `src/lib/matchmaking-core.ts`. **Orchestration:** `src/app/actions/matchmaking.ts` (`runEngineInternal`, `callNextMatch`). **Pool and commits:** `src/lib/matchmaking-db.ts`.
 
-Long-form reference with history: `MATCHMAKING.md`. Rotation investigation and a proposed change: `docs/plans/ROTATION_FRESHNESS.md`. Integration with the rest of the app: `APP_MANIFEST.md` §3.1 (via `DOC_INDEX.md`).
+Long-form reference with history: `MATCHMAKING.md`. Rotation investigation and the archived implementation plan: `docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md` / `docs/archive/ROTATION_FRESHNESS.md`. Integration with the rest of the app: `APP_MANIFEST.md` §3.1 (via `DOC_INDEX.md`).
 
 This file does not propose changes.
 
@@ -139,7 +139,9 @@ Then wrappers in `composeEngineProposal`:
 
 **The rematch yield (current production):** if the rematch-free pass returns `rematchBlocked` (a four exists only with rematch on), `runEngineInternal` calls `composeEngineProposal` again with `rematchFallback: true`, which re-runs with rematch **off** and **serves that four**. Rest is not waived. That is why a last waiting group who just played together can be seated. A rematch that appears *without* this yield is skipped before `executeMatch`. A rematch **held** pick is dropped; the waiting four is kept.
 
-**Rematch deferral (Task 3b, `MATCHMAKING_REMATCH_DEFER`, explicit `on` only).** `isRematchDeferEnabled` is the one flag that ships OFF when unset — it does not use `isEnvFlagEnabled`. After compose, before the hold/commit path, `runEngineInternal` stops WITHOUT committing when ALL of these hold: the flag is on; not Call Next (`bypassGate`); `result.rematchFallback`; no court needs a match (`available` courts ≤ published, ready pending matches — a held draft counts only when `held_ready_at` is stamped and due); at least one `in_progress` match; anchor is not Red Zone or Hard Cap. The pending set is re-read fresh for this decision (earlier slots may have committed), and any read error fails safe toward serving. A deferral logs and broadcasts `rematch_deferred` — **not** `cap_saturation` (no cap notice). Organizers see “Waiting for a better mix. Next court to finish will be included.” Call Next never defers. The next court end/cancel (or a queue join) runs the engine again. Flag off = today’s path.
+**Escape holds first (Task 4, same `MATCHMAKING_REMATCH_DEFER` flag).** When the composed four is a rematch fallback and the flag is on, `runEngineInternal` first tries one **escape hold** — a cross-court hold triggered by `result.rematchFallback` (not by `wantsFresherFour`) and judged against the fallback four. Only if no escape hold is committed does the deferral check below run. The flag gates both; with it off, neither path is taken. Details in §10.
+
+**Rematch deferral (Task 3b, `MATCHMAKING_REMATCH_DEFER`, explicit `on` only).** `isRematchDeferEnabled` is the one flag that ships OFF when unset — it does not use `isEnvFlagEnabled`. After compose and after the escape-hold attempt, `runEngineInternal` stops WITHOUT committing when ALL of these hold: the flag is on; not Call Next (`bypassGate`); `result.rematchFallback`; no court needs a match (`available` courts ≤ published, ready pending matches — a held draft counts only when `held_ready_at` is stamped and due); at least one `in_progress` match; anchor is not Red Zone or Hard Cap. The pending set is re-read fresh for this decision (earlier slots may have committed), and any read error fails safe toward serving. A deferral logs and broadcasts `rematch_deferred` — **not** `cap_saturation` (no cap notice). Organizers see “Waiting for a better mix. Next court to finish will be included.” Call Next never defers. The next court end/cancel (or a queue join) runs the engine again. Flag off = today’s path.
 
 ---
 
@@ -176,15 +178,24 @@ Session-wide “you already played them twice tonight” is mostly **soft**. Con
 
 When the waiting-only four is **stale** (`wantsFresherFour`: forced repeat, or someone would face a last-game opponent, or shared-games over-cap), the engine may pull **one** still-playing body and commit a **held** draft: 3 waiters (`drafted`) + 1 body left `playing`.
 
-Task 3b’s deferral check runs before the hold branch: with the flag on, a rematch fallback in the deferral state stops the run (so no hold is attempted); if any deferral guard fails, the hold path runs exactly as below.
+**Ordering (Task 4).** With `MATCHMAKING_REMATCH_DEFER=on`, an engine run that lands on a rematch fallback tries an **escape hold first**, then Task 3b's deferral, then the commit. Only if the escape hold attempt fails does the deferral decision run; if the run is not deferred, the fallback four is committed. With the flag off this is exactly the pre-Task-3 hold path (the ordinary `wantsFresherFour` trigger, `anchorBlocksReach` margin, no escape-hold attempt, no deferral).
 
-Then, in order, all must be true:
+**Escape holds (Task 4; gated by the same explicit-`on` flag).** An escape hold is a hold tried when the composed four is a rematch fallback. It differs from the ordinary hold in:
+
+- **Trigger:** `result.rematchFallback`, not `wantsFresherFour`. That predicate misses a rematch made only of former partners now facing each other (`forcedRepeat` false, opponent staleness 0, over-cap 0), which is still a rematch fallback.
+- **Acceptance:** `buildCrossCourtProposal` receives `baseRematchPairs` = immediate-rematch pairs of the fallback four. `pullImprovesFreshness` accepts an augmented four when `augRematchPairs < baseRematchPairs` — a clean four beats a rematch fallback even when opponent staleness is already 0. Non-escape holds pass `baseRematchPairs = 0`, so their old predicate is unchanged.
+- **Anchor margin (D3):** `anchorAllowsEscapeHold` allows the anchor while their wait is **under 20 min** and they are not Red Zone / Hard Cap, rather than the ordinary `anchorBlocksReach` margin of 17. Red Zone and Hard Cap players are never held. (The anchor guard covers the seated waiters too: a Red Zone player outranks any non-Red anchor by priority score, so cannot be below `pool[0]`.)
+- **D4 (small sessions):** on a session with **2 or fewer open courts**, an escape hold is refused when any unready hold already exists (`countUnreadyHeldDrafts`; an unreadable count fails closed via `escapeHoldBlockedByD4`), so at most 1 unready escape hold exists. On larger sessions D4 adds nothing; `hasFeedableCapacity`'s global cap of 2 stays, unchanged.
+- **No-spare / unclean waiters:** `hasFeedableCapacity` is unchanged — a hold still needs a spare feedable pending match, or it is refused. `buildCrossCourtProposal` with the R1 flag on accepts only a four with zero immediate-rematch pairs, so three waiters who are not clean with each other can never form a hold; that case goes to Task 3b (defer) or the Task 1 fallback.
+
+Then, in order, all must be true for a hold (ordinary or escape; the anchor clause is the only one that differs):
 
 1. `!bypassGate` (Call Next never holds)
-2. `!anchorBlocksReach` — anchor wait < 17 and not Red/Hard score. After rest ≥ 18, a returning anchor fails this **by construction**; escape is a zero-games anchor
+2. Ordinary: `!anchorBlocksReach` — anchor wait < 17 and not Red/Hard score. After rest ≥ 18, a returning anchor fails this **by construction**; escape is a zero-games anchor. Escape: `anchorAllowsEscapeHold` — wait < 20, not Red Zone / Hard Cap (D3)
 3. `hasFeedableCapacity` — pending non-held > pending held, and unready holds < 2. Empty on-deck → no hold (a hold seats nobody; an idle court is worse than a staler four)
+4. Escape only, sessions with ≤2 open courts: `escapeHoldBlockedByD4` — no unready hold already exists (D4)
 
-`buildCrossCourtProposal` **forces** the body into candidate fours (anchor + 2 of the next 7 waiters + body). Accepts only if `pullImprovesFreshness`. Pull eligibility: streak < `MAX_CONSECUTIVE_GAMES_FOR_PULL` (2), not already on another hold.
+`buildCrossCourtProposal` **forces** the body into candidate fours (anchor + 2 of the next 7 waiters + body). Accepts only if `pullImprovesFreshness` (with `baseRematchPairs` on the escape path). Pull eligibility: streak < `MAX_CONSECUTIVE_GAMES_FOR_PULL` (2), not already on another hold.
 
 **Readiness.** The hold is not promotable until `held_ready_at` is set: source match completed **and** (≥1 other promotion since the body freed, or 3-minute rest fallback). Organizer card: HOLDING / RESTING / READY. Hold-age cancel at 15 minutes if the body is still playing (`heldDraftExpired`) — event-driven, not a timer. Promotion skips unready holds so a ready match behind them still goes out.
 
@@ -248,7 +259,7 @@ Cap saturation broadcasts to the organizer on-deck notice.
 | `MATCHMAKING_NO_IMMEDIATE_REMATCH` | on | rematch-free first pass + yield |
 | `MATCHMAKING_SHARED_GAMES_PREFERENCE` | on | `findLessRepeatedFour` |
 | `MATCHMAKING_LEAST_REMATCH_FALLBACK` | on | `findLeastRematchFour` on the yield |
-| `MATCHMAKING_REMATCH_DEFER` | **off** (explicit `on` only) | Task 3: deferral, late-draft seating, court claim, “Publish & start” |
+| `MATCHMAKING_REMATCH_DEFER` | **off** (explicit `on` only) | Tasks 3+4: deferral, late-draft seating, court claim, “Publish & start”, escape holds (D3/D4) |
 
 ---
 
@@ -267,7 +278,7 @@ Cap saturation broadcasts to the organizer on-deck notice.
 10. Team balance
 11. Wait inside a fairness tier
 
-Then, **outside** that list, production **yields** rematch (§7), may **defer** that yield while every court is busy when `MATCHMAKING_REMATCH_DEFER=on` (§7), and **refuses hold** when Call Next, empty on-deck, or the anchor has waited ≥ 17 minutes (§10). Those overrides are why a 2-court night can cycle the same cluster even though rematch and hold exist.
+Then, **outside** that list, production **yields** rematch (§7), and when `MATCHMAKING_REMATCH_DEFER=on` it first tries an **escape hold** on that yield (Task 4, §10: anchor may be under 20 min, D3; ≤2-court sessions allow at most 1 unready hold, D4; still needs a spare feedable match), then may **defer** the yield while every court is busy (§7); if neither fires, it **refuses hold** when Call Next, empty on-deck, or the anchor has waited ≥ 17 minutes (§10). Those overrides are why a 2-court night can cycle the same cluster even though rematch and hold exist.
 
 ---
 

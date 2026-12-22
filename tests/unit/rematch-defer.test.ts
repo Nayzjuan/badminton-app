@@ -385,6 +385,9 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "in_use" }],
       tail: [
+        // Task 4 tries the escape hold BEFORE the deferral: hasFeedableCapacity
+        // reads pending matches and finds no spare (feedable 0 > held 0 false).
+        { data: [], error: null },
         { data: [], error: null }, // pending-fresh (no court needs a match)
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
       ],
@@ -407,9 +410,9 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "available" }],
       tail: [
+        { data: [], error: null }, // hasFeedableCapacity → false (no spare; hold skipped)
         { data: [], error: null }, // pending-fresh: 0 ready published
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
-        { data: [], error: null }, // hasFeedableCapacity → false (hold skipped)
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);
@@ -448,9 +451,9 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     const mock = emptyEngineFixture({
       courts: [{ id: "c1", status: "in_use" }],
       tail: [
+        { data: [], error: null }, // hasFeedableCapacity → false (no spare; hold skipped)
         { data: [], error: null }, // pending-fresh
         { data: [], error: null }, // no in_progress matches
-        { data: [], error: null }, // hasFeedableCapacity → false
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);

@@ -797,6 +797,38 @@ export async function hasFeedableCapacity(supabase: DbClient, sessionId: string)
 }
 
 // ─────────────────────────────────────────────────────────────
+// countUnreadyHeldDrafts — D4's small-session escape-hold budget
+// ─────────────────────────────────────────────────────────────
+// D4 (Task 4): on sessions with 2 or fewer courts, at most ONE unready escape
+// hold may exist. This reads the current number of unready held drafts so the
+// caller can refuse creation when one is already there. The global cap of
+// CROSS_COURT_MAX_UNREADY_HOLDS (2) stays inside hasFeedableCapacity, which is
+// kept as-is; this helper is only consulted for escape holds on small sessions.
+//
+// Returns null on a failed read so the caller fails CLOSED (an unreadable
+// count must not authorise a reservation).
+export async function countUnreadyHeldDrafts(
+  supabase: DbClient,
+  sessionId: string
+): Promise<number | null> {
+  const { data, error } = await supabase
+    .from("matches")
+    .select("is_held, held_ready_at")
+    .eq("session_id", sessionId)
+    .eq("status", "pending");
+  if (error) {
+    console.warn(`[matchmaking] countUnreadyHeldDrafts: read failed — ${error.message}`);
+    return null;
+  }
+  if (data === null) return null;
+  let unready = 0;
+  for (const row of data) {
+    if (row.is_held === true && row.held_ready_at === null) unready++;
+  }
+  return unready;
+}
+
+// ─────────────────────────────────────────────────────────────
 // fetchPullablePlayers
 // ─────────────────────────────────────────────────────────────
 // Returns the playing bodies eligible to be CONSIDERED for a held draft. The

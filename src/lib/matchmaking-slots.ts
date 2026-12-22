@@ -181,6 +181,44 @@ export function anchorBlocksRematchDefer(
 }
 
 /**
+ * D3 — may this anchor anchor an **escape hold** (Task 4)?
+ *
+ * An escape hold is a hold created on a rematch fallback. D3 relaxes the
+ * ordinary `anchorBlocksReach` margin (17 min) to the Red Zone line: a player
+ * may anchor an escape hold only while their wait is **under 20 min**. Red
+ * Zone and Hard Cap players are never held — `isRedZonePlayer` is true at
+ * wait >= CRITICAL_WAIT_MINUTES and at/above RED_ZONE_SCORE_FLOOR, so both
+ * arms are blocked. A pulled body is never an anchor.
+ */
+export function anchorAllowsEscapeHold(
+  anchor: Pick<ScoredPlayer, "wait_minutes" | "priorityScore" | "isPulled" | "games_played">
+): boolean {
+  if (anchor.isPulled) return false;
+  if (isRedZonePlayer(anchor)) return false;
+  const wait = anchor.wait_minutes ?? 0;
+  return !(wait >= HARD_WAIT_CAP_MINUTES && anchor.games_played < HARD_CAP_GAMES_CEILING);
+}
+
+/**
+ * D4 — on sessions with **2 or fewer courts**, at most **1 unready escape hold**
+ * may exist. The global cap of 2 unready holds (CROSS_COURT_MAX_UNREADY_HOLDS,
+ * enforced by hasFeedableCapacity) stays as it is.
+ *
+ * Called when an escape hold is about to be created: on a small session no
+ * unready hold may already exist (so creation brings the count to at most 1);
+ * on a larger session this adds nothing. `unreadyHolds === null` (a failed
+ * read) blocks the creation — fail closed, an unreadable count must not
+ * authorise a reservation.
+ */
+export function escapeHoldBlockedByD4(args: {
+  courtCount: number;
+  unreadyHolds: number | null;
+}): boolean {
+  if (args.courtCount > 2) return false;
+  return args.unreadyHolds === null || args.unreadyHolds >= 1;
+}
+
+/**
  * Task 3b's after-compose decision. Defer (stop WITHOUT committing the
  * fallback) only when ALL of these hold:
  *   - the flag is explicitly on;

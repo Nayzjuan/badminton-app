@@ -6795,3 +6795,13 @@ Match Control's Join Queue banner treated "not in `v_queue_full_with_wait_time`"
 ## 2026-10-04 — organizer mutation resilience (slow net)
 
 `scheduleEngineForSession` is `export async function` on `matchmaking.ts` only. Courtside chrome uses `runCourtsideAction` (5s / 12s / offline). Engine refill after score/clear/publish/toggle-ON/successful Call Next is scheduled via `after()`. Sticky draft strip + `clearUnpublishedDraftsAction`. Out of this ship: Queue Create / live-swap pending. Plan: `docs/ORGANIZER_MUTATION_RESILIENCE_PLAN.md`.
+
+## 2026-12-22 — rotation freshness: Tasks 0–3 on stacked branches (NOT merged)
+
+Plan: `docs/plans/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 numbers recorded there; tightened checks left every count unchanged — Task 3's 9 of 25 stands; Task 4 escape holds NOT built, needs owner go-ahead). Branches on `origin/main`: `freshness/rotation-task0` → `-task1` → `-task2` → `-task3`; nothing merged/deployed/written to prod.
+- Task 0: `scripts/analyze-rotation-feasibility.ts` (`--legacy` reproduces old table; default adds partnership caps, pull streaks, already-held). Replay adds rematch-pairs-served / court-idle-minutes / max-wait and `--no-promote-after-fill`.
+- Task 1: `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) — `countImmediateRematchPairs` + `findLeastRematchFour` on the rematch yield only; replay `leastRematchRefreshes`. `I-6` now also turns this off to isolate freshness.
+- Task 2: “Suggest a fresher four” callout — pure `findFresherFourSuggestion`, explicit `Use this swap`, never auto-applies, else “No fresher group is waiting.”
+- Task 3 (`MATCHMAKING_REMATCH_DEFER`, default **off**, explicit `on` only): 3b defers a rematch fallback when no court needs a match, ≥1 in_progress and anchor not Red/Hard Cap (never Call Next) → `rematch_deferred` broadcast toast (not cap_saturation). 3a: auto-publish end/cancel runs engine inline, claims court `available`→`in_use`, retries that court; draft mode “Publish & start on Court N”; Call Next claims court (flag on), serialising competing starts.
+Tests: `rematch-defer.test.ts`, `rematch-defer-ui.test.tsx`, `rematch-defer-realdb.test.ts`, `least-rematch-fallback.test.ts`, `fresher-four*`. Integration needs `tests/integration/.env` matching local DB: local DB had `feat/club-pin-lookup` migrations not on origin/main; copied untracked to run, removed again.
+

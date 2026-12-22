@@ -1,6 +1,13 @@
 # Rotation freshness — implementation plan
 
-**Status:** implemented 2026-12-22 on stacked branches `freshness/rotation-task0` → `-task1` → `-task2` → `-task3` (not merged, not deployed). Tasks 0–3 are built in order; Task 4 (escape holds) is NOT started — it is conditional on Task 3's results and still needs the owner's go-ahead. Owner decisions D1–D4 were approved on 2026-12-22. `MATCHMAKING_REMATCH_DEFER` shipped off (explicit `on` only); Task 1's `MATCHMAKING_LEAST_REMATCH_FALLBACK` is on by default as specified.
+> ## ✅ SHIPPED 2026-12-23 — this document is HISTORICAL
+>
+> Tasks 0–4 (rotation freshness) merged to `main` via PRs #108–#112. The living description is
+> `docs/MATCHMAKING_ENGINE.md` and `APP_MANIFEST.md`; read those, not this archived plan. Kept for
+> design rationale and the Task 0 evidence only. `MATCHMAKING_REMATCH_DEFER` (Tasks 3+4) is
+> **off** by default — turning it on for a session night and reviewing it are still owner steps.
+
+**Status (historical — archived after shipping):** implemented 2026-12-22 (Tasks 0–3) and 2026-12-23 (Task 4). All five stacked branches `freshness/rotation-task0` → `-task1` → `-task2` → `-task3` → `-task4` merged to `main` on 2026-12-23 via PRs #108, #109, #110, #111, #112. Owner decisions D1–D4 were approved on 2026-12-22; on 2026-12-23 the owner cleared Task 4 and set the idle limit (below). `MATCHMAKING_REMATCH_DEFER` ships **off** (explicit `on` only) and gates Tasks 3+4; Task 1's `MATCHMAKING_LEAST_REMATCH_FALLBACK` is on by default as specified. The living description is `APP_MANIFEST.md` / `docs/MATCHMAKING_ENGINE.md` — read those, not this file.
 **Written:** 2026-12-22 against `origin/main` at `472c0bc`.
 **Authority:** this file wins over `ROTATION_FRESHNESS.md`, `ROTATION_FRESHNESS_ANALYSIS.md` and the two review documents in Downloads. Use those for background only.
 **How the engine works today:** `docs/MATCHMAKING_ENGINE.md`. Delete this plan when the work ships.
@@ -24,7 +31,7 @@ This is "fewer rematches", not "zero rematches". On 2-court nights since #103, n
 
 D2 matters most: **12 of 13 sessions in the window used draft mode.**
 
-**Still needs the owner:** merging, deploying, turning on `MATCHMAKING_REMATCH_DEFER`, the acceptable court idle limit (agree it before turning that flag on), and whether to start Task 4.
+**Owner decisions of 2026-12-23:** Task 4 cleared (escape holds, D1/D3/D4) and the **idle limit** agreed — auto-publish: **0 added court-idle minutes** (the design invariant: deferral only when no court is free, and the freed court is seated in the same end/cancel action); draft mode: no freed court waits longer than one organiser tap, compared with the existing draft publish-delay baseline (p50 0.6 / 1.1 min, p90 1.9 / 3.2 min), and longest wait must not rise more than 3 min. **Still needs the owner:** turning `MATCHMAKING_REMATCH_DEFER` on for one session night and then reviewing it (it ships off).
 
 ## 3. Facts to build on
 
@@ -182,7 +189,8 @@ Out of scope: proactive holds, background timers, repeats two games later, and b
 
 - **Task 1.** `composeEngineProposal` now tries `findLeastRematchFour` on the rematch yield (`MATCHMAKING_LEAST_REMATCH_FALLBACK`, unset = on). Replay (`--draft-queue`, 7 cached fixtures): the replacement fired 8 times and each replacement strictly reduced its own four's rematch pairs, but the historical session chain is chaotic — one session (10/3) went 26 → 43 rematch pairs, so that aggregate moved 173 → 179 (rematchFallbacks 98 → 104, court idle unchanged 279.1). In the production-shaped replay (`--draft-queue --no-promote-after-fill`) the same change moved rematch pairs served 162 → 148 with matches (245), court idle (788.2) and max wait (35.7) unchanged; `leastRematchRefreshes` 7. The local fixtures are the old 7-session cache, not the 13-session evidence window, so this is not a verdict on the plan's expected 4-court gain; it is recorded so no one reads the change as proven by replay.
 - **Task 2.** Manual builder: pure `findFresherFourSuggestion` + explicit “Use this swap” callout; no auto-apply; “No fresher group is waiting.” when applicable and no legal swap.
-- **Task 3.** `MATCHMAKING_REMATCH_DEFER` (default off). Deferral, late-seat-own-court, court claim on Call Next, draft-mode “Publish & start on Court N”, and `rematch_deferred` toast implemented; unit + real-DB tests added. Task 4 not built.
+- **Task 3.** `MATCHMAKING_REMATCH_DEFER` (default off). Deferral, late-seat-own-court, court claim on Call Next, draft-mode “Publish & start on Court N”, and `rematch_deferred` toast implemented; unit + real-DB tests added. Task 4 not built at that point.
+- **Task 4 (2026-12-23, owner-cleared).** Escape holds, gated by the same `MATCHMAKING_REMATCH_DEFER` flag (off by default; explicit `on` only), tried **before** the Task 3b deferral: trigger `result.rematchFallback` (not `wantsFresherFour`); the fallback four is the one to beat via `baseRematchPairs` — `pullImprovesFreshness` accepts an augmented four with fewer immediate-rematch pairs, so a clean four wins even at opponent staleness 0; **D3** lets an escape anchor wait < 20 min (not Red Zone / Hard Cap) instead of the ordinary 17-minute margin; **D4** allows at most 1 unready escape hold on sessions with ≤2 open courts (`escapeHoldBlockedByD4` + `countUnreadyHeldDrafts`, fail-closed; the global cap of 2 stays in `hasFeedableCapacity`, which is otherwise unchanged — a spare feedable pending match is still required); three waiters not clean with each other never form a hold. Order: escape hold → Task 3b deferral → commit; flag off = previous path exactly (non-escape holds pass `baseRematchPairs = 0`). Tests: `tests/unit/escape-holds.test.ts` (14) and `tests/integration/escape-holds-realdb.test.ts` (7: engine-created escape hold → `in_progress` → completed in auto-publish and draft modes without hand-stamping `held_ready_at`; D4 refusal; no spare; unclean waiters; Red Zone anchor; partner-only rematch where `wantsFresherFour` is false). Mutation-verified: disabling the escape trigger, the D3 guard, or the D4 check each turns the relevant test red. The replay harness has no held drafts (it also cannot model Task 3's deferral/late-seat), so no replay numbers are claimed for Task 4; the flag-on session night is the measurement. Task 0's estimate (holds add 3 cases beyond waiting on 2 courts and 1 on 4) remains the expectation.
 
 ## 6. Release and measurement
 
@@ -190,7 +198,7 @@ Out of scope: proactive holds, background timers, repeats two games later, and b
 2. Ship Task 3 with its flag off. Turn it on for one session night, then review.
 3. Compare engine and manual games separately, over at least 4 Thursdays.
 
-**Keep Task 3 on only if** rematch drafts fall and neither court idle time nor longest wait rises noticeably. Agree the idle limit with the owner before switching it on. **Rollback:** set that task's flag to `off` and redeploy.
+**Keep Task 3 on only if** rematch drafts fall and neither court idle time nor longest wait rises noticeably. **Idle limit (owner-agreed 2026-12-23):** auto-publish — 0 added court-idle minutes (a design invariant, not a tolerance); draft mode — no freed court waits longer than one organiser tap, measured from court free to seated against the existing publish-delay baseline (p50 0.6 / 1.1 min, p90 1.9 / 3.2 min); longest wait not up more than 3 min. **Rollback:** set `MATCHMAKING_REMATCH_DEFER` to `off` and redeploy — it gates Task 3 and Task 4 together.
 
 ## 7. Working rules
 

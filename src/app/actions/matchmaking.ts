@@ -55,6 +55,7 @@ import {
   heldDraftExpired,
   isPullEligible,
   countConsecutiveOpponentRepeats,
+  countImmediateRematchPairs,
   wantsFresherFour,
   anchorBlocksReach,
   buildCrossCourtProposal,
@@ -62,7 +63,9 @@ import {
 } from "@/lib/matchmaking-core";
 import {
   aCourtNeedsMatch,
+  anchorAllowsEscapeHold,
   anchorBlocksRematchDefer,
+  escapeHoldBlockedByD4,
   isFreshnessRefreshEnabled,
   isRematchDeferEnabled,
   planSlots,
@@ -83,6 +86,7 @@ import {
   executeMatch,
   fetchPullablePlayers,
   hasFeedableCapacity,
+  countUnreadyHeldDrafts,
   executeHeldMatch,
 } from "@/lib/matchmaking-db";
 import { isHeldAwaitingReadiness } from "@/lib/cross-court/derive-held-state";
@@ -930,69 +934,6 @@ async function runEngineInternal(
       break;
     }
 
-    // ── Task 3b: defer a rematch fallback while every court is busy ──
-    // The four in hand is a rematch fallback (no clean four existed). If no
-    // court is free — `available` courts do not outnumber published, ready
-    // pending matches — committing it now locks in a rematch that the next
-    // court to finish can still avoid. Stop WITHOUT committing only when ALL
-    // of the guards in shouldDeferRematchFallback hold; Call Next
-    // (`bypassGate`) never defers and means "fill this court now".
-    //
-    // A deferral is NOT cap saturation: nothing broadcasts capSaturation.
-    // Organizers get a separate informational `rematch_deferred` event.
-    // Reads are FRESH (not the run-start pendingRows): earlier slots in this
-    // same run may have committed matches. If either read fails we fail SAFE
-    // toward serving the fallback — a read error must never leave a court
-    // idle on purpose.
-    if (
-      rematchDefer &&
-      !bypassGate &&
-      result.rematchFallback === true &&
-      !anchorBlocksRematchDefer(workingPool[0])
-    ) {
-      const [pendingFresh, inProgressFresh] = await Promise.all([
-        supabase
-          .from("matches")
-          .select("id, is_published, is_held, held_ready_at")
-          .eq("session_id", sessionId)
-          .eq("status", "pending"),
-        supabase
-          .from("matches")
-          .select("id")
-          .eq("session_id", sessionId)
-          .eq("status", "in_progress"),
-      ]);
-      const pendingForDecision =
-        pendingFresh.error || pendingFresh.data == null
-          ? null
-          : (pendingFresh.data as PendingCapRow[]);
-      const inProgressCount =
-        inProgressFresh.error || inProgressFresh.data == null ? 0 : inProgressFresh.data.length;
-      const courtNeedsMatch = pendingForDecision
-        ? aCourtNeedsMatch({ courts: courts ?? [], pending: pendingForDecision })
-        : true;
-      if (
-        pendingForDecision &&
-        shouldDeferRematchFallback({
-          enabled: rematchDefer,
-          bypassGate,
-          rematchFallback: true,
-          anchorIsUrgent: anchorBlocksRematchDefer(workingPool[0]),
-          courtNeedsMatch,
-          inProgressCount,
-        })
-      ) {
-        console.log(
-          `[matchmaking] runEngineInternal: slot ${i + 1}/${slotsAvailable} — rematch fallback ` +
-            `deferred: no court needs a match, ${inProgressCount} in progress — waiting for a court to finish`
-        );
-        void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {
-          console.warn("[matchmaking] broadcastRematchDeferred failed (non-fatal):", err);
-        });
-        break;
-      }
-    }
-
     // ── Cross-court augmented composition (Phase 4) ──────────────
     // Reach into a live court for ONE fresh body when the waiting pool alone
     // can only produce a STALE four. Requires: not a bypass run (M-4), the
@@ -1066,16 +1007,54 @@ async function runEngineInternal(
     // existence, or successive slots in this same run would stack held drafts
     // against one spare. Checked AFTER the cheap predicates so the extra round
     // trip only happens on the path that actually wants a pull.
-    if (
+    // ── Task 4 — escape holds: try the hold BEFORE the Task 3b deferral ──
+    // Trigger on `result.rematchFallback`, not on wantsFresherFour: that
+    // predicate misses a rematch made only of former partners now facing each
+    // other (forcedRepeat false, staleness 0, over-cap 0), whose fallback four
+    // is still a rematch. The fallback four is the one to beat: its
+    // baseRematchPairs is passed into buildCrossCourtProposal so a clean
+    // augmented four wins even when opponent staleness is already 0.
+    //
+    // D3: an escape hold's anchor may be under 20 min — the Red Zone / Hard
+    // Cap line — instead of the ordinary 17-minute reach margin. Red Zone and
+    // Hard Cap players are never held (`anchorAllowsEscapeHold`).
+    // D4: on sessions with ≤2 open courts at most ONE unready escape hold may
+    // exist, so an escape hold is refused when any unready hold already exists
+    // (fail closed on an unreadable count). hasFeedableCapacity keeps the
+    // global cap of 2 and the spare-feedable-match guard, unchanged.
+    //
+    // Task 4 shares MATCHMAKING_REMATCH_DEFER: with the flag off this is the
+    // previous hold trigger and margin exactly (escapeHold is false).
+    const escapeHold = rematchDefer && result.rematchFallback === true && !bypassGate;
+    // Escape holds only: the rematch pair count of the fallback four they must
+    // beat. Non-escape holds pass 0, so the pre-Task-4 predicate is unchanged
+    // (flag off included).
+    const baseRematchPairs = escapeHold
+      ? countImmediateRematchPairs(
+          [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id),
+          lastOpponents,
+          lastPartners
+        )
+      : 0;
+    const holdWanted =
+      escapeHold ||
       wantsFresherFour(
         result.forcedRepeat,
         baseStaleness,
         pairFlags.sharedGamesPreference ? result.sharedOverCapPairs : 0
-      ) &&
-      !bypassGate &&
-      !anchorBlocked &&
-      (await hasFeedableCapacity(supabase, sessionId))
-    ) {
+      );
+    const holdAnchorAllowed = escapeHold ? anchorAllowsEscapeHold(workingPool[0]) : !anchorBlocked;
+
+    let holdCapacityOk = false;
+    if (holdWanted && !bypassGate && holdAnchorAllowed) {
+      holdCapacityOk = await hasFeedableCapacity(supabase, sessionId);
+      if (holdCapacityOk && escapeHold && courtCount <= 2) {
+        const unreadyHolds = await countUnreadyHeldDrafts(supabase, sessionId);
+        if (escapeHoldBlockedByD4({ courtCount, unreadyHolds })) holdCapacityOk = false;
+      }
+    }
+
+    if (holdCapacityOk) {
       const pullable = await fetchPullablePlayers(supabase, sessionId);
       const eligible = pullable
         .filter((b) => isPullEligible(b, { streak: b.streak, alreadyHeld: b.alreadyHeld }))
@@ -1112,6 +1091,7 @@ async function runEngineInternal(
             backToBackFilter: freshnessRefresh,
             flags: pairFlags,
             baseOverCap: pairFlags.sharedGamesPreference ? result.sharedOverCapPairs : 0,
+            baseRematchPairs,
           }
         );
 
@@ -1154,6 +1134,69 @@ async function runEngineInternal(
     }
 
     if (committedHeld) continue; // held draft created — on to the next slot
+
+    // ── Task 3b: defer a rematch fallback while every court is busy ──
+    // The four in hand is a rematch fallback (no clean four existed). If no
+    // court is free — `available` courts do not outnumber published, ready
+    // pending matches — committing it now locks in a rematch that the next
+    // court to finish can still avoid. Stop WITHOUT committing only when ALL
+    // of the guards in shouldDeferRematchFallback hold; Call Next
+    // (`bypassGate`) never defers and means "fill this court now".
+    //
+    // A deferral is NOT cap saturation: nothing broadcasts capSaturation.
+    // Organizers get a separate informational `rematch_deferred` event.
+    // Reads are FRESH (not the run-start pendingRows): earlier slots in this
+    // same run may have committed matches. If either read fails we fail SAFE
+    // toward serving the fallback — a read error must never leave a court
+    // idle on purpose.
+    if (
+      rematchDefer &&
+      !bypassGate &&
+      result.rematchFallback === true &&
+      !anchorBlocksRematchDefer(workingPool[0])
+    ) {
+      const [pendingFresh, inProgressFresh] = await Promise.all([
+        supabase
+          .from("matches")
+          .select("id, is_published, is_held, held_ready_at")
+          .eq("session_id", sessionId)
+          .eq("status", "pending"),
+        supabase
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("status", "in_progress"),
+      ]);
+      const pendingForDecision =
+        pendingFresh.error || pendingFresh.data == null
+          ? null
+          : (pendingFresh.data as PendingCapRow[]);
+      const inProgressCount =
+        inProgressFresh.error || inProgressFresh.data == null ? 0 : inProgressFresh.data.length;
+      const courtNeedsMatch = pendingForDecision
+        ? aCourtNeedsMatch({ courts: courts ?? [], pending: pendingForDecision })
+        : true;
+      if (
+        pendingForDecision &&
+        shouldDeferRematchFallback({
+          enabled: rematchDefer,
+          bypassGate,
+          rematchFallback: true,
+          anchorIsUrgent: anchorBlocksRematchDefer(workingPool[0]),
+          courtNeedsMatch,
+          inProgressCount,
+        })
+      ) {
+        console.log(
+          `[matchmaking] runEngineInternal: slot ${i + 1}/${slotsAvailable} — rematch fallback ` +
+            `deferred: no court needs a match, ${inProgressCount} in progress — waiting for a court to finish`
+        );
+        void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {
+          console.warn("[matchmaking] broadcastRematchDeferred failed (non-fatal):", err);
+        });
+        break;
+      }
+    }
 
     // ── Commit the match ─────────────────────────────────────────
     // bypassGate slot 0 must be born PUBLISHED regardless of the session's
