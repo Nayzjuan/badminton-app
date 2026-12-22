@@ -19,9 +19,9 @@
 
 ## 2026-12-23 — rotation freshness: Tasks 0–4 SHIPPED (PRs #108–#112); flag OFF
 
-Plan archived: `docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 evidence + Task 4 results). Task 1 `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) and Task 2 manual “Suggest a fresher four” are live. Tasks 3+4 sit behind `MATCHMAKING_REMATCH_DEFER` — default **off**, literal `on` only: Task 3b deferral + `rematch_deferred` toast; Task 3a late-seat / court claim / “Publish & start on Court N”; Task 4 escape holds tried **before** deferral (trigger `rematchFallback`, `baseRematchPairs` clean-beats-rematch, D3 anchor <20, D4 ≤2 courts max 1 unready hold, `hasFeedableCapacity` unchanged).
+Plan archived: `docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 evidence + Task 4 results). Task 1 `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) and Task 2 manual “Suggest a fresher four” are live. Tasks 3+4 sit behind `MATCHMAKING_REMATCH_DEFER` — default **off**, literal `on` only: Task 3b deferral + `rematch_deferred` toast; Task 3a late-seat / court claim / “Publish & start on Court N”; Task 4 escape holds tried **before** deferral but ONLY in the deferral state (no court needs a match, ≥1 in_progress — a free court must not idle); trigger `rematchFallback`, `baseRematchPairs` clean-beats-rematch, D3 anchor <20, D4 ≤2 courts max 1 unready hold, `hasFeedableCapacity` unchanged.
 Next owner step: turn the flag on for one session night and check the agreed idle limit (auto-publish 0 added court-idle; draft mode one organiser tap; max wait +3 min), then compare engine vs manual over ≥4 Thursdays.
-Tests: `escape-holds.test.ts` (14), `escape-holds-realdb.test.ts` (7: auto + draft hold→in_progress→completed, D4/no-spare/unclean/RedZone/partner-only trigger). Suites: unit 164 files / 2546 pass; integration 36 files / 384 pass.
+Tests: `escape-holds.test.ts` (14), `escape-holds-realdb.test.ts` (9: auto + draft hold→in_progress→completed, D4/no-spare/unclean/RedZone/partner-only trigger, free-court idle gate). Suites: unit 164 files / 2546 pass; integration 36 files / 386 pass.
 ⚠️ `npm run test:freshness-gate` is not green: origin/main already fails G-5/G-11; with Task 1 on only G-2 fails (Oct 3 near-identical 12.8 vs 12.2; aggregate 1219.6 ≤ 1226.8). Not fixed here.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
