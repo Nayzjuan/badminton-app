@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OCT3_NEAR_IDENTICAL_MARGIN,
+  freshnessRefreshActive,
   oct3NearIdenticalNonInferior,
 } from "../../scripts/replay/gate-predicates";
 
@@ -33,5 +34,16 @@ describe("FG-OCT3: G-2's Oct 3 non-inferiority predicate", () => {
   it("FG-OCT3-3: still rejects a real regression beyond the margin", () => {
     expect(oct3NearIdenticalNonInferior(14.0, 12.2)).toBe(false);
     expect(oct3NearIdenticalNonInferior(20.0, 12.2)).toBe(false);
+  });
+});
+
+describe("FG-ACT: G-12 activation predicate (a no-op candidate must not pass)", () => {
+  it("FG-ACT-1: rejects zero successful refreshes (candidate identical to baseline)", () => {
+    expect(freshnessRefreshActive(0)).toBe(false);
+  });
+
+  it("FG-ACT-2: accepts a candidate where the refresh actually fired", () => {
+    expect(freshnessRefreshActive(1)).toBe(true);
+    expect(freshnessRefreshActive(177)).toBe(true);
   });
 });

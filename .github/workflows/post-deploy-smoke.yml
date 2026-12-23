@@ -81,9 +81,12 @@ on:
 # then skips!) cancels a running production smoke. Observed 2026-12-23: run
 # 51215796699 (workflow_dispatch) was cancelled 47s in by a skipped preview
 # deployment_status event. Production events + manual dispatches share one
-# group; preview events get their own no-op group.
+# group; preview events get their own no-op group. The state == 'success'
+# clause mirrors the job-level `if` exactly: a non-success production
+# deployment_status (failure/error) must not join the group either — it would
+# cancel a running smoke and then skip its own job.
 concurrency:
-  group: post-deploy-smoke-${{ github.event_name == 'workflow_dispatch' || (startsWith(github.event.deployment_status.environment, 'Production') && contains(github.event.deployment_status.environment, 'badminton-app')) }}
+  group: post-deploy-smoke-${{ github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && startsWith(github.event.deployment_status.environment, 'Production') && contains(github.event.deployment_status.environment, 'badminton-app')) }}
   cancel-in-progress: true
 
 jobs:

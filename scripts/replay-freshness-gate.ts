@@ -15,7 +15,11 @@
 import { DEFAULT_SESSION_IDS, loadFixture, CACHE_DIR } from "./replay/fetch";
 import { replaySession } from "./replay/simulate";
 import { computeMetrics } from "./replay/metrics";
-import { oct3NearIdenticalNonInferior } from "./replay/gate-predicates";
+import {
+  OCT3_NEAR_IDENTICAL_MARGIN,
+  freshnessRefreshActive,
+  oct3NearIdenticalNonInferior,
+} from "./replay/gate-predicates";
 import { syntheticFixture } from "./replay/synthetic";
 import { FRESHNESS_WAIT_SLACK_MINUTES } from "../src/lib/constants";
 import type { ReplayDiagnostics, ReplayResult, SessionFixture } from "./replay/types";
@@ -92,6 +96,8 @@ type GateRow = {
   consecutivePartnerRepeats: number;
   wrapperP99: number;
   backToBackServed: number;
+  refreshAttempts: number;
+  refreshSuccesses: number;
 };
 
 function percentile(sorted: number[], p: number): number {
@@ -139,6 +145,8 @@ function rowFrom(result: ReplayResult, kind: "real" | "synthetic"): GateRow {
       99
     ),
     backToBackServed: d.backToBackServed,
+    refreshAttempts: d.refreshAttempts,
+    refreshSuccesses: d.refreshSuccesses,
   };
 }
 
@@ -165,6 +173,8 @@ function meanRows(rows: GateRow[]): GateRow {
     consecutivePartnerRepeats: pick((r) => r.consecutivePartnerRepeats),
     wrapperP99: pick((r) => r.wrapperP99),
     backToBackServed: pick((r) => r.backToBackServed),
+    refreshAttempts: pick((r) => r.refreshAttempts),
+    refreshSuccesses: pick((r) => r.refreshSuccesses),
   };
 }
 
@@ -302,7 +312,7 @@ function evaluate(
     ok: g2agg && g2oct,
     detail: `near-identical ${cNear.toFixed(2)} vs ${bNear.toFixed(2)} (need ≤ baseline)${
       oct3Base && oct3Cand
-        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} ≤ ${oct3Base.consecutiveNearIdentical.toFixed(2)} + 1 (non-inferior)`
+        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} ≤ ${oct3Base.consecutiveNearIdentical.toFixed(2)} + ${OCT3_NEAR_IDENTICAL_MARGIN} (non-inferior)`
         : "; Oct 3 fixture absent"
     }`,
   });
@@ -368,6 +378,18 @@ function evaluate(
     id: "G-P1",
     ok: wrapperP99 < 25,
     detail: `wrapper p99 ${wrapperP99.toFixed(2)} ms (need < 25)`,
+  });
+
+  // G-12 — activation. Relaxing Oct 3's strict `<` removed the only row that
+  // noticed a no-op candidate (freshness on == freshness off). Require the
+  // candidate refresh to actually fire: at least one successful refresh.
+  // Cost is 0 when it works; a candidate that never fires fails here.
+  const refreshSuccesses = sum(candidate, (r) => r.refreshSuccesses);
+  const refreshAttempts = sum(candidate, (r) => r.refreshAttempts);
+  v.push({
+    id: "G-12",
+    ok: freshnessRefreshActive(refreshSuccesses),
+    detail: `freshness refresh active: ${refreshSuccesses.toFixed(0)} successes / ${refreshAttempts.toFixed(0)} attempts (need > 0)`,
   });
 
   return v;
