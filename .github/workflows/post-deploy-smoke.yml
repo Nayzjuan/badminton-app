@@ -68,10 +68,19 @@ on:
         default: "https://badminton-app-dusky-six.vercel.app"
 
 # One smoke at a time — the sandbox session is a single shared resource. If a
-# newer deploy lands mid-run, cancel this one: its result describes an artifact
-# that is no longer live.
+# newer production deploy lands mid-run, cancel this one: its result describes
+# an artifact that is no longer live.
+#
+# GROUP MUST BE PRODUCTION-SCOPED. `concurrency` is evaluated before the
+# job-level `if`, so a workflow-wide group lets every deployment_status event —
+# including PREVIEW deployments for every branch and all three projects — join
+# the group. With cancel-in-progress that means a preview event (which the job
+# then skips!) cancels a running production smoke. Observed 2026-12-23: run
+# 51215796699 (workflow_dispatch) was cancelled 47s in by a skipped preview
+# deployment_status event. Production events + manual dispatches share one
+# group; preview events get their own no-op group.
 concurrency:
-  group: post-deploy-smoke
+  group: post-deploy-smoke-${{ github.event_name == 'workflow_dispatch' || (startsWith(github.event.deployment_status.environment, 'Production') && contains(github.event.deployment_status.environment, 'badminton-app')) }}
   cancel-in-progress: true
 
 jobs:
