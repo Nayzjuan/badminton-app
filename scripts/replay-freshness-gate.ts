@@ -389,7 +389,10 @@ function evaluate(
   v.push({
     id: "G-12",
     ok: freshnessRefreshActive(refreshSuccesses),
-    detail: `freshness refresh active: ${refreshSuccesses.toFixed(0)} successes / ${refreshAttempts.toFixed(0)} attempts (need > 0)`,
+    // Means over the K jitter runs: keep 2 decimals so a fractional pass (e.g.
+    // 0.20 success on a --synthetic 0 single-fixture run) can never print as
+    // "0 successes" next to PASS.
+    detail: `freshness refresh active: ${refreshSuccesses.toFixed(2)} successes / ${refreshAttempts.toFixed(2)} attempts (need > 0)`,
   });
 
   return v;
