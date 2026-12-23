@@ -642,6 +642,7 @@ export type QueueStatusEvent = {
  * rematch deferral, least-rematch replacement, escape hold, rematch-fallback
  * commit, or late seat is still queryable the morning after. RLS on, no
  * policies. session_id / match_id are plain uuids (a deferral has no match).
+ * rematch_deferred.payload.holdSkipReason is HoldSkipReason (engine-events.ts).
  */
 export type EngineEventKind =
   | "engine_run"

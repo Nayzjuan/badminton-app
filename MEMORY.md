@@ -17,9 +17,9 @@
 
 ---
 
-## 2026-12-23 — engine_events trial log (UNAPPLIED in prod)
+## 2026-12-23 — engine_events APPLIED; after() waits; holdSkipReason
 
-Durable writes so the Tasks 3/4 trial is queryable the next morning. Migration `20261223000000_engine_events` is in the repo; **not yet applied** to `usxftpexoimletqmrggb`. `recordEngineEvent` fail-opens until it is. Kinds: `engine_run`, `least_rematch_refresh`, `escape_hold` (ordinary holds have no row), `rematch_deferred`, `rematch_fallback_committed`, `late_seat`. Query: `select kind, match_id, payload, created_at from engine_events where session_id = $1 order by created_at`. Apply by hand, then stamp this ledger. Live E2E holes: archived.
+Applied on `usxftpexoimletqmrggb` stamp `20261223000000`. Kinds: `engine_run`, `least_rematch_refresh`, `escape_hold`, `rematch_deferred` (`payload.holdSkipReason`: `no_capacity` | `d4` | `no_body` | `no_clean_four` | `held_still_rematch` | `missing_source` | `execute_failed`), `rematch_fallback_committed`, `late_seat`. `logEngineEvent` returns the insert promise to Next `after()`. Query: `select kind, payload->>'holdSkipReason', created_at from engine_events where session_id = $1 order by created_at`.
 
 ## 2026-12-23 — rotation freshness Tasks 0–4 shipped; `MATCHMAKING_REMATCH_DEFER` ON in prod
 
@@ -138,6 +138,7 @@ Resolve a suspected gap file by file, never by count — and check that doc befo
 
 | Applied | Stamp |
 |---|---|
+| `20261223000000_engine_events` | `20261223000000` |
 | `20261105000000_migrate_identity_reconnect_fkeys` | `20261105153258` |
 | `20261018000000_fix_record_rebuild_ledgers` | `20261017165116` |
 | `20261004000000_score_and_start_actor_logging` | `20261003185541` |

@@ -9,15 +9,35 @@
 //
 // Call from the orchestrator (`runEngineInternal`,
 // `refillFreedCourtAfterPromotion`) — never from matchmaking-core
-// (pure / replay). Orchestrator call sites fire-and-forget
-// (`void recordEngineEvent(...)`); this function still times out
-// so a direct await cannot hang either.
+// (pure / replay). Orchestrator call sites schedule via Next `after()`
+// and MUST return this function's promise so waitUntil keeps the
+// isolate alive until the insert settles. `after(() => { void
+// recordEngineEvent(...) })` is the defect that drops rows on freeze.
+// This function still times out so a direct await cannot hang either.
+//
+// A rematch deferral also records why the preceding hold was skipped
+// (`HoldSkipReason` on `rematch_deferred.payload.holdSkipReason`).
 // ============================================================
 
 import { createServiceClient } from "@/utils/supabase/service";
 import type { EngineEventKind, EngineEventPayload } from "@/types/database";
 
 export const ENGINE_EVENTS_INSERT_TIMEOUT_MS = 2_000;
+
+/**
+ * Why an escape hold was not created before a rematch deferral. Stamped on
+ * `rematch_deferred.payload.holdSkipReason` (jsonb — no new kind, no
+ * migration). `no_clean_four` / `held_still_rematch` are the "one body was
+ * not enough" cases; `no_capacity` / `d4` / `no_body` are gate misses.
+ */
+export type HoldSkipReason =
+  | "no_capacity"
+  | "d4"
+  | "no_body"
+  | "no_clean_four"
+  | "held_still_rematch"
+  | "missing_source"
+  | "execute_failed";
 
 let missingTableLogged = false;
 
