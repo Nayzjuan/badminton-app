@@ -47,6 +47,9 @@
 #     TEST_SESSION_ID              UUID of the 🤖 E2E SANDBOX session
 #     NEXT_PUBLIC_SUPABASE_URL     the project URL
 #     SUPABASE_SERVICE_ROLE_KEY    service_role secret (bypasses RLS)
+#     TEST_ORGANIZER_EMAIL         organizer bot login (tests/fixtures/auth.ts
+#     TEST_ORGANIZER_PASSWORD      requires all three at import time — the
+#     TEST_ORGANIZER_PIN           smoke fails before Playwright starts without them)
 # `VERCEL_BYPASS_SECRET` is optional and not part of the guard: the production
 # alias is not protection-gated today (measured below), and playwright.config.ts
 # treats it as optional. It is passed through so that turning Deployment
@@ -125,11 +128,17 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
         run: |
           missing=""
           [ -z "$TEST_SESSION_ID" ] && missing="$missing TEST_SESSION_ID"
           [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && missing="$missing SUPABASE_SERVICE_ROLE_KEY"
           [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] && missing="$missing NEXT_PUBLIC_SUPABASE_URL"
+          [ -z "$TEST_ORGANIZER_EMAIL" ] && missing="$missing TEST_ORGANIZER_EMAIL"
+          [ -z "$TEST_ORGANIZER_PASSWORD" ] && missing="$missing TEST_ORGANIZER_PASSWORD"
+          [ -z "$TEST_ORGANIZER_PIN" ] && missing="$missing TEST_ORGANIZER_PIN"
           if [ -n "$missing" ]; then
             echo "::notice::Post-deploy smoke SKIPPED — missing secrets:$missing"
             echo "::notice::Add them at Settings → Secrets and variables → Actions."
@@ -174,6 +183,12 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # tests/fixtures/auth.ts requires the organizer bot credentials at
+          # import time (it logs in against the real project) — the smoke fails
+          # before Playwright starts without them.
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
           VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
         run: npm run test:e2e:smoke
 
@@ -200,7 +215,7 @@ jobs:
         run: |
           echo "::error::A Production deployment was NOT smoked — required secrets are missing."
           echo "This check is red because the deploy is UNVERIFIED, not because it is broken."
-          echo "Add TEST_SESSION_ID, NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY at"
+          echo "Add TEST_SESSION_ID, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and the three TEST_ORGANIZER_* bot credentials at"
           echo "  Settings -> Secrets and variables -> Actions"
           echo "and re-run. See the header of this file for what each one is."
           exit 1

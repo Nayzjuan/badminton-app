@@ -76,11 +76,17 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
         run: |
           missing=""
           [ -z "$TEST_SESSION_ID" ] && missing="$missing TEST_SESSION_ID"
           [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && missing="$missing SUPABASE_SERVICE_ROLE_KEY"
           [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] && missing="$missing NEXT_PUBLIC_SUPABASE_URL"
+          [ -z "$TEST_ORGANIZER_EMAIL" ] && missing="$missing TEST_ORGANIZER_EMAIL"
+          [ -z "$TEST_ORGANIZER_PASSWORD" ] && missing="$missing TEST_ORGANIZER_PASSWORD"
+          [ -z "$TEST_ORGANIZER_PIN" ] && missing="$missing TEST_ORGANIZER_PIN"
           if [ -n "$missing" ]; then
             echo "::notice::E2E regression SKIPPED — missing secrets:$missing"
             echo "::notice::Add them at Settings → Secrets and variables → Actions."
@@ -114,6 +120,10 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # Required at import time by tests/fixtures/auth.ts.
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
           VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
         run: |
           if [ -n "${{ inputs.grep }}" ]; then
