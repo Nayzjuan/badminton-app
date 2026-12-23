@@ -39,7 +39,7 @@ import { after } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
 import { broadcastCapSaturation, broadcastRematchDeferred } from "@/lib/broadcast";
-import { recordEngineEvent } from "@/lib/engine-events";
+import { recordEngineEvent, type HoldSkipReason } from "@/lib/engine-events";
 import { pushToPlayers } from "@/lib/notifications/push-server";
 import { logPublishedEvents } from "@/lib/match-event-log";
 import {
@@ -120,11 +120,13 @@ import { isValidUUID } from "@/lib/validate";
 // commits. executeMatch treats NULL as a graceful slot-skip.
 const engineRunningFor = new Set<string>();
 
-/** Keep the serverless instance alive until the trial insert lands. */
+/**
+ * Keep the serverless instance alive until the trial insert lands.
+ * The callback MUST return the insert promise — Next's after() waitUntil
+ * tracks that return, not a fire-and-forget `void` inside the callback.
+ */
 function logEngineEvent(...args: Parameters<typeof recordEngineEvent>): void {
-  after(() => {
-    void recordEngineEvent(...args);
-  });
+  after(() => recordEngineEvent(...args));
 }
 
 export interface MatchmakingResult {
@@ -1172,12 +1174,17 @@ async function runEngineInternal(
       );
     const holdAnchorAllowed = escapeEligible || !anchorBlocked;
 
+    let holdSkipReason: HoldSkipReason | null = null;
     let holdCapacityOk = false;
     if (holdWanted && !bypassGate && holdAnchorAllowed) {
       holdCapacityOk = await hasFeedableCapacity(supabase, sessionId);
+      if (!holdCapacityOk) holdSkipReason = "no_capacity";
       if (holdCapacityOk && escapeEligible && courtCount <= 2) {
         const unreadyHolds = await countUnreadyHeldDrafts(supabase, sessionId);
-        if (escapeHoldBlockedByD4({ courtCount, unreadyHolds })) holdCapacityOk = false;
+        if (escapeHoldBlockedByD4({ courtCount, unreadyHolds })) {
+          holdCapacityOk = false;
+          holdSkipReason = "d4";
+        }
       }
     }
 
@@ -1235,6 +1242,7 @@ async function runEngineInternal(
             "[matchmaking] final guard: immediate rematch in held proposal — keeping waiting four"
           );
           pick = null;
+          holdSkipReason = "held_still_rematch";
         }
         if (pick) {
           const fromMatchId = pulledMatchId.get(pick.pulledPlayerId);
@@ -1268,9 +1276,17 @@ async function runEngineInternal(
               // unconditional in practice — left explicit as a guard against
               // the branch condition being relaxed without revisiting this.
               if (!bypassGate) estimatedWaiting -= PLAYERS_PER_MATCH - 1;
+            } else {
+              holdSkipReason = "execute_failed";
             }
+          } else {
+            holdSkipReason = "missing_source";
           }
+        } else if (holdSkipReason !== "held_still_rematch") {
+          holdSkipReason = "no_clean_four";
         }
+      } else {
+        holdSkipReason = "no_body";
       }
     }
 
@@ -1324,6 +1340,7 @@ async function runEngineInternal(
               lastOpponents,
               lastPartners
             ),
+            holdSkipReason,
           },
         });
         void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {

@@ -18,7 +18,14 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
-vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
+const afterState = vi.hoisted(() => ({ returns: [] as unknown[] }));
+vi.mock("next/server", () => ({
+  after: (cb: () => unknown) => {
+    const result = cb();
+    afterState.returns.push(result);
+    return result;
+  },
+}));
 vi.mock("@/app/actions/_shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/actions/_shared")>()),
   isSessionActive: vi.fn(async () => true),
@@ -63,6 +70,7 @@ const ORIGINAL_SHARED = process.env.MATCHMAKING_SHARED_GAMES_PREFERENCE;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  afterState.returns.length = 0;
   process.env.MATCHMAKING_REMATCH_DEFER = "on";
   process.env.MATCHMAKING_NO_IMMEDIATE_REMATCH = "on";
   delete process.env.MATCHMAKING_LEAST_REMATCH_FALLBACK;
@@ -417,7 +425,109 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
       expect.objectContaining({
         sessionId: SESSION_ID,
         kind: "rematch_deferred",
-        payload: expect.objectContaining({ inProgressCount: 1 }),
+        payload: expect.objectContaining({
+          inProgressCount: 1,
+          holdSkipReason: "no_capacity",
+        }),
+      })
+    );
+    // logEngineEvent must return the insert promise to after() — `void` inside
+    // the callback drops the row when Vercel freezes the isolate.
+    expect(afterState.returns.length).toBeGreaterThan(0);
+    expect(afterState.returns.every((r) => r instanceof Promise)).toBe(true);
+  });
+
+  it("RD-ENG-1b: D4 (an unready hold already exists on a 2-court session) stamps holdSkipReason=d4", async () => {
+    const mock = emptyEngineFixture({
+      courts: [{ id: "c1", status: "in_use" }],
+      tail: [
+        { data: [], error: null }, // pending-fresh: no court needs a match
+        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
+        { data: [{ is_held: true, held_ready_at: null }], error: null }, // countUnreadyHeldDrafts → 1 → D4
+      ],
+    });
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+
+    await runEngineForSession(SESSION_ID);
+
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "rematch_deferred",
+        payload: expect.objectContaining({ holdSkipReason: "d4" }),
+      })
+    );
+  });
+
+  it("RD-ENG-1c: no eligible playing body stamps holdSkipReason=no_body", async () => {
+    const mock = emptyEngineFixture({
+      courts: [{ id: "c1", status: "in_use" }],
+      tail: [
+        { data: [], error: null }, // pending-fresh
+        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
+        { data: [], error: null }, // countUnreadyHeldDrafts → 0
+        { data: [], error: null }, // fetchPullablePlayers: no in_progress rows
+      ],
+    });
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+
+    await runEngineForSession(SESSION_ID);
+
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "rematch_deferred",
+        payload: expect.objectContaining({ holdSkipReason: "no_body" }),
+      })
+    );
+  });
+
+  it("RD-ENG-1d: an eligible body that cannot form a clean 3+1 stamps holdSkipReason=no_clean_four", async () => {
+    const mock = emptyEngineFixture({
+      courts: [{ id: "c1", status: "in_use" }],
+      tail: [
+        { data: [], error: null }, // pending-fresh
+        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
+        { data: [], error: null }, // countUnreadyHeldDrafts → 0
+        { data: [{ id: "mip", started_at: "2026-08-12T11:50:00.000Z" }], error: null },
+        { data: [{ match_id: "mip", player_id: "p4" }], error: null },
+        {
+          data: [
+            {
+              id: "qe4",
+              player_id: "p4",
+              games_played: 1,
+              joined_at: "2026-08-12T11:00:00.000Z",
+              created_at: "2026-08-12T11:00:00.000Z",
+              is_paused: false,
+            },
+          ],
+          error: null,
+        },
+        {
+          data: [{ id: "p4", display_name: "Player 4", skill_level: "intermediate" }],
+          error: null,
+        },
+        { data: [], error: null }, // held drafts
+        {
+          data: [{ id: "mip", started_at: "2026-08-12T11:50:00.000Z", completed_at: null }],
+          error: null,
+        },
+        { data: [{ match_id: "mip", player_id: "p4" }], error: null },
+      ],
+    });
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+
+    await runEngineForSession(SESSION_ID);
+
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "rematch_deferred",
+        payload: expect.objectContaining({ holdSkipReason: "no_clean_four" }),
       })
     );
   });
