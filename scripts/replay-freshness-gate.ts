@@ -15,6 +15,11 @@
 import { DEFAULT_SESSION_IDS, loadFixture, CACHE_DIR } from "./replay/fetch";
 import { replaySession } from "./replay/simulate";
 import { computeMetrics } from "./replay/metrics";
+import {
+  OCT3_NEAR_IDENTICAL_MARGIN,
+  freshnessRefreshActive,
+  oct3NearIdenticalNonInferior,
+} from "./replay/gate-predicates";
 import { syntheticFixture } from "./replay/synthetic";
 import { FRESHNESS_WAIT_SLACK_MINUTES } from "../src/lib/constants";
 import type { ReplayDiagnostics, ReplayResult, SessionFixture } from "./replay/types";
@@ -91,6 +96,8 @@ type GateRow = {
   consecutivePartnerRepeats: number;
   wrapperP99: number;
   backToBackServed: number;
+  refreshAttempts: number;
+  refreshSuccesses: number;
 };
 
 function percentile(sorted: number[], p: number): number {
@@ -138,6 +145,8 @@ function rowFrom(result: ReplayResult, kind: "real" | "synthetic"): GateRow {
       99
     ),
     backToBackServed: d.backToBackServed,
+    refreshAttempts: d.refreshAttempts,
+    refreshSuccesses: d.refreshSuccesses,
   };
 }
 
@@ -164,6 +173,8 @@ function meanRows(rows: GateRow[]): GateRow {
     consecutivePartnerRepeats: pick((r) => r.consecutivePartnerRepeats),
     wrapperP99: pick((r) => r.wrapperP99),
     backToBackServed: pick((r) => r.backToBackServed),
+    refreshAttempts: pick((r) => r.refreshAttempts),
+    refreshSuccesses: pick((r) => r.refreshSuccesses),
   };
 }
 
@@ -182,6 +193,13 @@ function replayOnce(
       freshness,
       draftQueue: true,
       waitSlackMinutes: SLACK,
+      // Pin the pair-rule flags to today's production defaults (all on) so the
+      // gate measures the deployed engine regardless of the caller's ambient
+      // env. Without this, e.g. MATCHMAKING_LEAST_REMATCH_FALLBACK=false in a
+      // shell silently gates a different engine than production runs.
+      noImmediateRematch: true,
+      sharedGamesPreference: true,
+      leastRematchFallback: true,
       durationJitter: jitterPct > 0 ? { seed: jitterSeed, pct: jitterPct } : undefined,
     });
   } finally {
@@ -278,14 +296,23 @@ function evaluate(
   });
 
   const g2agg = bNear === 0 ? cNear === 0 : cNear <= bNear;
+  // Oct 3 is not required to be *strictly* better after #103 + Task 1: the
+  // baseline itself fell to ~12 and the refresh's remaining effect is noise.
+  // Non-inferiority within OCT3_NEAR_IDENTICAL_MARGIN (see gate-predicates.ts
+  // for the measured distribution); aggregate still must be ≤ baseline.
   const g2oct =
-    !oct3Base || !oct3Cand || oct3Cand.consecutiveNearIdentical < oct3Base.consecutiveNearIdentical;
+    !oct3Base ||
+    !oct3Cand ||
+    oct3NearIdenticalNonInferior(
+      oct3Cand.consecutiveNearIdentical,
+      oct3Base.consecutiveNearIdentical
+    );
   v.push({
     id: "G-2",
     ok: g2agg && g2oct,
     detail: `near-identical ${cNear.toFixed(2)} vs ${bNear.toFixed(2)} (need ≤ baseline)${
       oct3Base && oct3Cand
-        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} < ${oct3Base.consecutiveNearIdentical.toFixed(2)}`
+        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} ≤ ${oct3Base.consecutiveNearIdentical.toFixed(2)} + ${OCT3_NEAR_IDENTICAL_MARGIN} (non-inferior)`
         : "; Oct 3 fixture absent"
     }`,
   });
@@ -351,6 +378,21 @@ function evaluate(
     id: "G-P1",
     ok: wrapperP99 < 25,
     detail: `wrapper p99 ${wrapperP99.toFixed(2)} ms (need < 25)`,
+  });
+
+  // G-12 — activation. Relaxing Oct 3's strict `<` removed the only row that
+  // noticed a no-op candidate (freshness on == freshness off). Require the
+  // candidate refresh to actually fire: at least one successful refresh.
+  // Cost is 0 when it works; a candidate that never fires fails here.
+  const refreshSuccesses = sum(candidate, (r) => r.refreshSuccesses);
+  const refreshAttempts = sum(candidate, (r) => r.refreshAttempts);
+  v.push({
+    id: "G-12",
+    ok: freshnessRefreshActive(refreshSuccesses),
+    // Means over the K jitter runs: keep 2 decimals so a fractional pass (e.g.
+    // 0.20 success on a --synthetic 0 single-fixture run) can never print as
+    // "0 successes" next to PASS.
+    detail: `freshness refresh active: ${refreshSuccesses.toFixed(2)} successes / ${refreshAttempts.toFixed(2)} attempts (need > 0)`,
   });
 
   return v;

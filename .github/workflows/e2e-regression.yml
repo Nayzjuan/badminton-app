@@ -54,7 +54,11 @@ concurrency:
 jobs:
   e2e:
     name: Full E2E suite
-    runs-on: ubuntu-latest
+    # PINNED for the same reason as post-deploy-smoke.yml: ubuntu-latest now
+    # resolves to ubuntu-26.04 on this repo's runners and Playwright 1.59.1
+    # refuses to install chromium there ("Playwright does not support chromium
+    # on ubuntu26.04-x64"). Support is through ubuntu-24.04.
+    runs-on: ubuntu-24.04
     # Scenario I is a 50-player simulation and the suite is serial. This is a
     # runaway guard, not a target.
     timeout-minutes: 60
@@ -72,11 +76,17 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
         run: |
           missing=""
           [ -z "$TEST_SESSION_ID" ] && missing="$missing TEST_SESSION_ID"
           [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && missing="$missing SUPABASE_SERVICE_ROLE_KEY"
           [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] && missing="$missing NEXT_PUBLIC_SUPABASE_URL"
+          [ -z "$TEST_ORGANIZER_EMAIL" ] && missing="$missing TEST_ORGANIZER_EMAIL"
+          [ -z "$TEST_ORGANIZER_PASSWORD" ] && missing="$missing TEST_ORGANIZER_PASSWORD"
+          [ -z "$TEST_ORGANIZER_PIN" ] && missing="$missing TEST_ORGANIZER_PIN"
           if [ -n "$missing" ]; then
             echo "::notice::E2E regression SKIPPED — missing secrets:$missing"
             echo "::notice::Add them at Settings → Secrets and variables → Actions."
@@ -110,6 +120,10 @@ jobs:
           TEST_SESSION_ID: ${{ secrets.TEST_SESSION_ID }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # Required at import time by tests/fixtures/auth.ts.
+          TEST_ORGANIZER_EMAIL: ${{ secrets.TEST_ORGANIZER_EMAIL }}
+          TEST_ORGANIZER_PASSWORD: ${{ secrets.TEST_ORGANIZER_PASSWORD }}
+          TEST_ORGANIZER_PIN: ${{ secrets.TEST_ORGANIZER_PIN }}
           VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
         run: |
           if [ -n "${{ inputs.grep }}" ]; then
