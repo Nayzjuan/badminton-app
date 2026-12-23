@@ -15,6 +15,7 @@
 import { DEFAULT_SESSION_IDS, loadFixture, CACHE_DIR } from "./replay/fetch";
 import { replaySession } from "./replay/simulate";
 import { computeMetrics } from "./replay/metrics";
+import { oct3NearIdenticalNonInferior } from "./replay/gate-predicates";
 import { syntheticFixture } from "./replay/synthetic";
 import { FRESHNESS_WAIT_SLACK_MINUTES } from "../src/lib/constants";
 import type { ReplayDiagnostics, ReplayResult, SessionFixture } from "./replay/types";
@@ -182,6 +183,13 @@ function replayOnce(
       freshness,
       draftQueue: true,
       waitSlackMinutes: SLACK,
+      // Pin the pair-rule flags to today's production defaults (all on) so the
+      // gate measures the deployed engine regardless of the caller's ambient
+      // env. Without this, e.g. MATCHMAKING_LEAST_REMATCH_FALLBACK=false in a
+      // shell silently gates a different engine than production runs.
+      noImmediateRematch: true,
+      sharedGamesPreference: true,
+      leastRematchFallback: true,
       durationJitter: jitterPct > 0 ? { seed: jitterSeed, pct: jitterPct } : undefined,
     });
   } finally {
@@ -278,14 +286,23 @@ function evaluate(
   });
 
   const g2agg = bNear === 0 ? cNear === 0 : cNear <= bNear;
+  // Oct 3 is not required to be *strictly* better after #103 + Task 1: the
+  // baseline itself fell to ~12 and the refresh's remaining effect is noise.
+  // Non-inferiority within OCT3_NEAR_IDENTICAL_MARGIN (see gate-predicates.ts
+  // for the measured distribution); aggregate still must be ≤ baseline.
   const g2oct =
-    !oct3Base || !oct3Cand || oct3Cand.consecutiveNearIdentical < oct3Base.consecutiveNearIdentical;
+    !oct3Base ||
+    !oct3Cand ||
+    oct3NearIdenticalNonInferior(
+      oct3Cand.consecutiveNearIdentical,
+      oct3Base.consecutiveNearIdentical
+    );
   v.push({
     id: "G-2",
     ok: g2agg && g2oct,
     detail: `near-identical ${cNear.toFixed(2)} vs ${bNear.toFixed(2)} (need ≤ baseline)${
       oct3Base && oct3Cand
-        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} < ${oct3Base.consecutiveNearIdentical.toFixed(2)}`
+        ? `; Oct 3 ${oct3Cand.consecutiveNearIdentical.toFixed(2)} ≤ ${oct3Base.consecutiveNearIdentical.toFixed(2)} + 1 (non-inferior)`
         : "; Oct 3 fixture absent"
     }`,
   });

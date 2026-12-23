@@ -54,7 +54,11 @@ concurrency:
 jobs:
   e2e:
     name: Full E2E suite
-    runs-on: ubuntu-latest
+    # PINNED for the same reason as post-deploy-smoke.yml: ubuntu-latest now
+    # resolves to ubuntu-26.04 on this repo's runners and Playwright 1.59.1
+    # refuses to install chromium there ("Playwright does not support chromium
+    # on ubuntu26.04-x64"). Support is through ubuntu-24.04.
+    runs-on: ubuntu-24.04
     # Scenario I is a 50-player simulation and the suite is serial. This is a
     # runaway guard, not a target.
     timeout-minutes: 60

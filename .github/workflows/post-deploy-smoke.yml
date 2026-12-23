@@ -77,7 +77,12 @@ concurrency:
 jobs:
   smoke:
     name: Scenario B against production
-    runs-on: ubuntu-latest
+    # PINNED — do not go back to ubuntu-latest. On 2026-12-23 this job landed
+    # on an ubuntu-26.04 runner and `npx playwright install --with-deps
+    # chromium` died: "Playwright does not support chromium on
+    # ubuntu26.04-x64" (Playwright 1.59.1 supports up to ubuntu-24.04).
+    # ubuntu-latest migrates between images; the Playwright install must not.
+    runs-on: ubuntu-24.04
     # `deployment_status` has no state filter in `on:`, so it is applied here.
     #
     # The environment strings are NOT what you would guess, and guessing wrong
