@@ -101,9 +101,15 @@ vi.mock("@/lib/broadcast", () => ({
   broadcastDraftCapPhase: vi.fn().mockResolvedValue(undefined),
   broadcastOrganizerIntervention: vi.fn().mockResolvedValue(undefined),
 }));
+// Trial writes must not consume the sequential from() queue. The helper also
+// ignores `engine_events` if this mock is ever removed.
+vi.mock("@/lib/engine-events", () => ({
+  recordEngineEvent: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
+import { recordEngineEvent } from "@/lib/engine-events";
 import { isSessionActive } from "@/app/actions/_shared";
 import {
   promoteOnDeckMatchInternal,
@@ -234,6 +240,9 @@ function makeMockClient(fromResponses: MockResponse[], rpcResponses: MockRespons
   const recorder: { update: unknown[]; insert: unknown[] } = { update: [], insert: [] };
 
   const from = vi.fn((table: string) => {
+    if (table === "engine_events") {
+      return makeBuilder({ data: null, error: null }, recorder);
+    }
     queriedTables.push(table);
     const result = fromResponses[fromIdx++] ?? { data: null, error: null };
     return makeBuilder(result, recorder);
@@ -672,6 +681,12 @@ describe("runEngineForSession", () => {
 
     // Only sessions + courts queried: engine exits before the pending count check
     expect(mock.queriedTables).toEqual(["sessions", "courts"]);
+    expect(recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "engine_run",
+        payload: expect.objectContaining({ courtCount: 0, skip: "no_open_courts" }),
+      })
+    );
   });
 
   it("stops filling when on-deck is already at capacity", async () => {

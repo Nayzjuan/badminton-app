@@ -637,6 +637,35 @@ export type QueueStatusEvent = {
 };
 
 /**
+ * engine_events table — append-only matchmaking trial log (migration
+ * 20261223000000). Written by `recordEngineEvent` under the service role so a
+ * rematch deferral, least-rematch replacement, escape hold, rematch-fallback
+ * commit, or late seat is still queryable the morning after. RLS on, no
+ * policies. session_id / match_id are plain uuids (a deferral has no match).
+ */
+export type EngineEventKind =
+  | "engine_run"
+  | "least_rematch_refresh"
+  | "escape_hold"
+  | "rematch_deferred"
+  | "rematch_fallback_committed"
+  | "late_seat";
+
+export type EngineEventPayload = Record<string, unknown>;
+
+export type EngineEvent = {
+  id: string;
+  session_id: string;
+  kind: EngineEventKind;
+  match_id: string | null;
+  payload: EngineEventPayload;
+  created_at: string;
+};
+
+export type EngineEventInsert = Pick<EngineEvent, "session_id" | "kind"> &
+  Partial<Pick<EngineEvent, "id" | "match_id" | "payload" | "created_at">>;
+
+/**
  * co_organizer_join_attempts table — append-only credential-guessing log used by
  * the rate limiters (service-role only: RLS on, no policies, no grants).
  *
@@ -865,6 +894,13 @@ export type Database = {
         // Written only by the trg_log_queue_status_change trigger, never the app.
         Insert: Omit<QueueStatusEvent, "id" | "changed_at">;
         Update: Record<string, never>; // append-only audit log
+        Relationships: [];
+      };
+      engine_events: {
+        Row: EngineEvent;
+        // Written by recordEngineEvent (service_role). Append-only: no UPDATE.
+        Insert: EngineEventInsert;
+        Update: Record<string, never>;
         Relationships: [];
       };
       co_organizer_join_attempts: {

@@ -413,6 +413,8 @@ describe("composeEngineProposal least-rematch fallback", () => {
       expect(after.proposal).not.toBeNull();
       expect(after.rematchFallback).toBe(true);
       expect(after.leastRematchRefresh).toBe(true);
+      expect(after.leastRematchFromPairs).toBe(3);
+      expect(after.leastRematchToPairs).toBe(1);
       const ids = idsOf(after.proposal);
       expect(ids).toContain("a");
       expect(rematchPairsOf(ids, sides)).toBe(1);

@@ -39,6 +39,7 @@ import { after } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
 import { broadcastCapSaturation, broadcastRematchDeferred } from "@/lib/broadcast";
+import { recordEngineEvent } from "@/lib/engine-events";
 import { pushToPlayers } from "@/lib/notifications/push-server";
 import { logPublishedEvents } from "@/lib/match-event-log";
 import {
@@ -118,6 +119,13 @@ import { isValidUUID } from "@/lib/validate";
 // and then hits the conflict check — returning NULL — once the first
 // commits. executeMatch treats NULL as a graceful slot-skip.
 const engineRunningFor = new Set<string>();
+
+/** Keep the serverless instance alive until the trial insert lands. */
+function logEngineEvent(...args: Parameters<typeof recordEngineEvent>): void {
+  after(() => {
+    void recordEngineEvent(...args);
+  });
+}
 
 export interface MatchmakingResult {
   success: boolean;
@@ -423,15 +431,29 @@ export async function refillFreedCourtAfterPromotion(
     return { promoted: false };
   }
 
-  const { data: session } = await supabase
+  const { data: session, error: sessionErr } = await supabase
     .from("sessions")
     .select("auto_publish")
     .eq("id", sessionId)
     .maybeSingle();
-  if (!session?.auto_publish) {
+  if (sessionErr || !session) {
+    await scheduleEngineForSession(sessionId);
+    logEngineEvent({
+      sessionId,
+      kind: "late_seat",
+      payload: { courtId, promoted: false, reason: "session_unreadable" },
+    });
+    return { promoted: false };
+  }
+  if (!session.auto_publish) {
     // Draft mode: still refill the review queue, but never auto-seat; the
     // organizer's "Publish & start" action owns the seat.
     await scheduleEngineForSession(sessionId);
+    logEngineEvent({
+      sessionId,
+      kind: "late_seat",
+      payload: { courtId, promoted: false, reason: "draft_mode" },
+    });
     return { promoted: false };
   }
 
@@ -442,6 +464,11 @@ export async function refillFreedCourtAfterPromotion(
 
   // 2. Claim the freed court. The caller already set it `available`.
   if (!(await claimAvailableCourt(supabase, sessionId, courtId))) {
+    logEngineEvent({
+      sessionId,
+      kind: "late_seat",
+      payload: { courtId, promoted: false, reason: "claim_failed" },
+    });
     return { promoted: false };
   }
 
@@ -449,9 +476,11 @@ export async function refillFreedCourtAfterPromotion(
   // promotion fails — or throws — the claim goes back to `available`; the
   // draft stays on deck.
   let promotedOk = false;
+  let promotedMatchId: string | null = null;
   try {
     const promoted = await promoteOnDeckMatchInternal(supabase, sessionId, courtId, startedBy);
     promotedOk = promoted.success;
+    promotedMatchId = promoted.matchId ?? null;
     return { promoted: promotedOk };
   } finally {
     if (!promotedOk) {
@@ -461,6 +490,16 @@ export async function refillFreedCourtAfterPromotion(
         console.warn("[matchmaking] refillFreedCourt: releasing court claim failed:", err);
       }
     }
+    logEngineEvent({
+      sessionId,
+      kind: "late_seat",
+      matchId: promotedOk ? promotedMatchId : null,
+      payload: {
+        courtId,
+        promoted: promotedOk,
+        reason: promotedOk ? "promoted" : "not_promoted",
+      },
+    });
   }
 }
 
@@ -613,6 +652,22 @@ async function runEngineInternal(
   const courtCount = courts?.length ?? 0;
   if (courtCount === 0) {
     console.log(`[engine] runEngineInternal: no open courts for session ${sessionId} — skipping`);
+    const pairFlagsEarly = readPairRuleFlags();
+    logEngineEvent({
+      sessionId,
+      kind: "engine_run",
+      payload: {
+        rematchDefer: isRematchDeferEnabled(),
+        autoPublish: null,
+        bypassGate,
+        slotsAvailable: 0,
+        waitingCount: 0,
+        courtCount: 0,
+        leastRematchFallback: pairFlagsEarly.leastRematchFallback,
+        noImmediateRematch: pairFlagsEarly.noImmediateRematch,
+        skip: "no_open_courts",
+      },
+    });
     return { rematchBlocked: false };
   }
 
@@ -766,6 +821,20 @@ async function runEngineInternal(
       `effective=${effectiveCap} slots=${slotsAvailable} freshnessRefresh=${freshnessRefresh ? "on" : "off"} ` +
       `rematchDefer=${rematchDefer ? "on" : "off"}`
   );
+  logEngineEvent({
+    sessionId,
+    kind: "engine_run",
+    payload: {
+      rematchDefer,
+      autoPublish,
+      bypassGate,
+      slotsAvailable,
+      waitingCount,
+      courtCount,
+      leastRematchFallback: pairFlags.leastRematchFallback,
+      noImmediateRematch: pairFlags.noImmediateRematch,
+    },
+  });
   if (slotsAvailable <= 0) {
     console.log(
       `[engine] runEngineInternal: draft cap reached (${draftCount}/${effectiveCap}) — skipping`
@@ -905,6 +974,17 @@ async function runEngineInternal(
     }
 
     const { proposal, capSaturation } = result;
+    if (result.leastRematchRefresh) {
+      logEngineEvent({
+        sessionId,
+        kind: "least_rematch_refresh",
+        payload: {
+          playerIds: proposal ? [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id) : [],
+          fromPairs: result.leastRematchFromPairs ?? null,
+          toPairs: result.leastRematchToPairs ?? null,
+        },
+      });
+    }
     if (i === 0 && !proposal) rematchBlocked = !!result.rematchBlocked;
 
     if (!proposal) {
@@ -1167,6 +1247,20 @@ async function runEngineInternal(
               fromMatchId
             );
             if (heldExec.success) {
+              if (escapeEligible) {
+                logEngineEvent({
+                  sessionId,
+                  kind: "escape_hold",
+                  matchId: heldExec.matchId ?? null,
+                  payload: {
+                    pulledPlayerId: pick.pulledPlayerId,
+                    fromMatchId,
+                    playerIds: [...pick.proposal.teamA, ...pick.proposal.teamB].map(
+                      (p) => p.player_id
+                    ),
+                  },
+                });
+              }
               if (i === 0) slot0Committed = true;
               committedHeld = true;
               // A held draft consumes 3 waiting players, not 4 (C-1). The
@@ -1219,6 +1313,19 @@ async function runEngineInternal(
           `[matchmaking] runEngineInternal: slot ${i + 1}/${slotsAvailable} — rematch fallback ` +
             `deferred: no court needs a match, ${inProgressCount} in progress — waiting for a court to finish`
         );
+        logEngineEvent({
+          sessionId,
+          kind: "rematch_deferred",
+          payload: {
+            inProgressCount,
+            playerIds: [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id),
+            rematchPairs: countImmediateRematchPairs(
+              [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id),
+              lastOpponents,
+              lastPartners
+            ),
+          },
+        });
         void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {
           console.warn("[matchmaking] broadcastRematchDeferred failed (non-fatal):", err);
         });
@@ -1284,6 +1391,19 @@ async function runEngineInternal(
     if (effectiveAutoPublish) {
       const rosterIds = [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id);
       after(() => pushToPlayers(rosterIds, "ON_DECK_WARNING", sessionId));
+    }
+
+    if (result.rematchFallback) {
+      logEngineEvent({
+        sessionId,
+        kind: "rematch_fallback_committed",
+        matchId: execResult.matchId ?? null,
+        payload: {
+          playerIds: [...proposal.teamA, ...proposal.teamB].map((p) => p.player_id),
+          leastRematchRefresh: result.leastRematchRefresh === true,
+          bypassGate,
+        },
+      });
     }
 
     // Match created — 4 players locked in on-deck.

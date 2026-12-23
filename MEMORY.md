@@ -17,9 +17,9 @@
 
 ---
 
-## 2026-12-23 — live E2E holes from the rotation trial pass
+## 2026-12-23 — engine_events trial log (UNAPPLIED in prod)
 
-Production click-through (dusky-six, flag on) left four red specs, none an engine deadlock. I-10a seeds two on-deck fours then double-clicks one court (one seed made uniqueness pass even with a broken guard). Scenario P: last-game is the primary chip (`deriveCandidateMarkers`); tapRow identifies the row by `Select ${name}` then clicks `td.font-medium`; P-3 clicks “Create anyway”; P-4 counts 2 Completed rows in each of 2 lists (`pairKey`). `pushToPlayers` no-ops with one log when VAPID is unset or unusable. Replay still cannot model Task 3/4 holds/deferral.
+Durable writes so the Tasks 3/4 trial is queryable the next morning. Migration `20261223000000_engine_events` is in the repo; **not yet applied** to `usxftpexoimletqmrggb`. `recordEngineEvent` fail-opens until it is. Kinds: `engine_run`, `least_rematch_refresh`, `escape_hold` (ordinary holds have no row), `rematch_deferred`, `rematch_fallback_committed`, `late_seat`. Query: `select kind, match_id, payload, created_at from engine_events where session_id = $1 order by created_at`. Apply by hand, then stamp this ledger. Live E2E holes: archived.
 
 ## 2026-12-23 — rotation freshness Tasks 0–4 shipped; `MATCHMAKING_REMATCH_DEFER` ON in prod
 

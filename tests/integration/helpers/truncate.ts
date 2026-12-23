@@ -119,6 +119,12 @@ const DEFAULT_CLUB_ID = "00000000-0000-0000-0000-000000000001";
  * handle_new_user unique-display_name collisions, four files away from the
  * cause. A cleanup that fails must fail THE TEST THAT LEAKED, loudly.
  */
+function isMissingRelation(error: { message: string; code?: string }): boolean {
+  const code = error.code ?? "";
+  if (code === "42P01" || code === "PGRST205") return true;
+  return /engine_events/i.test(error.message) && /does not exist|schema cache/i.test(error.message);
+}
+
 async function truncateViaDeletes(client: ReturnType<typeof serviceClient>): Promise<void> {
   const wipe = async (
     q: PromiseLike<{ error: { message: string } | null }>,
@@ -168,6 +174,17 @@ async function truncateViaDeletes(client: ReturnType<typeof serviceClient>): Pro
     client.from("queue_status_events").delete().neq("id", ZERO_UUID),
     "queue_status_events"
   );
+  // Same shape: engine_events has no FK to sessions/matches (a deferral has
+  // no match), so nothing else cascades it. Written by the app on every
+  // engine run once 20261223000000 is applied. Fail-open if the table is
+  // not on this database yet — every other suite's afterEach would otherwise
+  // die on a missing relation.
+  {
+    const { error } = await client.from("engine_events").delete().neq("id", ZERO_UUID);
+    if (error && !isMissingRelation(error)) {
+      throw new Error(`[truncate] engine_events wipe failed: ${error.message}`);
+    }
+  }
   await wipe(client.from("courts").delete().neq("id", ZERO_UUID), "courts");
   await wipe(client.from("session_organizers").delete().neq("id", ZERO_UUID), "session_organizers");
   await wipe(client.from("sessions").delete().neq("id", ZERO_UUID), "sessions");
