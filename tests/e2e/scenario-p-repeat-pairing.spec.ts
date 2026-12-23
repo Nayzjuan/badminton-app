@@ -43,6 +43,11 @@ import {
 dotenv.config({ path: path.resolve(__dirname, "../../.env.test") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env.local"), override: false });
 
+// Playwright's global extraHTTPHeaders do not apply to browser.newContext().
+const BYPASS_HEADERS: Record<string, string> = process.env.VERCEL_BYPASS_SECRET
+  ? { "x-vercel-protection-bypass": process.env.VERCEL_BYPASS_SECRET }
+  : {};
+
 /**
  * Clone the seeded completed match so its partnership pairs are counted
  * TWICE. Cloning rather than hand-inserting means we never have to guess
@@ -104,16 +109,36 @@ async function openQueueTab(page: Page, clubSlug: string, sessionId: string) {
   await page.waitForSelector('[id="tabpanel-courts"]', { timeout: 20_000 });
   await page.getByRole("tab", { name: /queue/i }).click();
   await page.waitForSelector('[data-testid="manual-match-bar"]', { timeout: 15_000 });
+  // Pin List so tapRow's `table tr` locator matches the lens this spec drives.
+  await page
+    .getByRole("group", { name: "Queue view" })
+    .getByRole("button", { name: "List" })
+    .click();
 }
 
-/** Click a player's row in the flat List table. */
+/**
+ * Toggle the player's List-row checkbox.
+ *
+ * Do not click the `<tr>`: on a 375px viewport the table is `min-w-[640px]`
+ * and the row-centre is the skill `<select>`, which `stopPropagation`s.
+ * Do not `getByText(name, { exact: true })` either: once a last-game chip is
+ * on the name cell, that cell's text is no longer exactly the name (P-1
+ * live miss on the second tap).
+ */
 async function tapRow(page: Page, name: string) {
-  await page.locator("table tr", { hasText: name }).first().click();
+  const checkbox = page.getByRole("checkbox", { name: `Select ${name}` });
+  await expect(checkbox).toBeAttached({ timeout: 15_000 });
+  // Identify the row by the unique checkbox, then click the name cell.
+  // The native input is `sr-only` (a 1px clip) so force-clicking it misses;
+  // the name `td` bubbles to the row onClick and stays on-screen on 375px.
+  const row = page.locator("table tbody tr").filter({ has: checkbox });
+  await row.locator("td.font-medium").click();
+  await expect(checkbox).toBeChecked();
 }
 
 test.beforeAll(async ({ browser }) => {
   await ensureOrganizerAccount();
-  const context = await browser.newContext();
+  const context = await browser.newContext({ extraHTTPHeaders: BYPASS_HEADERS });
   const page = await context.newPage();
   try {
     await signInOrganizerBot(page, process.env.TEST_BASE_URL!);
@@ -138,22 +163,28 @@ test.describe("Repeat-pairing warning — live", () => {
   test("[P-1/P-2] real counts drive the warning, and the bar pins under the real header", async ({
     browser,
   }) => {
-    const context = await browser.newContext({ storageState: ORGANIZER_STORAGE_STATE });
+    const context = await browser.newContext({
+      storageState: ORGANIZER_STORAGE_STATE,
+      extraHTTPHeaders: BYPASS_HEADERS,
+    });
     const page = await context.newPage();
 
     try {
       await openQueueTab(page, seeded.clubSlug, seeded.sessionId);
 
-      // ── Markers come from REAL partnership counts ──────────────
-      // Alice has partnered Bob twice tonight (seed + clone), so with
-      // Alice picked, Bob's row must be marked as a would-be 3rd.
+      // ── Markers come from REAL pair counts ────────────────────
+      // Seed + clone: Alice/Bob are last-game partners AND at the
+      // partnership cap (2). The chip's primary relation is last-game
+      // (`deriveCandidateMarkers` sorts last_game first), so the visible
+      // word is "Last"; the teammate 3rd still rides in the sr-only label.
       await tapRow(page, "E2E_Alice");
 
       const bobMarker = page
         .locator("table tr", { hasText: "E2E_Bob" })
         .getByTestId("repeat-marker");
       await expect(bobMarker).toBeVisible({ timeout: 15_000 });
-      await expect(bobMarker.getByTestId("repeat-marker-label")).toHaveText("Team 3rd");
+      await expect(bobMarker.getByTestId("repeat-marker-label")).toHaveText("Last");
+      await expect(bobMarker).toContainText(/3rd match with E2E_Alice as teammates/);
 
       // A fresh intermediate must NOT be marked — this is the avoidability
       // gate's evidence that a clean alternative exists.
@@ -168,7 +199,10 @@ test.describe("Repeat-pairing warning — live", () => {
       await tapRow(page, "E2E_Bob");
       const headline = page.getByTestId("repeat-headline");
       await expect(headline).toBeVisible({ timeout: 10_000 });
-      await expect(headline).toContainText("have partnered 2× tonight");
+      // Stable headline is the first warning for that pairKey; last_game
+      // sorts ahead of teammate, so the visible line is the rematch, not the
+      // 2× partnership (that one is in the details list).
+      await expect(headline).toContainText("played together last game");
 
       // ── [P-2] Sticky geometry against the REAL header ──────────
       const headerHeight = await page
@@ -233,7 +267,10 @@ test.describe("Repeat-pairing warning — live", () => {
   test("[P-3] the warning never blocks creation — the CTA builds the previewed teams", async ({
     browser,
   }) => {
-    const context = await browser.newContext({ storageState: ORGANIZER_STORAGE_STATE });
+    const context = await browser.newContext({
+      storageState: ORGANIZER_STORAGE_STATE,
+      extraHTTPHeaders: BYPASS_HEADERS,
+    });
     const page = await context.newPage();
 
     try {
@@ -250,6 +287,12 @@ test.describe("Repeat-pairing warning — live", () => {
       const cta = page.getByRole("button", { name: /add to on deck/i });
       await expect(cta).toBeEnabled();
       await cta.click();
+      // Seed + clone is the same foursome completed ~now, so the duplicate-
+      // roster confirm always arms. Dismissing it is the old P-3 miss: the
+      // CTA ran, but no pending row was written.
+      const createAnyway = page.getByRole("button", { name: "Create anyway" });
+      await expect(createAnyway).toBeVisible({ timeout: 10_000 });
+      await createAnyway.click();
 
       // A real pending match, with EXACTLY the teams the preview showed.
       const db = adminDb();
@@ -294,7 +337,10 @@ test.describe("Repeat-pairing warning — live", () => {
   test("[P-4] the disclosure lists the real prior matches behind the count", async ({
     browser,
   }) => {
-    const context = await browser.newContext({ storageState: ORGANIZER_STORAGE_STATE });
+    const context = await browser.newContext({
+      storageState: ORGANIZER_STORAGE_STATE,
+      extraHTTPHeaders: BYPASS_HEADERS,
+    });
     const page = await context.newPage();
 
     try {
@@ -313,14 +359,25 @@ test.describe("Repeat-pairing warning — live", () => {
       const panel = page.getByTestId("repeat-pair-details");
       await expect(panel).toBeVisible({ timeout: 10_000 });
 
-      const pairRow = panel.getByRole("button", { name: /E2E_Alice & E2E_Bob/ });
-      await expect(pairRow).toContainText("2 prior matches");
-      await pairRow.click();
+      // Same pair emits two warnings (last_game + teammate). Scope by the
+      // relation label so the locator is not a strict-mode collision.
+      await expect(
+        panel.getByRole("button", { name: /E2E_Alice & E2E_Bob.*Last game/i })
+      ).toBeVisible();
+      const teammateRow = panel.getByRole("button", {
+        name: /E2E_Alice & E2E_Bob.*Teammates/i,
+      });
+      await expect(teammateRow).toContainText("2 prior matches");
+      await teammateRow.click();
 
-      // Status parity: the count said 2, so the list must show 2 — the
-      // action filters on the same COMMITTED_MATCH_STATUSES that produced
-      // the number, so the list can never contradict it.
-      await expect(panel.getByText(/Completed/i)).toHaveCount(2, { timeout: 15_000 });
+      // Expansion is keyed by pairKey, not relation, so Last-game and
+      // Teammates both open and each list the same two completed matches.
+      const matchLists = panel.locator("li ul");
+      await expect(matchLists).toHaveCount(2, { timeout: 15_000 });
+      await expect(matchLists.first().locator("li")).toHaveCount(2);
+      await expect(matchLists.nth(1).locator("li")).toHaveCount(2);
+      await expect(matchLists.first().getByText(/Completed/i)).toHaveCount(2);
+      await expect(matchLists.nth(1).getByText(/Completed/i)).toHaveCount(2);
       await expect(panel.getByText(/same team/i).first()).toBeVisible();
     } finally {
       await context.close();

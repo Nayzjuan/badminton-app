@@ -189,9 +189,14 @@ async function seedInProgressMatchOnCourt(courtId: string) {
 }
 
 // ── Helper: pre-seed an on-deck (pending) match via DB ────────
-async function seedOnDeckMatch() {
+async function seedOnDeckMatch(opts?: { playerOffset?: number; sortOrder?: number }) {
   const db = adminDb();
-  const playerIds = allPlayers.slice(0, 4).map((p) => p.userId);
+  const offset = opts?.playerOffset ?? 0;
+  const sortOrder = opts?.sortOrder ?? 1;
+  const playerIds = allPlayers.slice(offset, offset + 4).map((p) => p.userId);
+  if (playerIds.length < 4) {
+    throw new Error(`[seed-on-deck] need 4 players from offset ${offset}, got ${playerIds.length}`);
+  }
 
   const { data: match, error } = await db
     .from("matches")
@@ -200,7 +205,7 @@ async function seedOnDeckMatch() {
       court_id: null,
       status: "pending",
       is_mixed_level: false,
-      sort_order: 1,
+      sort_order: sortOrder,
       // Pending matches must be published so they render as "On Deck"
       // rather than "Draft" (is_published defaults to false since the
       // draft-mode migration 20260502100000_draft_mode_is_published.sql).
@@ -1944,42 +1949,61 @@ test.describe("Group 10 — Stress and Edge Cases", () => {
     const page = await ctx.newPage();
 
     try {
+      // Auto is OFF after softReset, so Call Next only promotes an existing
+      // on-deck row. Seed TWO published pendings on different fours: a
+      // broken double-click guard would promote both onto the same court
+      // (`start_match_on_court` does not check the court is free). One seed
+      // makes uniqueness pass even when the second call is a no-op.
+      await seedOnDeckMatch({ playerOffset: 0, sortOrder: 1 });
+      await seedOnDeckMatch({ playerOffset: 4, sortOrder: 2 });
+
       await goToDashboard(page);
 
       const callBtn = page.getByText("Call Next Match").first();
       await expect(callBtn).toBeVisible({ timeout: 5_000 });
 
-      // Double-click rapidly
+      // Double-click rapidly — both clicks target the same court card.
       await callBtn.dblclick();
 
-      // Wait for any async effects to settle
+      // Confirm the first click WORKED before asserting the second didn't.
+      await expect
+        .poll(
+          async () => {
+            const { data, error } = await db
+              .from("matches")
+              .select("id")
+              .eq("session_id", sessionId)
+              .eq("status", "in_progress");
+            if (error || !data) return 0;
+            return data.length;
+          },
+          {
+            timeout: 10_000,
+            message:
+              "Call Next Match created no in-progress match — the dedupe assertion " +
+              "below would pass vacuously",
+          }
+        )
+        .toBeGreaterThan(0);
+
+      // The second server action is queued behind the first. Wait it out,
+      // then query once — a snapshot taken at the first row would miss a
+      // duplicate that lands after.
       await page.waitForTimeout(4_000);
 
-      // DB: should have at most 1 in-progress match on any given court
-      const { data: inProgress } = await db
+      const { data: inProgress, error: inProgressErr } = await db
         .from("matches")
         .select("id, court_id")
         .eq("session_id", sessionId)
         .eq("status", "in_progress");
 
-      // Assert the click WORKED before asserting it didn't work twice. With
-      // zero matches the dedupe check below is `expect(0).toBe(0)` — a
-      // guaranteed pass, and the louder the breakage the greener this test.
+      expect(inProgressErr, inProgressErr?.message).toBeNull();
+      expect(inProgress, "in_progress query returned no rows").not.toBeNull();
       expect(
-        inProgress ?? [],
-        "Call Next Match created no in-progress match — the dedupe assertion " +
-          "below would pass vacuously"
-      ).not.toHaveLength(0);
-
-      // Count distinct court IDs — no court should have 2 in-progress matches.
-      // `.filter(Boolean)` would also mask a null court_id, so require every
-      // row to have kept one.
-      const courtIds = (inProgress ?? []).map((m) => m.court_id).filter(Boolean);
-      expect(courtIds, "an in_progress match has a null court_id").toHaveLength(
-        (inProgress ?? []).length
-      );
-      const uniqueCourts = new Set(courtIds);
-      expect(courtIds.length).toBe(uniqueCourts.size);
+        inProgress,
+        "double-click Call Next Match started more than one in-progress match"
+      ).toHaveLength(1);
+      expect(inProgress![0].court_id, "an in_progress match has a null court_id").toBeTruthy();
     } finally {
       await ctx.close();
     }

@@ -47,9 +47,9 @@ export const authState: { currentUserId: string | null } = {
 // and P-9 fail exactly that way against a no-op. (fix-player-record.ts:204 is a
 // third non-push site, but it wraps `compute_session_wrapped`, not the engine.)
 //
-// Running it inline is safe for the push sites too: pushToPlayers() swallows
-// its own errors and returns {sent:0,errors:0} as soon as ensureVapid() throws,
-// which it does in CI where no VAPID keys are set. So no network work happens.
+// Running it inline is safe for the push sites too: pushToPlayers() returns
+// {sent:0,errors:0} when VAPID keys are unset (CI / local integration), so
+// no network work happens.
 //
 // It is also safe for the ENGINE sites today, but for a reason worth stating
 // because it is not permanent: no test pairs an auto-matchmaking-ON session with

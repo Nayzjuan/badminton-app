@@ -13,12 +13,14 @@
 //   PS-8 sessionId given but club resolution fails → falls back to /clubs
 //   PS-9 resolveSessionClubSlug rejects → swallowed, falls back to /clubs,
 //        pushToPlayers still resolves (never-throws contract preserved)
+//   PS-10 Missing VAPID keys no-op (no send, no throw, no subscription query)
+//   PS-11 Malformed nonempty VAPID keys no-op (setVapidDetails throws)
 //
 // Strategy: mock web-push, the service client, resolveSessionClubSlug, and
 // server-only. VAPID env vars are set so ensureVapid() passes.
 // ============================================================
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -81,6 +83,24 @@ import { pushToPlayers } from "@/lib/notifications/push-server";
 const SUB_A: Sub = { endpoint: "https://push/a", p256dh: "pa", auth_key: "aa" };
 const SUB_B: Sub = { endpoint: "https://push/b", p256dh: "pb", auth_key: "ab" };
 
+const SAVED_VAPID = {
+  publicKey: process.env.VAPID_PUBLIC_KEY,
+  privateKey: process.env.VAPID_PRIVATE_KEY,
+  mailto: process.env.VAPID_MAILTO,
+};
+
+function restoreVapidEnv() {
+  const pairs = [
+    ["VAPID_PUBLIC_KEY", SAVED_VAPID.publicKey],
+    ["VAPID_PRIVATE_KEY", SAVED_VAPID.privateKey],
+    ["VAPID_MAILTO", SAVED_VAPID.mailto],
+  ] as const;
+  for (const [key, value] of pairs) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 describe("pushToPlayers — server push core", () => {
   beforeEach(() => {
     process.env.VAPID_PUBLIC_KEY = "pub";
@@ -95,6 +115,8 @@ describe("pushToPlayers — server push core", () => {
     resolveSessionClubSlugMock.mockReset();
     resolveSessionClubSlugMock.mockResolvedValue(null);
   });
+
+  afterEach(restoreVapidEnv);
 
   // ── PS-1 ────────────────────────────────────────────────────
   it("PS-1: no-ops on an empty id list", async () => {
@@ -191,5 +213,33 @@ describe("pushToPlayers — server push core", () => {
     const [, payloadStr] = sendNotificationMock.mock.calls[0];
     const payload = JSON.parse(payloadStr as string);
     expect(payload.data.url).toBe("/clubs");
+  });
+
+  // ── PS-10 ───────────────────────────────────────────────────
+  it("PS-10: missing VAPID keys no-ops without sending or throwing", async () => {
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.VAPID_MAILTO;
+    subscriptions = [SUB_A];
+    const res = await pushToPlayers(["u1"], "COURT_CALL");
+    expect(res).toEqual({ sent: 0, errors: 0 });
+    expect(sendNotificationMock).not.toHaveBeenCalled();
+    expect(lastSelectInUserIds).toBeNull();
+  });
+
+  // ── PS-11 ───────────────────────────────────────────────────
+  it("PS-11: malformed VAPID keys no-op without sending or throwing", async () => {
+    // Module-level vapidConfigured is already true after earlier tests.
+    // Re-import so setVapidDetails runs again against the throwing mock.
+    vi.resetModules();
+    setVapidDetailsMock.mockImplementation(() => {
+      throw new Error("Vapid public key should be 65 bytes long when decoded.");
+    });
+    const { pushToPlayers: freshPush } = await import("@/lib/notifications/push-server");
+    subscriptions = [SUB_A];
+    const res = await freshPush(["u1"], "COURT_CALL");
+    expect(res).toEqual({ sent: 0, errors: 0 });
+    expect(sendNotificationMock).not.toHaveBeenCalled();
+    expect(lastSelectInUserIds).toBeNull();
   });
 });
