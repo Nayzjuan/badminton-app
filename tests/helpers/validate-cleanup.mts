@@ -103,6 +103,23 @@ async function run() {
     (r) => r.count ?? 0
   );
 
+  // engine_events is the same no-FK trap as queue_status_events. Fail-open if
+  // the table is not on this database yet (migration 20261223000000).
+  const engineEventsRes = await db
+    .from("engine_events")
+    .select("id", { count: "exact", head: true })
+    .eq("session_id", sessionId);
+  const engineEventsMissing =
+    engineEventsRes.error &&
+    (engineEventsRes.error.code === "42P01" ||
+      engineEventsRes.error.code === "PGRST205" ||
+      (/engine_events/i.test(engineEventsRes.error.message) &&
+        /does not exist|schema cache/i.test(engineEventsRes.error.message)));
+  if (engineEventsRes.error && !engineEventsMissing) {
+    throw new Error(`[validate-cleanup] engine_events: ${engineEventsRes.error.message}`);
+  }
+  const engineEvents = engineEventsMissing ? 0 : (engineEventsRes.count ?? 0);
+
   // ── Session state checks ──────────────────────────────────────
   const sessionStateOk =
     session.is_active === true &&
@@ -123,6 +140,7 @@ async function run() {
   console.log(row("Wrapped stats", wrapped));
   console.log(row("Match events", matchEvents));
   console.log(row("Queue status events", queueStatusEvents));
+  console.log(row("Engine events", engineEvents));
   console.log(row("E2E bot profiles", e2eBots));
   console.log();
 
@@ -144,6 +162,7 @@ async function run() {
     wrapped === 0 &&
     matchEvents === 0 &&
     queueStatusEvents === 0 &&
+    engineEvents === 0 &&
     e2eBots === 0 &&
     sessionStateOk;
 

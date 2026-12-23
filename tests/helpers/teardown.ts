@@ -48,6 +48,12 @@ function getSessionId(): string {
   return id.trim();
 }
 
+function isMissingEngineEvents(error: { message: string; code?: string }): boolean {
+  const code = error.code ?? "";
+  if (code === "42P01" || code === "PGRST205") return true;
+  return /engine_events/i.test(error.message) && /does not exist|schema cache/i.test(error.message);
+}
+
 // ── Sandbox club resolution (cached — the sandbox session's club never
 // changes within a test run, so this resolves once per worker process) ──
 let cachedSandboxClub: { id: string; slug: string } | null = null;
@@ -237,6 +243,18 @@ export async function resetSandboxSession(): Promise<TeardownResult> {
 
   if (queueStatusErr) {
     throw new Error(`[teardown] Failed to delete queue_status_events: ${queueStatusErr.message}`);
+  }
+
+  // ── Step 6c: Delete engine_events ─────────────────────────
+  // App-written trial log (20261223000000). No FK to sessions/matches, so
+  // nothing else cascades it. Fail-open on a missing table so E2E against
+  // production does not die if the migration has not been applied yet.
+  const { error: engineEventsErr } = await db
+    .from("engine_events")
+    .delete()
+    .eq("session_id", sessionId);
+  if (engineEventsErr && !isMissingEngineEvents(engineEventsErr)) {
+    throw new Error(`[teardown] Failed to delete engine_events: ${engineEventsErr.message}`);
   }
 
   // ── Step 7: Delete courts ─────────────────────────────────
@@ -461,6 +479,14 @@ export async function softResetSandboxSession(): Promise<void> {
   // cascade it, and this path calls repairSandboxState first, which drives
   // playing/drafted/on_deck back to waiting and writes a row for each.
   await db.from("queue_status_events").delete().eq("session_id", sessionId);
+
+  // engine_events — same no-FK shape. Fail-open until 20261223000000 lands.
+  {
+    const { error } = await db.from("engine_events").delete().eq("session_id", sessionId);
+    if (error && !isMissingEngineEvents(error)) {
+      throw new Error(`[teardown] Failed to delete engine_events: ${error.message}`);
+    }
+  }
 
   // Step 6: Delete courts
   await db.from("courts").delete().eq("session_id", sessionId);

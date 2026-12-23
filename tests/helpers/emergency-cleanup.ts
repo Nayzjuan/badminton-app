@@ -27,6 +27,12 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const sessionId = process.env.TEST_SESSION_ID ?? "";
 
+function isMissingEngineEvents(error: { message: string; code?: string }): boolean {
+  const code = error.code ?? "";
+  if (code === "42P01" || code === "PGRST205") return true;
+  return /engine_events/i.test(error.message) && /does not exist|schema cache/i.test(error.message);
+}
+
 if (!url || !key || !sessionId) {
   console.error(
     "❌  Missing NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or TEST_SESSION_ID in .env.test"
@@ -135,6 +141,17 @@ async function run() {
     .select("id", { count: "exact", head: true })
     .eq("session_id", sessionId);
 
+  const engineEventsRes = await db
+    .from("engine_events")
+    .select("id", { count: "exact", head: true })
+    .eq("session_id", sessionId);
+  const engineEventsMissing =
+    !!engineEventsRes.error && isMissingEngineEvents(engineEventsRes.error);
+  if (engineEventsRes.error && !engineEventsMissing) {
+    throw new Error(`[emergency-cleanup] engine_events: ${engineEventsRes.error.message}`);
+  }
+  const engineEventCount = engineEventsMissing ? 0 : (engineEventsRes.count ?? 0);
+
   // Bot profiles — fetched here rather than at the delete step so the preview
   // and the "already clean" check below can see them. Excludes E2E_OrganizerBot,
   // the permanent account reused by every spec: deleting it invalidates the
@@ -228,6 +245,11 @@ async function run() {
     console.log();
   }
 
+  if (engineEventCount > 0) {
+    console.log(bold(`Engine events:  ${engineEventCount}`));
+    console.log();
+  }
+
   if ((botProfiles ?? []).length > 0) {
     console.log(bold(`Bot profiles (${botProfiles!.length}):`));
     console.log(`  ${amber("▸")} ${botProfiles!.map((p) => p.display_name).join(", ")}`);
@@ -245,6 +267,7 @@ async function run() {
       (wrappedCount ?? 0) +
       (matchEventCount ?? 0) +
       (queueStatusCount ?? 0) +
+      engineEventCount +
       (botProfiles?.length ?? 0);
 
     if (totalRows === 0) {
@@ -294,6 +317,20 @@ async function run() {
   // here. Scoped by session_id; the trigger that writes it fires on UPDATE OF
   // status only, so this DELETE cannot regenerate rows.
   await db.from("queue_status_events").delete().eq("session_id", sessionId);
+
+  // Always attempt the delete. A HEAD count on a missing table can look like
+  // `error: null, count: null` (PGRST 404 with an empty body), so skipping
+  // based on engineEventsMissing would then throw on the DELETE and abort
+  // after already wiping other tables. Fail-open only for a missing relation.
+  const { error: engineEventsDelErr } = await db
+    .from("engine_events")
+    .delete()
+    .eq("session_id", sessionId);
+  if (engineEventsDelErr && !isMissingEngineEvents(engineEventsDelErr)) {
+    throw new Error(
+      `[emergency-cleanup] Failed to delete engine_events: ${engineEventsDelErr.message}`
+    );
+  }
 
   // match_players → matches
   if (matchIds.length > 0) {

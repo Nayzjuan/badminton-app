@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-23 — live E2E holes from the rotation trial pass
+
+Archived from `MEMORY.md` after `engine_events` (file over the 40 KB cap). Production click-through (dusky-six, flag on) left four red specs, none an engine deadlock. I-10a seeds two on-deck fours then double-clicks one court. Scenario P: last-game is the primary chip (`deriveCandidateMarkers`); tapRow identifies the row by `Select ${name}` then clicks `td.font-medium`; P-3 clicks “Create anyway”; P-4 counts 2 Completed rows in each of 2 lists (`pairKey`). `pushToPlayers` no-ops with one log when VAPID is unset or unusable. Replay still cannot model Task 3/4 holds/deferral.
+
 ## 2026-09-10 — co-organizer audit: close serialized
 
 Archived from `MEMORY.md` after the live-E2E/VAPID fix (file was over the 40 KB cap). `closeSession` (`claimSessionClose`) CAS-stamps `sessions.ended_at` while `is_active` stays true, then runs Wrapped, then CAS-flips `is_active`. A second closer gets `closeInFlight` if Wrapped is still running, or `alreadyClosed` if the night is done — never a second `compute_session_wrapped`. A claim older than 30s with `is_active` still true can be stolen (crashed closer); a lost steal re-reads and returns `closeInFlight` if the night is still live. Pins: CST-8/9/10/11, OD-22l, Test 3b. Duplicate-session UNIQUE remains PARKED in `MEMORY.md`.

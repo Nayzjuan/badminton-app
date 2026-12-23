@@ -2918,6 +2918,10 @@ export type EngineProposalResult = FreshnessResult & {
   lessRepeatedRefresh?: true;
   /** True when the R1-off fallback four was re-picked with fewer rematch pairs. */
   leastRematchRefresh?: true;
+  /** Immediate-rematch pair count of the yielded four, set only on a refresh. */
+  leastRematchFromPairs?: number;
+  /** Immediate-rematch pair count of the replacement four, set only on a refresh. */
+  leastRematchToPairs?: number;
   /**
    * True when the first pass was rematch-blocked and this four is the R1-off
    * yield. Absent on a rematch-free serve and on a hard miss.
@@ -3035,6 +3039,9 @@ export function composeEngineProposal(
           lastPartners,
         });
         if (replacement) {
+          const yieldedIds = [...yielded.proposal.teamA, ...yielded.proposal.teamB].map(
+            (p) => p.player_id
+          );
           const newIds = [...replacement.teamA, ...replacement.teamB].map((p) => p.player_id);
           console.warn("[matchmaking] least-rematch fallback: serving a four with fewer rematches");
           // The replacement is now the served four: re-derive the fields that
@@ -3051,6 +3058,12 @@ export function composeEngineProposal(
               inputs.opponentCounts
             ),
             leastRematchRefresh: true,
+            leastRematchFromPairs: countImmediateRematchPairs(
+              yieldedIds,
+              lastOpponents,
+              lastPartners
+            ),
+            leastRematchToPairs: countImmediateRematchPairs(newIds, lastOpponents, lastPartners),
             rematchFallback: true,
           };
         }

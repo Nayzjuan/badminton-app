@@ -31,6 +31,10 @@ vi.mock("@/lib/broadcast", () => ({
   broadcastCapSaturation: vi.fn().mockResolvedValue(undefined),
   broadcastRematchDeferred: vi.fn().mockResolvedValue(undefined),
 }));
+const engineEvents = vi.hoisted(() => ({
+  recordEngineEvent: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@/lib/engine-events", () => engineEvents);
 
 import { createServiceClient } from "@/utils/supabase/service";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -38,6 +42,7 @@ import { broadcastCapSaturation, broadcastRematchDeferred } from "@/lib/broadcas
 import {
   callNextMatch,
   promoteOnDeckMatchInternal,
+  refillFreedCourtAfterPromotion,
   runEngineForSession,
 } from "@/app/actions/matchmaking";
 import {
@@ -313,6 +318,9 @@ function makeMockClient(
   let rpcIdx = 0;
   const queriedTables: string[] = [];
   const from = vi.fn((table: string) => {
+    if (table === "engine_events") {
+      return makeBuilder({ data: null, error: null });
+    }
     queriedTables.push(table);
     const idx = fromIdx++;
     if (rejectFromIndices.includes(idx)) return makeRejectingBuilder("simulated query failure");
@@ -405,6 +413,13 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
     });
     // A deferral is NOT cap saturation: that alert must not fire.
     expect(broadcastCapSaturation).not.toHaveBeenCalled();
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: SESSION_ID,
+        kind: "rematch_deferred",
+        payload: expect.objectContaining({ inProgressCount: 1 }),
+      })
+    );
   });
 
   it("RD-ENG-2: does not defer when a court is available (a court needs a match)", async () => {
@@ -425,6 +440,19 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
       expect.objectContaining({ p_session_id: SESSION_ID, p_origin: "auto" })
     );
     expect(broadcastRematchDeferred).not.toHaveBeenCalled();
+    // This fixture's commit RPC is the "stop after one slot" error, so the
+    // match is not created — the durable signal that we did NOT defer is
+    // engine_run with rematchDefer on, and no rematch_deferred row.
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: SESSION_ID,
+        kind: "engine_run",
+        payload: expect.objectContaining({ rematchDefer: true }),
+      })
+    );
+    expect(
+      engineEvents.recordEngineEvent.mock.calls.map((c) => (c[0] as { kind: string }).kind)
+    ).not.toContain("rematch_deferred");
   });
 
   it("RD-ENG-3: does not defer when the anchor is Red Zone", async () => {
@@ -667,5 +695,39 @@ describe("RD-PROM: post-start side-effect failures cannot fail the promotion", (
     expect(mock.rpc).toHaveBeenCalledWith("start_match_on_court", expect.anything());
     expect(result.success).toBe(true);
     expect(result.matchId).toBe("m1");
+  });
+});
+
+describe("LS-LOG: late_seat reasons", () => {
+  it("LS-LOG-1: a failed auto_publish read is session_unreadable, not draft_mode", async () => {
+    const mock = makeMockClient([
+      { data: null, error: { message: "boom" } }, // sessions auto_publish
+      { data: { is_auto_matchmaking_on: false }, error: null }, // scheduled engine toggle
+    ]);
+    await refillFreedCourtAfterPromotion(mock as never, SESSION_ID, COURT_A, CALL_NEXT_STARTED_BY);
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "late_seat",
+        payload: expect.objectContaining({ reason: "session_unreadable", promoted: false }),
+      })
+    );
+    const lateSeatReasons = engineEvents.recordEngineEvent.mock.calls
+      .filter((c) => (c[0] as { kind: string }).kind === "late_seat")
+      .map((c) => (c[0] as { payload: { reason: string } }).payload.reason);
+    expect(lateSeatReasons).not.toContain("draft_mode");
+  });
+
+  it("LS-LOG-2: auto_publish off is draft_mode", async () => {
+    const mock = makeMockClient([
+      { data: { auto_publish: false }, error: null },
+      { data: { is_auto_matchmaking_on: false }, error: null },
+    ]);
+    await refillFreedCourtAfterPromotion(mock as never, SESSION_ID, COURT_A, CALL_NEXT_STARTED_BY);
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "late_seat",
+        payload: expect.objectContaining({ reason: "draft_mode", promoted: false }),
+      })
+    );
   });
 });
