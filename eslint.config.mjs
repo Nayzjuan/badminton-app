@@ -29,6 +29,14 @@ const eslintConfig = defineConfig([
     "marketing-site/.astro/**",
     // Vitest coverage reports (git-ignored).
     "coverage/**",
+    // Playwright artefacts (git-ignored). `npx playwright test` writes
+    // playwright-report/ and test-results/; linting them is the same class
+    // of noise as linting `.next/` —  the next run regenerates the files.
+    "playwright-report/**",
+    "test-results/**",
+    ".playwright/**",
+    // Engine replay fixtures (git-ignored; real member names).
+    ".replay-cache/**",
     // Ephemeral Claude Code agent worktrees (git-ignored) — a second checkout
     // of this repo, so every finding inside is a duplicate of a real one.
     ".claude/worktrees/**",

@@ -65,6 +65,8 @@ const SEND_OPTIONS: Record<NotificationType, SendOpts> = {
 // ── VAPID setup (lazy, so a missing key doesn't crash at import) ──
 
 let vapidConfigured = false;
+let vapidMissingLogged = false;
+let vapidInvalidLogged = false;
 
 /**
  * web-push requires the VAPID keys as URL-safe base64 WITHOUT padding — its
@@ -80,23 +82,40 @@ function toUrlSafeBase64(key: string): string {
   return key.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function ensureVapid() {
-  if (vapidConfigured) return;
-
+function ensureVapid(): boolean {
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   const mailto = process.env.VAPID_MAILTO;
 
   if (!publicKey || !privateKey || !mailto) {
-    throw new Error(
-      "[push-server] Missing VAPID environment variables. " +
-        "Run `npx web-push generate-vapid-keys` and set VAPID_PUBLIC_KEY, " +
-        "VAPID_PRIVATE_KEY, and VAPID_MAILTO."
-    );
+    // Keys are re-checked every call so a later unset still disables push.
+    // Log once: engine `after()` fires this on every draft, and a stack per
+    // slot drowned integration output without changing the no-op outcome.
+    if (!vapidMissingLogged) {
+      console.warn("[push-server] VAPID keys unset — push notifications disabled");
+      vapidMissingLogged = true;
+    }
+    return false;
   }
 
-  webpush.setVapidDetails(mailto, toUrlSafeBase64(publicKey), toUrlSafeBase64(privateKey));
-  vapidConfigured = true;
+  if (!vapidConfigured) {
+    try {
+      webpush.setVapidDetails(mailto, toUrlSafeBase64(publicKey), toUrlSafeBase64(privateKey));
+      vapidConfigured = true;
+    } catch (err) {
+      // Nonempty but unusable keys used to be caught by pushToPlayers; keep
+      // that never-throws contract now that ensureVapid returns a boolean.
+      if (!vapidInvalidLogged) {
+        console.error(
+          "[push-server] VAPID configuration failed — push notifications disabled",
+          err
+        );
+        vapidInvalidLogged = true;
+      }
+      return false;
+    }
+  }
+  return true;
 }
 
 // ── pushToPlayers ────────────────────────────────────────────
@@ -121,12 +140,7 @@ export async function pushToPlayers(
   const ids = [...new Set(userIds.filter(Boolean))];
   if (ids.length === 0) return { sent: 0, errors: 0 };
 
-  try {
-    ensureVapid();
-  } catch (err) {
-    console.error("[pushToPlayers]", err);
-    return { sent: 0, errors: 0 };
-  }
+  if (!ensureVapid()) return { sent: 0, errors: 0 };
 
   // Service client — RLS blocks reading other users' subscriptions.
   const supabase = createServiceClient();

@@ -17,6 +17,10 @@
 
 ---
 
+## 2026-12-23 — live E2E holes from the rotation trial pass
+
+Production click-through (dusky-six, flag on) left four red specs, none an engine deadlock. I-10a seeds two on-deck fours then double-clicks one court (one seed made uniqueness pass even with a broken guard). Scenario P: last-game is the primary chip (`deriveCandidateMarkers`); tapRow identifies the row by `Select ${name}` then clicks `td.font-medium`; P-3 clicks “Create anyway”; P-4 counts 2 Completed rows in each of 2 lists (`pairKey`). `pushToPlayers` no-ops with one log when VAPID is unset or unusable. Replay still cannot model Task 3/4 holds/deferral.
+
 ## 2026-12-23 — rotation freshness Tasks 0–4 shipped; `MATCHMAKING_REMATCH_DEFER` ON in prod
 
 PRs #108–#112 on main; plan archived (`docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md`). Task 1 `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) and Task 2 manual fresher-four callout are live. **`MATCHMAKING_REMATCH_DEFER=on` is now set in Vercel Production (config) and production was redeployed** — the flag-on session-night trial for Tasks 3+4: deferral + `rematch_deferred` toast, late seat / court claim / “Publish & start”, escape holds (trigger rematchFallback, deferral state only — no free-court idling; baseRematchPairs; D3 anchor <20; D4 ≤2 courts max 1 unready hold; `hasFeedableCapacity` unchanged). Code default remains off. After the night: review the agreed idle limit (auto-publish 0 added court-idle; draft one organiser tap; max wait +3 min), then engine vs manual over ≥4 Thursdays. Rollback: set env `off` + redeploy.
@@ -72,11 +76,9 @@ at-risk.
 push protection; then reset the member PINs and organizer passcodes. Merging PR #84 stops `main`
 from serving the key but does not remove it from history, and does not revoke it.
 
-## 2026-09-10 — co-organizer audit: close serialized; duplicate-session parked
+## 2026-09-10 — duplicate active session still parked
 
-`closeSession` (`claimSessionClose`) now CAS-stamps `sessions.ended_at` while `is_active` stays true, then runs Wrapped, then CAS-flips `is_active`. A second closer gets `closeInFlight` (stay on the board) if Wrapped is still running, or `alreadyClosed` if the night is done — never a second `compute_session_wrapped`. A claim older than 30s with `is_active` still true can be stolen (crashed closer); a lost steal re-reads and returns `closeInFlight` if the night is still live. Pins: CST-8/9/10/11, OD-22l, Test 3b.
-
-**PARKED — duplicate active session per club.** `createSession` still has only the 10-minute SELECT-then-INSERT window. A sub-commit-latency double-create can still open two active nights in one club (07/25 incident class). Closing it fully is a partial UNIQUE on `(club_id) WHERE is_active AND NOT is_hidden`. Do not "just add the index" without a product call on whether a club may run two overlapping nights.
+`closeSession` serialization shipped (archive: `close serialized`). **PARKED:** `createSession` still has only the 10-minute SELECT-then-INSERT window. A partial UNIQUE on `(club_id) WHERE is_active AND NOT is_hidden` needs a product call before adding.
 
 ---
 

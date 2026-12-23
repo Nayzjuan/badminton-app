@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-09-10 — co-organizer audit: close serialized
+
+Archived from `MEMORY.md` after the live-E2E/VAPID fix (file was over the 40 KB cap). `closeSession` (`claimSessionClose`) CAS-stamps `sessions.ended_at` while `is_active` stays true, then runs Wrapped, then CAS-flips `is_active`. A second closer gets `closeInFlight` if Wrapped is still running, or `alreadyClosed` if the night is done — never a second `compute_session_wrapped`. A claim older than 30s with `is_active` still true can be stolen (crashed closer); a lost steal re-reads and returns `closeInFlight` if the night is still live. Pins: CST-8/9/10/11, OD-22l, Test 3b. Duplicate-session UNIQUE remains PARKED in `MEMORY.md`.
+
 ## Pair-repeat rules — shipped on `feat/pair-repeat-rules`
 
 Archived from `MEMORY.md` after organizer Join Queue fix. Owner picked **R1 as same-slot preference**. `composeEngineProposal` yields a rematch from the rested pool (`rematchFallback`); rest is not waived (that skipped the XC-1 pull). Replay vs `pair-rules-baseline`: rematches 564.8 → 265.2; over-cap 137 → 61.8; stalls 30 → 30.6; sit-outs 0. Residual: mixed-level 13.6 → 36.8. Shipped via PR #103.

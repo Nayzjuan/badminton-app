@@ -1359,7 +1359,7 @@ Intentionally silent: engine draft creation (players stay `waiting` until publis
 
 **Platform reality:** a locked phone plays the **OS notification sound + vibration**, not the in-app custom beep (web-push cannot play a custom sound from the SW). A custom alarm tone would need a native wrapper (deferred).
 
-- **VAPID env vars required**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_MAILTO`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
+- **VAPID env vars**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_MAILTO`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Production needs all four. Missing or unusable keys disable push: `ensureVapid` logs once (warn if unset, error if `setVapidDetails` throws) and `pushToPlayers` returns `{sent:0,errors:0}` (never throws).
 
 ---
 
@@ -2096,7 +2096,7 @@ after `renderHook` observes the effect's write, not the seed — only a per-rend
 - **Run:** `npm run test:e2e` — or `npm run test:e2e:smoke` for Scenario B alone.
 - **Target:** Live Vercel deployment — **not localhost**.
 - **Credentials:** `playwright.config.ts` loads `.env.test` then `.env.local` (`override: false`, so `.env.test` wins). Both files are gitignored; nothing in the tree carries a working organizer credential. `npm run test:setup` (`tests/helpers/init-sandbox.ts`) reads the same two files with the same precedence, deliberately — it seeds the session the suite then tests, so a split would seed one project and test another.
-- **Auth bypass:** Header `x-vercel-protection-bypass: {VERCEL_BYPASS_SECRET}` injected in `playwright.config.ts`.
+- **Auth bypass:** Header `x-vercel-protection-bypass: {VERCEL_BYPASS_SECRET}` in `playwright.config.ts` `use.extraHTTPHeaders`. Specs that call `browser.newContext()` must pass the same headers — Playwright does not inherit them onto a new context.
 - **Sandbox safety (teardown.ts):** Two hard guards before any DELETE: `TEST_SESSION_ID` env var must be defined AND `sessions.name` must start with `"🤖 E2E SANDBOX"`.
 - **Locator best practice:** Scope to dialog/container — `page.getByRole("dialog").getByText("E2E_Alice")` not `page.getByText("E2E_Alice")` (names can appear in Sonner toasts).
 
@@ -2117,6 +2117,7 @@ after `renderHook` observes the effect's write, not the seed — only a per-rend
 | M — Player queue       | `scenario-m-player-queue.spec.ts`              | Queue position number, "in line" status UI                                                                     |
 | N — Leaderboard        | `scenario-n-leaderboard.spec.ts`               | Tab accessible; data after completed match; DB ordering (2 wins > 1 win via `v_session_leaderboard`)           |
 | O — Player scoring     | `scenario-o-player-scoring.spec.ts`            | Score form visible; submit asserts exact scores `completed\|21\|15` and `games_played=1`                       |
+| P — Repeat pairing     | `scenario-p-repeat-pairing.spec.ts`            | Manual builder last-game chip + teammate 3rd; sticky bar under real header; Create anyway on duplicate roster; pair details expand by `pairKey` |
 | S — Share / join links | `scenario-s-share-join-links.spec.ts`          | `/j/<id>` and `/c/<slug>/join/<id>` render the join form; `?session=` 308s; `%3Fsession=` does not 404; OG tags; join allows framing; Share Session copies `/j/<id>` |
 
 #### Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)
@@ -2304,9 +2305,8 @@ outside a request scope — 29 failures once the suite could run at all.
 `tests/integration/setup.ts` stubs it, and the stub **runs** the callback: the
 call sites are not all push notifications (the seven in `queue.ts` wrap
 `runEngineForSession`), so a no-op silently skips draft regeneration. Running it
-is safe for the push sites because `pushToPlayers` swallows its own errors and
-returns as soon as `ensureVapid()` throws, which it does wherever VAPID keys are
-unset.
+is safe for the push sites because `pushToPlayers` returns `{sent:0,errors:0}`
+when VAPID keys are unset (one warning, no stack per `after()` slot).
 
 Real `after()` work outlives the action that scheduled it, so the in-flight
 promise is registered with `tests/integration/helpers/after-queue.ts` and
