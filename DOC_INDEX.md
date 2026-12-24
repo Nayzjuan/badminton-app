@@ -22,7 +22,7 @@ After a context compaction, do **not** re-read any of this.
 | `README.md` | 1 KB | Public-facing project readme. |
 | `PRODUCT.md` | 4 KB | What the product is for, in the user's language. |
 | `MATCHMAKING.md` | 21 KB | Older standalone narrative of the matchmaking engine. |
-| `docs/MATCHMAKING_ENGINE.md` | 31 KB | Present-tense description of the implemented matchmaking engine. |
+| `docs/MATCHMAKING_ENGINE.md` | 33 KB | Present-tense description of the implemented matchmaking engine. |
 | `src/types/database.ts` | 54 KB | SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`. |
 
 ---

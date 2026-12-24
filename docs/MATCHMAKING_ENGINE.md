@@ -15,7 +15,7 @@ The engine is a **queue → on-deck filler**. It never assigns a player onto a c
 1. Players sit in `queue_entries` as `waiting`.
 2. The engine composes a four and writes a `matches` row, `status = pending` (on-deck / draft).
 3. The organizer (or auto-publish) **publishes**.
-4. **Call Next Match** (`callNextMatch` → `promoteOnDeckMatchInternal`) puts the oldest *ready* published pending match on a free court as `in_progress`.
+4. Promotion (`promoteOnDeckMatchInternal`) puts the front-most *ready* published pending match on a free court as `in_progress`. Order is `sort_order` ascending (nulls last), then `created_at` ascending. Unready holds are skipped. A ready match whose roster contains a `left` player is cleared and the next ready match is tried.
 5. The match ends; players re-enter the queue; the engine may run again.
 
 Doubles only (`PLAYERS_PER_MATCH = 4`).
@@ -80,8 +80,8 @@ When `MATCHMAKING_REMATCH_DEFER` is on, auto-publish end/cancel that finds nothi
 | Toggle | `sessions.is_auto_matchmaking_on` | Call Next still requires the toggle ON; it only skips the *soft* gate |
 | Open courts | ≥1 court not `closed` | No |
 | Held heartbeat | If any pending hold has `held_ready_at` null, `recomputeHeldReadiness` runs and pending rows are re-read | No |
-| Draft cap | Unpublished drafts ≤ 3 / 5 / 6 by `waitingCount` (`getDynamicDraftCap` at 25 / 30). `max_auto_drafts_override` is a **ceiling** only | No |
-| Soft gate | `waitingCount` ≤ 4 **and** a match `in_progress` **and** max wait on those waiting rows < 8 min → **defer** | **Yes** |
+| Draft cap | Cap count < 3 / 5 / 6 by `waitingCount` (`getDynamicDraftCap` at 25 / 30). Draft mode counts unpublished pending minus unready holds. Auto-publish counts published-or-held pending. `max_auto_drafts_override` is a **ceiling** only | No |
+| Soft gate | `waitingCount` ≤ 4 **and** a match `in_progress` **and** max wait on those waiting rows < 8 min → **defer**. If the in-progress count read fails, the gate does **not** defer | **Yes** |
 | Pool diversity (slot 2+) | Need ≥ 8 estimated waiters (`4 + MIN_FREE_POOL_FOR_ON_DECK`) | **Yes** |
 
 Soft gate constants: `GATE_POOL_THRESHOLD = 4`, `GATE_HOLD_MINUTES = 8`. Release is `maxWait >= GATE_HOLD_MINUTES` (or `maxWait >= CRITICAL_WAIT_MINUTES`, which is redundant at 20 ≥ 8). A Red Zone waiter (wait ≥ 20) therefore already releases the gate. After 8 minutes it **releases** and will schedule from those 4.
@@ -122,13 +122,13 @@ Pure derivations from that snapshot:
 
 ## 6. Who is the anchor
 
-`scoreAndSortPool` sorts by `priorityScore` descending, then `joined_at` ascending. **`pool[0]` is the anchor.** That is not always the longest waiter: score subtracts games.
+`scoreAndSortPool` sorts by `priorityScore` descending, then `joined_at` ascending. Score differences of `0.001` or less are treated as a tie. **`pool[0]` is the anchor.** That is not always the longest waiter: score subtracts games.
 
 `computePriorityScore`:
 
 | Tier | When | Score |
 |---|---|---|
-| Hard Cap | wait ≥ 25 **and** games < 5 | 2000 + (wait − 25) × 10 |
+| Hard Cap | wait ≥ 25 **and** games < 5 | 2000 + `Math.round((wait − 25) × 10)` |
 | Red Zone | wait ≥ 20 | 1000 + wait − (games × 8) — can land **below** 1000 with game debt |
 | Normal | wait < 20 | wait − (games × 8), can be negative |
 
@@ -154,11 +154,11 @@ Pure function. Anchor is fixed. Companions are searched.
 
 Then wrappers in `composeEngineProposal`:
 
-- **Freshness refresh** (`runAlgorithmWithFreshness`): if the four is `forcedRepeat` or `isBackToBackRepeat` (≥3 of 4 from *someone’s* last game), may replace with a ±2 four that is not less fair. Replacement must not be a diversity/rejection/back-to-back/rematch four, must keep served Red Zone players, must not raise games-ahead or anchor overlap, and may spend at most `FRESHNESS_WAIT_SLACK_MINUTES` (10) of summed companion wait. Cannot stall. Off with `MATCHMAKING_FRESHNESS_REFRESH=false`.
-- **Shared-games preference** (`findLessRepeatedFour`): if any pair already shares 2 games (partners + opponents), search a four with fewer over-cap pairs. No alternative → original four + a warning log. Soft.
+- **Freshness refresh** (`runAlgorithmWithFreshness`): if the four is `forcedRepeat` or `isBackToBackRepeat` (≥3 of 4 from *someone’s* last game), may replace with a ±2 four. Replacement must not be a diversity/rejection/back-to-back/rematch four, must keep served Red Zone players, must not raise games-ahead or anchor overlap, must not raise consecutive-opponent staleness, `snakeDraft` must not `usedCapOverride`, and may spend at most `FRESHNESS_WAIT_SLACK_MINUTES` (10) of summed companion wait. Cannot stall. Off with `MATCHMAKING_FRESHNESS_REFRESH=false`.
+- **Shared-games preference** (`findLessRepeatedFour`): if any pair already has `partners + opponents ≥ MAX_SHARED_GAMES` (2), search a four with **strictly fewer** over-cap pairs. Keeps the anchor and served Red Zone players; ±2 skill; may spend at most 1 extra games-ahead; rematch flag on rejects rematch fours, rematch flag off rejects back-to-back fours; `snakeDraft` must not `usedCapOverride`. When the rematch flag is off, the replacement also must not raise consecutive-opponent staleness. No alternative → original four + a warning log. Soft.
 - **Least-repeated fallback** (`findLeastRematchFour`, `MATCHMAKING_LEAST_REMATCH_FALLBACK`, unset = on): runs on the *yielded* rematch four only, after the shared-games preference. Keeps the anchor and every served Red Zone player; ±2 skill window; anchor partnership-cap pre-filter; `snakeDraft` without `usedCapOverride`; diversity + rejected-roster checks; total games-ahead no higher than the served four’s. Rank = `countImmediateRematchPairs` → over-cap pairs → `fairness + CONSECUTIVE_OPPONENT_PENALTY × staleness`. Served only when it has **strictly fewer** immediate-rematch pairs; otherwise the yielded four stands, so the fallback can never stall or tie. `rematchFallback` stays true; `sharedOverCapPairs` / `backToBackRepeat` are recomputed; `leastRematchRefresh: true`; `leastRematchFromPairs` / `leastRematchToPairs` record the pair-count drop. Flag off = pre-Task-1 output. Replay diagnostic: `leastRematchRefreshes` (`--least-rematch on|off`). On a refresh, `runEngineInternal` writes `engine_events.kind = least_rematch_refresh`.
 
-**The rematch yield:** if the rematch-free pass returns `rematchBlocked` (a four exists only with rematch on), `runEngineInternal` calls `composeEngineProposal` again with `rematchFallback: true`, which re-runs with rematch **off** and **serves that four**. Rest is not waived. That is why a last waiting group who just played together can be seated. A rematch that appears *without* this yield is skipped before `executeMatch`. A rematch **held** pick is dropped; the waiting four is kept.
+**The rematch yield:** if the rematch-free pass returns `rematchBlocked` (a four exists only with rematch on), `runEngineInternal` calls `composeEngineProposal` again with `rematchFallback: true`, which re-runs with rematch **off** and **serves that four**. Rest is not waived. That is why a last waiting group who just played together can be seated. A rematch that appears *without* this yield is skipped before `executeMatch`, and that skip **stops the burst**. A rematch **held** pick is dropped; the waiting four is kept. A held commit that fails (`executeHeldMatch` TOCTOU skip or other failure) also keeps the waiting four and continues to deferral / ordinary commit. An ordinary `executeMatch` failure, including a `create_match_with_players` NULL slot-skip, **stops the burst**.
 
 **Escape holds first (Task 4, same `MATCHMAKING_REMATCH_DEFER` flag).** When the composed four is a rematch fallback and the flag is on, `runEngineInternal` first reads the fresh deferral state. **Only in the state where the run would otherwise defer** (no court needs a match AND ≥1 `in_progress` match; the same fresh pending/in-progress read the deferral uses) does it try one **escape hold** — a cross-court hold triggered by `result.rematchFallback` (not by `wantsFresherFour`) and judged against the fallback four. If a court needs a match, the escape hold is skipped (a hold would leave that free court idle); the ordinary pre-Task-4 path runs (ordinary hold if `wantsFresherFour`, else the fallback is committed). Only if no escape hold is committed does the deferral decision below run. The flag gates both; with it off, neither path is taken. Details in §10.
 
@@ -208,7 +208,7 @@ When the waiting-only four is **stale** (`wantsFresherFour`: forced repeat, or s
 - **Trigger:** `result.rematchFallback`, not `wantsFresherFour`. That predicate misses a rematch made only of former partners now facing each other (`forcedRepeat` false, opponent staleness 0, over-cap 0), which is still a rematch fallback.
 - **Deferral-state only:** computed from the same FRESH pending/in-progress reads as Task 3b; a read error fails toward serving the fallback (treated as "a court needs a match").
 - **Acceptance:** `buildCrossCourtProposal` receives `baseRematchPairs` = immediate-rematch pairs of the fallback four. `pullImprovesFreshness` accepts an augmented four when `augRematchPairs < baseRematchPairs` — a clean four beats a rematch fallback even when opponent staleness is already 0. Non-escape holds pass `baseRematchPairs = 0`, so their old predicate is unchanged.
-- **Anchor margin (D3):** `anchorAllowsEscapeHold` allows the anchor while their wait is **under 20 min** and they are not Red Zone / Hard Cap, rather than the ordinary `anchorBlocksReach` margin of 17 (`CRITICAL_WAIT_MINUTES − CROSS_COURT_REST_FALLBACK_MINUTES`). Red Zone and Hard Cap players are never held. (The anchor guard covers the seated waiters too: a Red Zone player outranks any non-Red anchor by priority score, so cannot be below `pool[0]`.)
+- **Anchor margin (D3):** `anchorAllowsEscapeHold` allows the anchor while their wait is **under 20 min** and they are not Red Zone / Hard Cap, rather than the ordinary `anchorBlocksReach` margin of 17 (`CRITICAL_WAIT_MINUTES − CROSS_COURT_REST_FALLBACK_MINUTES`). Red Zone and Hard Cap players are never held. The ordinary and escape anchor guards cover **the anchor only**. A seat that is not yet Red Zone can still be held; the hold-age cancel is what later releases those seats.
 - **D4 (small sessions):** on a session with **2 or fewer open courts**, an escape hold is refused when any unready hold already exists (`countUnreadyHeldDrafts`; an unreadable count fails closed via `escapeHoldBlockedByD4`), so at most 1 unready escape hold exists. On larger sessions D4 adds nothing; `hasFeedableCapacity`'s global cap of 2 stays, unchanged.
 - **No-spare / unclean waiters:** `hasFeedableCapacity` is unchanged — a hold still needs a spare feedable pending match, or it is refused. `buildCrossCourtProposal` with the R1 flag on accepts only a four with zero immediate-rematch pairs, so three waiters who are not clean with each other can never form a hold; that case goes to Task 3b (defer) or the Task 1 fallback.
 
@@ -219,7 +219,7 @@ Then, in order, all must be true for a hold (ordinary or escape; the anchor clau
 3. `hasFeedableCapacity` — pending non-held > pending held, and unready holds < 2. Empty on-deck → no hold (a hold seats nobody; an idle court is worse than a staler four). Fail-closed on a read error
 4. Escape only, sessions with ≤2 open courts: `escapeHoldBlockedByD4` — no unready hold already exists (D4)
 
-`buildCrossCourtProposal` **forces** the body into candidate fours (anchor + 2 of the next `CROSS_COURT_SEAT_CANDIDATES` (7) waiters + body). Accepts only if `pullImprovesFreshness` (with `baseRematchPairs` on the escape path). Pull eligibility: streak < `MAX_CONSECUTIVE_GAMES_FOR_PULL` (2), not already on another hold. Eligible bodies are sorted earliest-finishing first.
+`buildCrossCourtProposal` **forces** the body into candidate fours (anchor + 2 of the next `CROSS_COURT_SEAT_CANDIDATES` (7) waiters + body). Inner `runAlgorithm` results flagged `forcedRepeat` are discarded. Diversity is re-checked against `getEffectiveLookback(pool.length)`, which is never looser than the waiting-pool draft. Over-cap pairs may not rise above the waiting four. `pullImprovesFreshness` then accepts when **any** of these hold: the waiting four was `forcedRepeat`; augmented rematch pairs < `baseRematchPairs`; augmented consecutive-opponent staleness < the waiting four’s; or augmented over-cap pairs < the waiting four’s. Seat pairs are ranked lexicographically: lower combined games-ahead first, then lower over-cap, then lower staleness. `fetchPullablePlayers` drops paused bodies. Pull eligibility (`isPullEligible`): consecutive-games streak < `MAX_CONSECUTIVE_GAMES_FOR_PULL` (2), and not already on another hold. The streak counts back-to-back games whose start is within `MATCH_REST_GAP_MINUTES` (5) of the previous game’s completion. Eligible bodies are sorted earliest-finishing first.
 
 A committed **escape** hold writes `engine_events.kind = escape_hold`. An ordinary hold writes no such row. If a rematch deferral follows a skipped hold, `payload.holdSkipReason` is one of `no_capacity` | `d4` | `no_body` | `no_clean_four` | `held_still_rematch` | `missing_source` | `execute_failed`.
 
@@ -231,7 +231,7 @@ Unready holds do not consume draft-cap slots the way ordinary unpublished drafts
 
 ## 11. Call Next
 
-If a published ready pending match exists, promote it. On success, `scheduleEngineForSession` refills the on-deck slot.
+If a published ready pending match exists, promote the front-most one (`sort_order`, then `created_at`; skip unready holds; clear a ready match that contains a `left` player). On success, `scheduleEngineForSession` refills the on-deck slot.
 
 If not, and auto-matchmaking is ON: `runEngineInternal(sessionId, true)`, then retry promotion once.
 
@@ -259,7 +259,7 @@ That is the “fill this court now” path.
 
 Organizer manual rosters bypass every engine cap. The manual builder warns (last-game, shared ≥2, teammate, opponent); it does not block. **“Suggest a fresher four”** (`findFresherFourSuggestion`) offers one one-for-one swap when a last-game pair is selected; it never auto-applies.
 
-**Task 3a — seating a late draft (`MATCHMAKING_REMATCH_DEFER=on`).** When a match end or cancel finds nothing to promote, the freed court is set `available`; auto-publish sessions then run the engine inline, **claim** that same court (`available` → `in_use`, court id + session id) and retry promotion once on it with the existing `after_score` / `after_cancel` trigger and match id. Claim failure (another start won) → stop; failed promotion → release the claim back to `available`. Unreadable session row → schedule the engine, do not claim. Other empty courts are never auto-started. Draft-mode sessions never auto-seat: the engine still fills the review queue, and when a court is free and nothing is published on deck the first publishable draft offers **“Publish & start on Court N”** (publish, then the existing Call Next; if Call Next fails the match stays published and the error is shown). Every late-seat attempt writes `engine_events.kind = late_seat` (`reason`: `session_unreadable` | `draft_mode` | `claim_failed` | `promoted` | `not_promoted`).
+**Task 3a — seating a late draft (`MATCHMAKING_REMATCH_DEFER=on`).** When a match end or cancel finds nothing to promote, the freed court is set `available`; auto-publish sessions then run the engine inline, **claim** that same court (`available` → `in_use`, court id + session id) and retry promotion once on it with the existing `after_score` / `after_cancel` trigger and match id. Claim failure (another start won) → stop; failed promotion → release the claim back to `available`. Unreadable session row → schedule the engine, do not claim. Other empty courts are never auto-started. Draft-mode sessions never auto-seat: the engine still fills the review queue, and when a court is free and nothing is published on deck the first publishable draft offers **“Publish & start on Court N”** (publish, then the existing Call Next; if Call Next fails the match stays published and the error is shown). On the flag-on path, every late-seat attempt writes `engine_events.kind = late_seat` (`reason`: `session_unreadable` | `draft_mode` | `claim_failed` | `promoted` | `not_promoted`). Flag off skips that write and only schedules the engine.
 
 ---
 
@@ -353,7 +353,10 @@ Then, **outside** that list, production **yields** rematch (§7), and when `MATC
 | `CROSS_COURT_MAX_HOLD_MINUTES` | 15 |
 | `CROSS_COURT_MAX_UNREADY_HOLDS` | 2 |
 | `MAX_CONSECUTIVE_GAMES_FOR_PULL` | 2 |
+| `MATCH_REST_GAP_MINUTES` | 5 |
+| `HELD_READINESS_REFRESH_MS` | 15_000 |
 | `CROSS_COURT_SEAT_CANDIDATES` | 7 (module const in `matchmaking-core.ts`) |
+| `REJECTED_ROSTER_FETCH_LIMIT` | 12 |
 
 To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 
