@@ -465,4 +465,4 @@ closed session and unread counts.
 | A dated incident | `docs/incidents/` |
 | Retired plans for shipped features | `docs/archive/` |
 | Onboarding a new session | `HANDOFF.md`, then `CLAUDE.md` |
-| Matchmaking engine (full rules) | `MATCHMAKING.md` (authoritative; PDF at `docs/MATCHMAKING.pdf`) |
+| Matchmaking engine (current) | `docs/MATCHMAKING_ENGINE.md` |

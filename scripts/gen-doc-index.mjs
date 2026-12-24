@@ -32,7 +32,8 @@ const LISTED = [
   ["MEMORY.md", "Current state only: what is in flight, what is open, migration → prod stamps."],
   ["README.md", "Public-facing project readme."],
   ["PRODUCT.md", "What the product is for, in the user's language."],
-  ["MATCHMAKING.md", "Standalone narrative of the matchmaking engine."],
+  ["MATCHMAKING.md", "Older standalone narrative of the matchmaking engine."],
+  ["docs/MATCHMAKING_ENGINE.md", "Present-tense description of the implemented matchmaking engine."],
   ["src/types/database.ts", "SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`."],
 ];
 
