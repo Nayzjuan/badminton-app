@@ -34,6 +34,7 @@ const LISTED = [
   ["PRODUCT.md", "What the product is for, in the user's language."],
   ["MATCHMAKING.md", "Older standalone narrative of the matchmaking engine."],
   ["docs/MATCHMAKING_ENGINE.md", "Present-tense description of the implemented matchmaking engine."],
+  ["docs/FEATURE_MAP.md", "Thin feature-slice index. Skim, then open one partner doc — do not read every slice."],
   ["src/types/database.ts", "SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`."],
 ];
 
@@ -157,6 +158,13 @@ function listDir(dir, heading, blurb) {
   out.push("");
 }
 
+listDir(
+  "docs/slices",
+  "`docs/slices/` — feature partner docs",
+  "Present-tense briefs for one product slice (same contract as `docs/MATCHMAKING_ENGINE.md`).\n" +
+    "Open **one** — the slice you are reviewing or changing. Do not read this folder end-to-end.\n" +
+    "Index and prompting rules: `docs/FEATURE_MAP.md`.",
+);
 listDir(
   "docs/incidents",
   "`docs/incidents/` — dated write-ups",

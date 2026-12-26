@@ -21,12 +21,14 @@ After a context compaction, do **not** re-read any of this.
 | `MEMORY.md` | 39 KB | Current state only: what is in flight, what is open, migration → prod stamps. |
 | `README.md` | 1 KB | Public-facing project readme. |
 | `PRODUCT.md` | 4 KB | What the product is for, in the user's language. |
-| `MATCHMAKING.md` | 21 KB | Standalone narrative of the matchmaking engine. |
-| `src/types/database.ts` | 56 KB | SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`. |
+| `MATCHMAKING.md` | 21 KB | Older standalone narrative of the matchmaking engine. |
+| `docs/MATCHMAKING_ENGINE.md` | 33 KB | Present-tense description of the implemented matchmaking engine. |
+| `docs/FEATURE_MAP.md` | 4 KB | Thin feature-slice index. Skim, then open one partner doc — do not read every slice. |
+| `src/types/database.ts` | 54 KB | SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`. |
 
 ---
 
-## `APP_MANIFEST.md` — 441 KB
+## `APP_MANIFEST.md` — 442 KB
 
 | Section | Lines | Read with |
 |---|---|---|
@@ -137,25 +139,25 @@ After a context compaction, do **not** re-read any of this.
 | &nbsp;&nbsp;&nbsp;&nbsp;PostgREST Gotchas | 2151–2155 | `sed -n '2151,2155p' APP_MANIFEST.md` |
 | &nbsp;&nbsp;&nbsp;&nbsp;Null-guard on Draft Functions | 2156–2161 | `sed -n '2156,2161p' APP_MANIFEST.md` |
 | **7. Testing** | 2162–2163 | `sed -n '2162,2163p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Unit Tests (Vitest) | 2164–2286 | `sed -n '2164,2286p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;E2E Tests (Playwright) | 2287–2318 | `sed -n '2287,2318p' APP_MANIFEST.md` |
-| **Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)** | 2319–2362 | `sed -n '2319,2362p' APP_MANIFEST.md` |
-| **Nightly E2E regression (`.github/workflows/e2e-regression.yml`)** | 2363–2375 | `sed -n '2363,2375p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Integration Tests (Vitest — live Supabase) | 2376–2420 | `sed -n '2376,2420p' APP_MANIFEST.md` |
-| **The migration set must replay from scratch** | 2421–2503 | `sed -n '2421,2503p' APP_MANIFEST.md` |
-| **`after()` in integration tests** | 2504–2530 | `sed -n '2504,2530p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Test Helpers & Fixtures | 2531–2545 | `sed -n '2531,2545p' APP_MANIFEST.md` |
-| **8. File Map** | 2546–2882 | `sed -n '2546,2882p' APP_MANIFEST.md` |
-| **9. Known Gotchas** | 2883–2919 | `sed -n '2883,2919p' APP_MANIFEST.md` |
-| **10. Digital Twin — Interactive Architecture Documentation** | 2920–2925 | `sed -n '2920,2925p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Purpose | 2926–2929 | `sed -n '2926,2929p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Pages | 2930–2952 | `sed -n '2930,2952p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Key Architecture Decisions | 2953–2971 | `sed -n '2953,2971p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Known Dev-Mode Quirk | 2972–2975 | `sed -n '2972,2975p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Build & Dev Commands | 2976–2988 | `sed -n '2976,2988p' APP_MANIFEST.md` |
-| **11. Multi-Tenant (Clubs)** | 2989–3150 | `sed -n '2989,3150p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;11.1–11.8 Multi-tenant incident write-ups (moved out of this file) | 3151–3167 | `sed -n '3151,3167p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.39–3.44 (late incident write-ups, formerly appended below §11) | 3168–3183 | `sed -n '3168,3183p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Unit Tests (Vitest) | 2164–2287 | `sed -n '2164,2287p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;E2E Tests (Playwright) | 2288–2319 | `sed -n '2288,2319p' APP_MANIFEST.md` |
+| **Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)** | 2320–2363 | `sed -n '2320,2363p' APP_MANIFEST.md` |
+| **Nightly E2E regression (`.github/workflows/e2e-regression.yml`)** | 2364–2376 | `sed -n '2364,2376p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Integration Tests (Vitest — live Supabase) | 2377–2421 | `sed -n '2377,2421p' APP_MANIFEST.md` |
+| **The migration set must replay from scratch** | 2422–2504 | `sed -n '2422,2504p' APP_MANIFEST.md` |
+| **`after()` in integration tests** | 2505–2531 | `sed -n '2505,2531p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Test Helpers & Fixtures | 2532–2546 | `sed -n '2532,2546p' APP_MANIFEST.md` |
+| **8. File Map** | 2547–2883 | `sed -n '2547,2883p' APP_MANIFEST.md` |
+| **9. Known Gotchas** | 2884–2920 | `sed -n '2884,2920p' APP_MANIFEST.md` |
+| **10. Digital Twin — Interactive Architecture Documentation** | 2921–2926 | `sed -n '2921,2926p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Purpose | 2927–2930 | `sed -n '2927,2930p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Pages | 2931–2953 | `sed -n '2931,2953p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Key Architecture Decisions | 2954–2972 | `sed -n '2954,2972p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Known Dev-Mode Quirk | 2973–2976 | `sed -n '2973,2976p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Build & Dev Commands | 2977–2989 | `sed -n '2977,2989p' APP_MANIFEST.md` |
+| **11. Multi-Tenant (Clubs)** | 2990–3151 | `sed -n '2990,3151p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;11.1–11.8 Multi-tenant incident write-ups (moved out of this file) | 3152–3168 | `sed -n '3152,3168p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.39–3.44 (late incident write-ups, formerly appended below §11) | 3169–3184 | `sed -n '3169,3184p' APP_MANIFEST.md` |
 
 ---
 
@@ -194,6 +196,25 @@ After a context compaction, do **not** re-read any of this.
 | &nbsp;&nbsp;&nbsp;&nbsp;E2E Tests (Playwright) | 360–384 | `sed -n '360,384p' docs/reference/ARCHITECTURE_QUICKREF.md` |
 | **FILE MAP (critical paths)** | 385–497 | `sed -n '385,497p' docs/reference/ARCHITECTURE_QUICKREF.md` |
 | **KNOWN GOTCHAS** | 498–533 | `sed -n '498,533p' docs/reference/ARCHITECTURE_QUICKREF.md` |
+
+---
+
+## `docs/slices/` — feature partner docs
+
+Present-tense briefs for one product slice (same contract as `docs/MATCHMAKING_ENGINE.md`).
+Open **one** — the slice you are reviewing or changing. Do not read this folder end-to-end.
+Index and prompting rules: `docs/FEATURE_MAP.md`.
+
+| File | Size |
+|---|---|
+| `docs/slices/CLUB_IDENTITY.md` | 25 KB |
+| `docs/slices/COURTS_HELD.md` | 10 KB |
+| `docs/slices/DIGITAL_TWIN.md` | 4 KB |
+| `docs/slices/QUEUE.md` | 8 KB |
+| `docs/slices/REALTIME.md` | 6 KB |
+| `docs/slices/RESULTS.md` | 7 KB |
+| `docs/slices/SESSION_LIFECYCLE.md` | 13 KB |
+| `docs/slices/SURFACES.md` | 5 KB |
 
 ---
 
@@ -268,7 +289,7 @@ reader treats it as a gap to close and reintroduces the design that was delibera
 | `docs/archive/LEADERBOARD_UI_SPEC.md` | 23 KB |
 | `docs/archive/MATCHMAKING_ENGINE_AUDIT_2026-08-12.md` | 12 KB |
 | `docs/archive/MATCH_PROVENANCE_AUDIT_PLAN.md` | 33 KB |
-| `docs/archive/MEMORY_HISTORY.md` | 627 KB |
+| `docs/archive/MEMORY_HISTORY.md` | 633 KB |
 | `docs/archive/MIGRATION_CHECKLIST.md` | 1021 B |
 | `docs/archive/MONTHLY_LEADERBOARD_PLAN.md` | 22 KB |
 | `docs/archive/MULTI_TENANT_PHASE2_PLAN.md` | 8 KB |
@@ -281,6 +302,9 @@ reader treats it as a gap to close and reintroduces the design that was delibera
 | `docs/archive/README.md` | 2 KB |
 | `docs/archive/REPEAT_PAIRING_PLAN.md` | 9 KB |
 | `docs/archive/REVIEW_OF_FIXES_2026-06-02.md` | 6 KB |
+| `docs/archive/ROTATION_FRESHNESS.md` | 12 KB |
+| `docs/archive/ROTATION_FRESHNESS_ANALYSIS.md` | 19 KB |
+| `docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md` | 21 KB |
 | `docs/archive/SELECTIVE_CLEANUP_PLAN.md` | 24 KB |
 | `docs/archive/SYSTEM_AUDIT.md` | 16 KB |
 | `docs/archive/TAP_TO_SWAP_ARCHITECTURE.md` | 28 KB |
