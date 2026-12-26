@@ -6,8 +6,8 @@
 
 ## ⚠️ HOW TO USE AND UPDATE THIS FILE
 
-> **Read it through `DOC_INDEX.md`, never end-to-end.** This file is ~340 KB. Reading it whole
-> costs more context than the code it describes, and the harness truncates it silently.
+> **Read it through `DOC_INDEX.md`, never end-to-end.** Size lives in that index. Reading this
+> file whole costs more context than the code it describes, and the harness truncates it silently.
 >
 > **Update the relevant section in place when** a feature is added/changed/removed; a table,
 > column or enum is altered; a Server Action, RPC or route is created; a design rule changes;
@@ -43,10 +43,10 @@
 | UI Primitives      | **Shadcn UI**                       | Radix-based: Dialog, AlertDialog, Sheet, DropdownMenu, etc.                                                                                                                                 |
 | Styling            | **Tailwind CSS v4**                 | CSS-variable token system in `globals.css`. No `tailwind.config.js` — config is inline via `@theme`.                                                                                        |
 | Drag & Drop        | **dnd-kit**                         | Strict isolation rules — see §6 Architectural Patterns.                                                                                                                                     |
-| Toasts             | **Sonner**                          | Wired to Space Grotesk via `--font-sans` token so toasts match the app font.                                                                                                                |
-| Font               | **Space Grotesk** (via `next/font`) | OpenType features: `cv01` (single-story a), `cv02` (single-story g).                                                                                                                        |
+| Toasts             | **Sonner**                          | Wired to Inter via `--font-sans` so toasts match the app font.                                                                                                                              |
+| Font               | **Inter / Barlow Condensed / JetBrains Mono / Chakra Petch** (via `next/font`) | Four roles — see §4.1. Sonner toasts use `--font-sans` (Inter).                                                                                                                          |
 | Push Notifications | **Web Push / VAPID**                | `src/lib/notifications/push-client.ts` + `src/app/actions/notifications.ts`. VAPID keys required in env.                                                                                    |
-| PWA                | **Serwist** (service worker)        | `src/components/serwist-register.tsx`. Offline fallback at `/offline`.                                                                                                                      |
+| PWA                | **Hand-crafted service worker**     | `public/sw.js`, registered by `src/components/serwist-register.tsx` (filename is historical — no Serwist package). Offline fallback at `/offline`.                                          |
 | Unit Tests         | **Vitest ^4.1.4**                   | Pure-logic only in `tests/unit/`. No DB, no network.                                                                                                                                        |
 | E2E Tests          | **Playwright ^1.59.1**              | Zero-local — runs against live Vercel deployment. Bypass header: `x-vercel-protection-bypass`.                                                                                              |
 | Package Manager    | **npm**                             |                                                                                                                                                                                             |
@@ -67,16 +67,16 @@ createServiceClient(); // uses service role key
 
 ### Broadcast System
 
-`src/lib/broadcast.ts` — Server-side REST broadcast helpers (no WebSocket opened from the server). Sends ephemeral messages to topic `"session-events:{sessionId}"`, each marked `private: true`. The topic must match the client's channel name in `subscribeToOrganizerBroadcast()` **exactly** — it carries no `realtime:` prefix. See §3.27 for why the prefixed form silently delivered nothing for months. Event types:
+`src/lib/broadcast.ts` — Server-side REST broadcast helpers (no WebSocket opened from the server). Sends ephemeral messages to topic `"session-events:{sessionId}"`, each marked `private: true`. The topic must match the client's channel name in `subscribeToOrganizerBroadcast()` **exactly** — it carries no `realtime:` prefix. The prefixed `realtime:session-events:…` form is authorized against a different topic than the client joined and delivered nothing; write-up in [docs/incidents/2026-08-04-the-realtime-topic-prefix.md](docs/incidents/2026-08-04-the-realtime-topic-prefix.md). Event types:
 
-**Tenancy (#7, migration `20260723100000`).** The topic is a **private** channel. Before that migration it was public, and public topics skip authorization entirely — Realtime never consults `realtime.messages` for them. Anyone with the publishable anon key and a session UUID could both **read** every organizer event for a club they don't belong to (including the `actorName` / `anchorPlayerName` display names) and, worse, **write**: a hand-rolled `channel.send({ type: "broadcast", event: "session_closed" })` from a browser console redirected every player in that session to Wrapped, and a forged `draft_cap_phase: "clearing"` froze every organizer behind the lockout overlay. The join is now gated by `session_events_broadcast_read` on `realtime.messages`, whose predicate is `session_access_level(<topic session id>) IS NOT NULL` — deliberately the *same* predicate as `courts_select` / `queue_select`, so the audience is unchanged from the set that can already read the board, and deliberately **not** `= 'organizer'`, because players subscribe to this topic too. There is **no INSERT policy**, by design: the server emits with the service-role key (which bypasses RLS), so no browser can send at all. Never add one — and note `pg_policies` reports a `for all` policy as `cmd='ALL'`, which confers INSERT just the same. Both halves are pinned by **Suite RB** ([tests/integration/realtime-broadcast-rls.test.ts](tests/integration/realtime-broadcast-rls.test.ts), §3.35), which runs the real policy against real rows; the client-side tests (`RPB-*`, `[R-1]`) only ever covered the positive path. Display names **stay** in the payloads — the audit's third fix clause ("send only ids") was declined 2026-07-24 (in `4bc5cfc` itself) and finally recorded in the audit 2026-08-13, because the join predicate puts every recipient inside `profiles_select`'s reach for the anchor name outright and for the two `actorName`s with exactly one narrow exception that is itself the feature; see §3.36.
+**Tenancy (#7, migration `20260723100000`).** The topic is a **private** channel. Before that migration it was public, and public topics skip authorization entirely — Realtime never consults `realtime.messages` for them. Anyone with the publishable anon key and a session UUID could both **read** every organizer event for a club they don't belong to (including the `actorName` / `anchorPlayerName` display names) and, worse, **write**: a hand-rolled `channel.send({ type: "broadcast", event: "session_closed" })` from a browser console redirected every player in that session to Wrapped, and a forged `draft_cap_phase: "clearing"` froze every organizer behind the lockout overlay. The join is now gated by `session_events_broadcast_read` on `realtime.messages`, whose predicate is `session_access_level(<topic session id>) IS NOT NULL` — deliberately the *same* predicate as `courts_select` / `queue_select`, so the audience is unchanged from the set that can already read the board, and deliberately **not** `= 'organizer'`, because players subscribe to this topic too. There is **no INSERT policy**, by design: the server emits with the service-role key (which bypasses RLS), so no browser can send at all. Never add one — and note `pg_policies` reports a `for all` policy as `cmd='ALL'`, which confers INSERT just the same. Both halves are pinned by **Suite RB** ([tests/integration/realtime-broadcast-rls.test.ts](tests/integration/realtime-broadcast-rls.test.ts)); the write-up of what that suite refuses is [docs/incidents/2026-08-13-the-broadcast-policy-is-now-tested-for-what-it-refuses.md](docs/incidents/2026-08-13-the-broadcast-policy-is-now-tested-for-what-it-refuses.md). The client-side tests (`RPB-*`, `[R-1]`) only ever covered the positive path. Display names **stay** in the payloads — the audit's third fix clause ("send only ids") was declined 2026-07-24 (in `4bc5cfc` itself) and recorded in [docs/incidents/2026-08-13-why-display-names-stay-in-broadcast-payloads.md](docs/incidents/2026-08-13-why-display-names-stay-in-broadcast-payloads.md), because the join predicate puts every recipient inside `profiles_select`'s reach for the anchor name outright and for the two `actorName`s with exactly one narrow exception that is itself the feature.
 
 - `organizer_intervention` — `{ type: "on_deck_cleared" | "match_cancelled" | "active_roster_changed", affectedPlayerIds, actorId?, actorName? }` → player-side toast via `useOrganizerBroadcast` (players filter by their own id). `clearOnDeckMatch` + `cancelMatchAction` attach the acting organizer (PR #19): `useOrganizerSession.onIntervention` then toasts co-organizers ("{actor} cleared an on-deck match"), skipping the actor's own client (`actorId === currentUserId`) and any actor-less broadcast (batch cap-reset clears + roster swaps, which repaint in place and need no notice).
 - `session_closed` — redirects all connected players to `/wrapped/{sessionId}/{playerId}`. Optional `actorId` / `actorName` (omitted when unknown). Organizer boards with `creditCloser` toast "{name} closed the session."; players keep the awards copy.
 - `drafts_published` — `{ actorId, actorName, count }` → organizer-only toast that a co-organizer published drafts. Not handled on the player hook. Fired only on a real SUCCESS transition (not `ALREADY_PUBLISHED`, not engine auto-publish). Publish All is one event with count.
 - `auto_matchmaking_toggled` — `{ isOn: boolean }` → syncs auto-matchmaking state to all co-organizers (bypasses the sessions RLS SELECT policy that would silently drop postgres_changes for non-creator organizers). The acting tab toasts from `handleToggleAuto`; other tabs toast when `liveAutoMatchmaking` flips and local `pendingAuto` does not match.
 - `auto_publish_toggled` — `{ isOn: boolean }` → syncs auto-publish mode state to all co-organizers (same RLS-bypass rationale). Handled in `use-organizer-session.ts`; `auto_publish` is also excluded from the postgres_changes apply so it never double-syncs.
-- `cap_saturation` — `{ type: "general" | "red_zone", anchorPlayerId, anchorPlayerName }` → fires when the partner-repeat cap (not player shortage) blocks every possible team split for the anchor player; `red_zone` once the anchor has waited ≥ `CRITICAL_WAIT_MINUTES` — tested with `isRedZonePlayer(anchor)`, **not** a `priorityScore ≥ RED_ZONE_SCORE_FLOOR` comparison, which is not the same condition (§3.34). Handled in `use-organizer-session.ts` → surfaces the `CapSaturationNotice` banner in the on-deck panel so the organizer knows to intervene manually.
+- `cap_saturation` — `{ type: "general" | "red_zone", anchorPlayerId, anchorPlayerName }` → fires when the partner-repeat cap (not player shortage) blocks every possible team split for the anchor player; `red_zone` once the anchor has waited ≥ `CRITICAL_WAIT_MINUTES` — tested with `isRedZonePlayer(anchor)`, **not** a `priorityScore ≥ RED_ZONE_SCORE_FLOOR` comparison, which is not the same condition (`isRedZonePlayer` in `matchmaking-core.ts`; write-up [docs/incidents/2026-08-12-isredzoneplayer.md](docs/incidents/2026-08-12-isredzoneplayer.md)). Handled in `use-organizer-session.ts` → surfaces the `CapSaturationNotice` banner in the on-deck panel so the organizer knows to intervene manually.
 - `draft_cap_phase` — `{ phase: "clearing" | "generating" | "done", override }` (`override: number | null`, null = Dynamic) → drives the synchronized dashboard lockout overlay during a cap-change reset; `done` is also emitted on failure so co-organizer screens never stay locked.
 - `queue_notice` — `{ kind: "player_left", playerId, playerName, cancelledDraft, actorId?, actorName? }` → centered dismissible card on every organizer / co-organizer dashboard with Match Control open. Emitted by `checkoutPlayer` (no actor — every board sees it) and `removePlayerFromQueue` (actor attached; the acting dashboard suppresses). Player-side `useOrganizerBroadcast` does not handle this event. Pause reminders are **not** broadcast — they are computed locally from `queue_entries.paused_at`.
 
@@ -97,7 +97,7 @@ Supabase Realtime binds a channel's `postgres_changes` RLS row-filter to the soc
 Two helpers used by all organizer-gated server actions to avoid reimplementing the same auth/organizer checks:
 
 - **`getAuthenticatedUser()`** — thin wrapper around `auth.getUser()`; all server actions that need auth call this instead of instantiating their own server client.
-- **`isSessionOrganizer(userId, sessionId)`** — two-path organizer check: fast-path via `sessions.created_by` equality, then fallback lookup in `session_organizers`; used by all organizer-gated actions.
+- **`isSessionOrganizer(userId, sessionId)`** — three-path organizer check: `sessions.created_by` equality, then a `session_organizers` row, then an **active** `club_members` row with role `owner` or `admin` for that session's `club_id`. Used by all organizer-gated actions. Mirrors `is_session_organizer()` in `20260701000014_club_admin_auto_organizer`.
 
 `getAuthenticatedUser` uses the user-context server client (`createServerSupabaseClient`) because `auth.getUser()` is always user-scoped. `isSessionOrganizer` uses the service-role client (`createServiceClient`) so the primary organizer is never blocked by read-side RLS on `sessions` or `session_organizers`.
 
@@ -126,7 +126,7 @@ Two helpers used by all organizer-gated server actions to avoid reimplementing t
 > - **Leaderboard:** `refresh_alltime_leaderboard()` is globally debounced via `pg_try_advisory_xact_lock` + a `leaderboard_refresh_state` gate (≥30s); `get_session_leaderboard_public` and `get_monthly_leaderboard` now project `vip_tag`/`vip_theme` (no separate `buildVipMap` query on those hot paths — all-time still uses the live map). `v_match_history` no longer bakes an `ORDER BY`.
 > - **Realtime:** `supabase_realtime` publication trimmed to `courts, match_players, matches, profiles, queue_entries, sessions` (dropped `session_organizers`, `match_games` — zero subscribers). Subscription refetch bursts are collapsed by a shared 200ms trailing-edge debounce (`src/lib/trailing-debounce.ts`, `REALTIME_REFETCH_DEBOUNCE_MS`); `use-match-history` also gates refetch on status relevance (note: `matches` is REPLICA IDENTITY DEFAULT, so `payload.old.status` is unavailable — the gate keys on `payload.new.status`).
 >
-> Four structural items were deferred with execution-ready designs (see `MEMORY.md`): engine per-slot diversity 9→3, `compute_session_wrapped` CTE hoist, the page-level realtime channel-owner refactor, and `match_players.session_id` denormalization (the last two need human live-testing).
+> Those four deferred items are **not** current-state MEMORY entries. Do not re-derive them from this paragraph.
 
 ### Tables
 
@@ -160,6 +160,7 @@ Partial UNIQUE index `idx_profiles_unique_active_name` on `lower(btrim(regexp_re
 | `id`                       | `uuid` PK             |                                                                                |
 | `name`                     | `text`                | Display name of the session                                                    |
 | `created_by`               | `uuid → profiles.id`  | Primary organizer                                                              |
+| `club_id`                  | `uuid → clubs.id`     | Owning tenant. NOT NULL. Every session belongs to exactly one club.            |
 | `organizer_passcode`       | `text \| null`        | Spoken passcode for typed co-organizer join (`joinAsCoOrganizer`). Column SELECT is revoked from anon/authenticated. |
 | `co_organizer_invite_token`| `text \| null`        | High-entropy QR admit secret (`/o/[token]`). Distinct from the session UUID (player `/j/`) and from `organizer_passcode`. Minted at `createSession`, lazily stamped by `getOrCreateCoOrganizerInvite`. Unique when not null. Column SELECT is revoked from anon/authenticated; service role only. Not in the realtime publication list. Prod stamp `20260918151017` / `co_organizer_invite_token` (repo `20260918000000_co_organizer_invite_token.sql`). |
 | `scoring`                  | `scoring_format` enum | `single` \| `best_of_3` \| `best_of_5`                                         |
@@ -167,7 +168,7 @@ Partial UNIQUE index `idx_profiles_unique_active_name` on `lower(btrim(regexp_re
 | `is_auto_matchmaking_on`   | `bool`                | Engine toggle — auto-fills on-deck when `true`                                 |
 | `max_auto_drafts_override` | `int \| null`         | Organizer cap on the auto-draft queue. `null` = dynamic (3/5/6 by pool size); 1–5 = ceiling. In auto-publish mode this caps the published On-Deck queue instead. |
 | `auto_publish`             | `bool`                | **Auto-publish mode** (migration `20260623000000`). `false` (default) = engine writes drafts (`is_published=false`) for organizer review. `true` = engine writes matches straight to On Deck (`is_published=true`), skipping the publish gate. |
-| `is_hidden`                | `bool`                | **Infrastructure sessions** (migration `20260721101500`). `true` keeps a session out of EVERY human-facing list — `/play`, the organizer hub, the dashboard's session switcher, `getMyClubs` / `getClubSessions` (`src/lib/clubs.ts`), the leaderboard page's session list (`src/app/leaderboard/page.tsx`), and — since `20260804000000` — the `v_alltime_leaderboard_mat` definition itself all filter `is_hidden = false`. Set on the `🤖 E2E SANDBOX` row, which lives in CHILLAX (the only club) and previously rendered as an ACTIVE session with its `organizer_passcode` on show. **Not access control** — the row stays readable by id, which is how the e2e suite drives it. The migration MUST `grant select (is_hidden) to authenticated, anon`: `20260701000010` replaced the table-wide SELECT with an explicit column list, and Postgres requires SELECT privilege on any column referenced in a WHERE clause, so an ungranted column breaks those reads outright. |
+| `is_hidden`                | `bool`                | **Infrastructure sessions** (migration `20260721101500`). `true` keeps a session out of EVERY human-facing list — `/play`, the organizer hub, the dashboard's session switcher, `getMyClubs` / `getClubSessions` (`src/lib/clubs.ts`), the leaderboard page's session list (`src/app/leaderboard/page.tsx`), and — since `20260804000000` — the `v_alltime_leaderboard_mat` definition itself all filter `is_hidden = false`. Set on the `🤖 E2E SANDBOX` row, which lives in the default club (CHILLAX) and previously rendered as an ACTIVE session with its `organizer_passcode` on show. **Not access control** — the row stays readable by id, which is how the e2e suite drives it. The migration MUST `grant select (is_hidden) to authenticated, anon`: `20260701000010` replaced the table-wide SELECT with an explicit column list, and Postgres requires SELECT privilege on any column referenced in a WHERE clause, so an ungranted column breaks those reads outright. |
 | `court_time_limit_minutes` | `int \| null`         | Per-court time cap; `null` = unlimited                                         |
 | `created_at`               | `timestamptz`         |                                                                                |
 | `ended_at`                 | `timestamptz \| null` | Close-claim stamp: set while `is_active` is still true, then `is_active` flips after Wrapped. Live vs closed is `is_active`, not this column. |
@@ -224,11 +225,18 @@ Append-only access-control table. Never DELETE or UPDATE rows — presence of a 
 | `team_b_score`   | `int \| null`              | Populated on completion                                                                                        |
 | `is_mixed_level` | `bool`                     | `true` when skill variance > `SKILL_VARIANCE_TARGET`                                                           |
 | `sort_order`     | `int \| null`              | On-deck display order                                                                                          |
-| `origin`         | `match_origin` enum        | `auto` \| `manual` \| `modified` — sticky: `manual` is never demoted                                           |
+| `created_method` | `text`                     | Immutable birth: `auto` \| `manual` \| `held`. Never overwritten. The `origin` **column is dropped** (`20260617000001`); create RPCs still accept a legacy `p_origin` argument and map it onto this. |
+| `modification_count` | `int`                  | Composition changes net of undos. `0` = clean.                                                                 |
+| `final_classification` | generated            | `created_method` × modified? — `auto_clean` / `auto_modified` / `manual_clean` / `manual_modified` / `held_clean` / `held_modified`. Read-only. |
+| `provenance_backfilled` | `bool`               | `true` for rows backfilled at the audit cutover (no event trail; floored count).                               |
 | `is_published`   | `bool`                     | `false` = draft (hidden from players/TV). Auto-engine matches start as drafts. Manual matches start published. |
 | `created_at`     | `timestamptz`              |                                                                                                                |
 | `started_at`     | `timestamptz \| null`      | Set by `start_match_on_court` when the match takes a court. `revert_match_to_active` refreshes it so a re-score's `seconds_since_start` is this playing stint. |
 | `completed_at`   | `timestamptz \| null`      | Set on end/cancel                                                                                              |
+| `pulled_player_ids` | `uuid[]`               | Pulled (still-playing) bodies. `[]` = normal draft; exactly one element = held cross-court draft.              |
+| `pulled_from_match_id` | `uuid \| null`      | The live `in_progress` match the pulled body is finishing. `ON DELETE SET NULL`.                               |
+| `held_ready_at`  | `timestamptz \| null`      | Stamped when a held draft first becomes promotable; null while Holding/Resting.                                |
+| `is_held`        | generated bool             | `cardinality(pulled_player_ids) > 0`. Read-only — never write.                                                 |
 
 #### `match_players`
 
@@ -276,6 +284,7 @@ Computed once per session per player via `compute_session_wrapped()` RPC.
 | `earned_awards`      | `text[]`              | Array of award slug strings                                        |
 | `award_data`         | `jsonb`               | Nested metadata per award (e.g. nemesis player name, streak count) |
 | `intro_dismissed_at` | `timestamptz \| null` | When the "Wrapped" intro overlay was dismissed (cross-device)      |
+| `carry_forward`      | `jsonb`               | Small payload written at session close, read by the next session's RPC. Shape: `{ ended_on_win_streak, session_win_pct, session_id }`. |
 
 #### `identity_migrations`
 
@@ -288,21 +297,6 @@ Append-only audit log. Records every old → new UUID reconnect (anonymous re-au
 | `new_id`       | `uuid`        |
 | `display_name` | `text`        |
 | `migrated_at`  | `timestamptz` |
-
-#### `engine_events`
-
-Append-only matchmaking trial log (migration `20261223000000`). Written by `recordEngineEvent` (`src/lib/engine-events.ts`) under the service role so a rematch deferral, least-rematch replacement, escape hold, rematch-fallback commit, or late seat is still queryable the morning after. Fail-open if the table is missing — TypeScript ships independently of the hand-applied migration. RLS on, no policies. `session_id` / `match_id` are plain uuids (a deferral has no match). Ordinary held drafts do not write a row; an `escape_hold` row is what distinguishes Task 4 from a pre-Task-4 hold. Orchestrator call sites schedule via Next `after()` and return the insert promise (`logEngineEvent` in `matchmaking.ts`) so waitUntil keeps the isolate alive until the row lands; wrapping the call in `void` inside `after()` drops the row on freeze.
-
-| Column       | Type            | Notes |
-| ------------ | --------------- | ----- |
-| `id`         | `uuid` PK       |       |
-| `session_id` | `uuid`          |       |
-| `kind`       | `text`          | CHECK: `engine_run` \| `least_rematch_refresh` \| `escape_hold` \| `rematch_deferred` \| `rematch_fallback_committed` \| `late_seat` |
-| `match_id`   | `uuid \| null`  | set on `escape_hold`, `rematch_fallback_committed`, and a promoted `late_seat` |
-| `payload`    | `jsonb`         | kind-specific (`rematchDefer`, `fromPairs`/`toPairs`, `playerIds`, `promoted`, `holdSkipReason`, …) |
-| `created_at` | `timestamptz`   |       |
-
-Flag-on per run is `engine_run.payload.rematchDefer`. Grants: `service_role` SELECT+INSERT+DELETE; UPDATE/TRUNCATE withheld; anon/authenticated nothing. Pinned by `tests/integration/engine-events.test.ts` (EE-DB-1–5) and `tests/unit/engine-events.test.ts` (EE-1–5). After a session: `select kind, match_id, payload, created_at from engine_events where session_id = $1 order by created_at`.
 
 #### `push_subscriptions`
 
@@ -332,6 +326,170 @@ One-time club-wide "firsts" ledger (migration `20260704000001`). Append-only; RL
 | `session_id`  | `uuid → sessions.id \| null` | ON DELETE SET NULL — milestone survives session pruning |
 | `achieved_at` | `timestamptz`                |                                                         |
 
+#### `clubs`
+
+Tenant root. URL identifier is `slug` under `/c/[slug]`. Architecture in §11.
+
+| Column       | Type                 | Notes                                      |
+| ------------ | -------------------- | ------------------------------------------ |
+| `id`         | `uuid` PK            |                                            |
+| `name`       | `text`               |                                            |
+| `slug`       | `text`               | Unique URL identifier                      |
+| `created_by` | `uuid → profiles.id` |                                            |
+| `is_active`  | `bool`               |                                            |
+| `created_at` | `timestamptz`        |                                            |
+
+RLS deny-all (enabled, no policies) — service-role only.
+
+#### `club_members`
+
+Membership + role of a player within a club.
+
+| Column              | Type                         | Notes |
+| ------------------- | ---------------------------- | ----- |
+| `id`                | `uuid` PK                    |       |
+| `club_id`           | `uuid → clubs.id`            |       |
+| `player_id`         | `uuid → profiles.id`         |       |
+| `role`              | `club_role`                  | `owner` \| `admin` \| `member` |
+| `is_active`         | `bool`                       | Soft-offboard when false |
+| `deactivation_kind` | `text \| null`               | `'self'` = `leaveClub`; `'admin'` = `removeMember`. NULL for an active row (or an active row restored from an admin removal). PIN lookup requires `is_active` AND NULL. |
+| `invited_by`        | `uuid \| null`               |       |
+| `joined_at`         | `timestamptz`                |       |
+
+#### `club_invites`
+
+One-time invite tokens.
+
+| Column        | Type                  | Notes |
+| ------------- | --------------------- | ----- |
+| `id`          | `uuid` PK             |       |
+| `club_id`     | `uuid → clubs.id`     |       |
+| `token`       | `text`                |       |
+| `role`        | `club_role`           |       |
+| `created_by`  | `uuid \| null`        |       |
+| `consumed_by` | `uuid \| null`        |       |
+| `consumed_at` | `timestamptz \| null` |       |
+| `expires_at`  | `timestamptz \| null` |       |
+| `created_at`  | `timestamptz`         |       |
+
+RLS deny-all — service-role only.
+
+#### `club_pin_lookups`
+
+Append-only audit + rate-limit log for club-scoped PIN lookup. Never stores a PIN or a display name. Service-role only (RLS on, no policies; ACL INSERT/SELECT/DELETE). Limiter RPC `club_pin_lookup_record_and_check` is the only writer. Behaviour in §3.8.
+
+| Column             | Type                 | Notes                          |
+| ------------------ | -------------------- | ------------------------------ |
+| `id`               | `uuid` PK            |                                |
+| `club_id`          | `uuid → clubs.id`    |                                |
+| `actor_user_id`    | `uuid → profiles.id` |                                |
+| `target_player_id` | `uuid → profiles.id` |                                |
+| `kind`             | `text`               | `reveal` \| `reset` \| `google` |
+| `created_at`       | `timestamptz`        |                                |
+
+#### `match_events`
+
+Append-only audit of how a match was made and every composition change. Written only by SECURITY DEFINER RPCs + best-effort `record_match_event`; never updated or deleted.
+
+| Column               | Type                  | Notes |
+| -------------------- | --------------------- | ----- |
+| `id`                 | `uuid` PK             |       |
+| `match_id`           | `uuid \| null`        | Live FK — null after the match row is deleted |
+| `session_id`         | `uuid \| null`        |       |
+| `match_id_snapshot`  | `uuid`                | Durable id |
+| `session_id_snapshot`| `uuid`                | Durable id |
+| `seq`                | `int`                 | Per-match monotonic order |
+| `event_type`         | `text`                | See `MatchEventType` in `match-provenance.ts` |
+| `phase`              | `text`                | Match status at the event |
+| `actor_type`         | `text`                |       |
+| `actor_id`           | `uuid \| null`        |       |
+| `actor_name`         | `text \| null`        | `display_name` snapshotted at write time |
+| `correlation_id`     | `uuid \| null`        | Ties the two legs of a cross-match action |
+| `reverses_event_id`  | `uuid \| null`        | For undo events |
+| `movements`          | `jsonb`               | Granular player movements |
+| `payload`            | `jsonb \| null`       | Event-specific extras |
+| `created_at`         | `timestamptz`         |       |
+
+#### `session_notifications`
+
+Organizer notice inbox + player score-correction requests.
+
+| Column              | Type                  | Notes |
+| ------------------- | --------------------- | ----- |
+| `id`                | `uuid` PK             |       |
+| `session_id`        | `uuid → sessions.id`  |       |
+| `kind`              | `text`                | `player_left` \| `player_checked_out` \| `player_paused_long` \| `score_correction` |
+| `status`            | `text`                | `unread` \| `read` \| `resolved` \| `superseded` |
+| `subject_player_id` | `uuid`                |       |
+| `match_id`          | `uuid \| null`        |       |
+| `payload`           | `jsonb`               | `playerName`, optional scores / names / interrupt flags |
+| `resolved_by`       | `uuid \| null`        |       |
+| `resolved_at`       | `timestamptz \| null` |       |
+| `created_at`        | `timestamptz`         |       |
+
+#### `queue_status_events`
+
+Append-only audit of every `queue_entries.status` transition, written by trigger `trg_log_queue_status_change`. Behaviour in §3.8.
+
+| Column       | Type                  | Notes |
+| ------------ | --------------------- | ----- |
+| `id`         | `uuid` PK             |       |
+| `session_id` | `uuid`                |       |
+| `player_id`  | `uuid`                |       |
+| `old_status` | `text \| null`        |       |
+| `new_status` | `text`                |       |
+| `actor_uid`  | `uuid \| null`        | JWT `sub`; NULL for every service-role caller |
+| `changed_at` | `timestamptz`         |       |
+
+#### `co_organizer_join_attempts`
+
+Append-only credential-guessing log (service-role only). Two scopes; exactly one of `user_id` / `subject` is set. Behaviour in §3.8a.
+
+| Column         | Type                  | Notes |
+| -------------- | --------------------- | ----- |
+| `id`           | `uuid` PK             |       |
+| `scope`        | `text`                | `cojoin` \| `reconnect` |
+| `user_id`      | `uuid \| null`        | Set for `cojoin` |
+| `subject`      | `text \| null`        | Normalized display_name for `reconnect` |
+| `ip`           | `text \| null`        |       |
+| `succeeded`    | `bool`                | Logged pessimistic, flipped on success |
+| `attempted_at` | `timestamptz`         |       |
+
+#### `player_renames`
+
+Append-only name-change log. Mentioned from `profiles` because the unique-name index is the reason it exists.
+
+| Column          | Type                  | Notes |
+| --------------- | --------------------- | ----- |
+| `id`            | `uuid` PK             |       |
+| `player_id`     | `uuid`                |       |
+| `old_name`      | `text \| null`        |       |
+| `new_name`      | `text`                |       |
+| `reason`        | `text`                | `duplicate_flag` \| `organizer_manual` \| `self_reconnect` \| `data_fix_merge` \| `oauth_confirm` \| `self_chosen` |
+| `actor_user_id` | `uuid \| null`        |       |
+| `session_id`    | `uuid \| null`        |       |
+| `created_at`    | `timestamptz`         |       |
+
+#### `player_rivalries`
+
+Running all-time H2H ledger between players (directional). PK includes `club_id`.
+
+| Column            | Type                  |
+| ----------------- | --------------------- |
+| `club_id`         | `uuid` (PK part)      |
+| `player_id`       | `uuid` (PK part)      |
+| `rival_id`        | `uuid` (PK part)      |
+| `wins_vs`         | `int`                 |
+| `losses_vs`       | `int`                 |
+| `sessions_faced`  | `int`                 |
+| `last_session_id` | `uuid \| null`        |
+| `last_faced_at`   | `timestamptz \| null` |
+| `updated_at`      | `timestamptz`         |
+
+#### `player_partnerships`
+
+Running all-time partnership ledger (directional). Same club-scoped PK shape as rivalries: `(club_id, player_id, partner_id)`.
+
 ---
 
 ### Enums
@@ -342,8 +500,9 @@ One-time club-wide "firsts" ledger (migration `20260704000001`). Append-only; RL
 | `court_status`   | `available` \| `in_use` \| `closed`                                                                                            |
 | `queue_status`   | `waiting` \| `drafted` \| `on_deck` \| `playing` \| `left`  (`drafted` = in an unpublished engine draft, still visible to organizer; excluded from matchmaking engine pool) |
 | `match_status`   | `pending` (on-deck) \| `in_progress` (active court) \| `completed` \| `cancelled`                                              |
-| `match_origin`   | `auto` \| `manual` \| `modified`                                                                                               |
+| `match_origin`   | `auto` \| `manual` \| `modified` — **LEGACY input-only.** The `matches.origin` column is dropped. Create RPCs still accept `p_origin` and map it to `created_method` (`auto`/`manual`; held drafts hard-set `'held'`). Do not use for analytics; use `created_method` + `final_classification`. |
 | `scoring_format` | `single` \| `best_of_3` \| `best_of_5`                                                                                         |
+| `club_role`      | `owner` \| `admin` \| `member` — TypeScript-side; Postgres stores `club_members.role` / `club_invites.role` as text constrained to these values |
 
 ---
 
@@ -356,7 +515,7 @@ One-time club-wide "firsts" ledger (migration `20260704000001`). Append-only; RL
 | `v_match_history`              | Matches + players + scores with team arrays and `game_scores` JSON. **Owner-rights view — bypasses base-table RLS; the GRANT is the access control.** Service-role only (§3.8d).                                     |
 | `v_recent_pairings`            | Recent co-player pairs per player; **not used by the engine** (superseded first by a 3-step manual join, then by `deriveOverlapMap` over the per-slot session match snapshot; view still exists in DB but is not queried by the engine) |
 | `v_session_leaderboard`        | Per-session GP, W, L, Win%, PF, PA, +/-. Owner-rights view, **service-role only** (§3.8d).                                                                                                                           |
-| `v_alltime_leaderboard_mat`    | Materialized all-time leaderboard, keyed `(player_id, club_id)`. **A matview cannot carry RLS at all** — service-role only, club-scoped in TypeScript (§3.8d). Since `20260804000000` its definition joins `sessions` and excludes `is_hidden = true`, so E2E-sandbox matches never reach a real club's all-time board. It is the only leaderboard surface that needed the predicate because it is the only one that CACHES the aggregation — `get_alltime_snapshot_before` and `get_player_streaks` read `v_match_history` live and self-heal after teardown. Any migration that recreates this matview must also re-apply the `service_role` grant and the `revoke ... from public, anon, authenticated` (see §3.27 and the migration header). |
+| `v_alltime_leaderboard_mat`    | Materialized all-time leaderboard, keyed `(player_id, club_id)`. **A matview cannot carry RLS at all** — service-role only, club-scoped in TypeScript (§3.8d). Since `20260804000000` its definition joins `sessions` and excludes `is_hidden = true`, so E2E-sandbox matches never reach a real club's all-time board. It is the only leaderboard surface that needed the predicate because it is the only one that CACHES the aggregation — `get_alltime_snapshot_before` and `get_player_streaks` read `v_match_history` live and self-heal after teardown. Any migration that recreates this matview must also re-apply the `service_role` grant and the `revoke ... from public, anon, authenticated` (see the migration header; view lockdown write-up [docs/incidents/2026-07-02-hardened-security-definer-views.md](docs/incidents/2026-07-02-hardened-security-definer-views.md)). |
 
 ---
 
@@ -370,9 +529,16 @@ One-time club-wide "firsts" ledger (migration `20260704000001`). Append-only; RL
 | `get_player_streaks(p_session_id?, p_club_id?)`         | Win-streak per player, session-scoped or all-time. **SERVICE ROLE ONLY** as of `20260722010001` — both params default, so `{}` dumped every club (§3.8d).                                                                                                                                                                             |
 | `get_session_player_streaks(p_session_id)`              | The browser-callable half (`20260722010000`). Mandatory session id, self-gates on `session_access_level()`. `authenticated` + `service_role`, **never `anon`**. Called by `use-enriched-matches.ts` for the court-board flames.                                                                                                        |
 | `get_alltime_snapshot_before(p_cutoff, p_club_id?)`     | All-time stats as of a timestamp. **SERVICE ROLE ONLY** as of `20260722010001` (§3.8d).                                                                                                                                                                                                                                               |
-| `get_monthly_leaderboard(p_year, p_month)`              | **Monthly board** (migration `20260626000000`). Live aggregation of one Manila-month slice of completed matches off base tables. `SECURITY INVOKER`, public-read. Boundary anchored in `Asia/Manila` via `make_timestamptz`; sargable `completed_at` range on `idx_matches_completed_at`.                                              |
-| `get_leaderboard_months()`                              | Months for the monthly picker — distinct Manila-months with completed matches + the current month (always present), newest first. `SECURITY INVOKER`, public-read.                                                                                                                                                                    |
-| `refresh_alltime_leaderboard()`                         | Refreshes the materialized view                                                                                                                                                                                                                                                                                                      |
+| `get_monthly_leaderboard(p_year, p_month, p_club_id?)`  | **Monthly board** (migration `20260626000000`). Live aggregation of one Manila-month slice of completed matches off base tables. `SECURITY INVOKER`, public-read. Optional `p_club_id` club-scopes. Boundary anchored in `Asia/Manila` via `make_timestamptz`; sargable `completed_at` range on `idx_matches_completed_at`.                                              |
+| `get_leaderboard_months(p_club_id?)`                    | Months for the monthly picker — distinct Manila-months with completed matches + the current month (always present), newest first. `SECURITY INVOKER`, public-read. Optional club scope.                                                                                                                                                                    |
+| `get_session_leaderboard_public(p_session_id)`          | Public share-link session board. SECURITY DEFINER; mandatory session id so `v_session_leaderboard` cannot be dumped unfiltered. Projects `vip_tag` / `vip_theme`. |
+| `refresh_alltime_leaderboard()`                         | Refreshes the materialized view. Globally debounced (`pg_try_advisory_xact_lock` + `leaderboard_refresh_state`, ≥30s).                                                                                                                                                                                                                                                                                                      |
+| `can_read_profile(p_profile_id)`                        | Visibility predicate behind `profiles_select`. Application code never calls it; the policy does. EXECUTE to `authenticated` + `service_role` only. |
+| `reconnect_record_and_check(...)`                       | Fail-closed PIN-oracle limiter for `reconnectPlayer`. Keyed on display_name (`p_subject`). Over-limit attempts are not recorded. Service-role only. |
+| `cojoin_record_and_check(...)`                          | Same shape for `joinAsCoOrganizer`, keyed on `p_user_id`. Service-role only. |
+| `auth_attempt_mark_succeeded(p_attempt_id)`             | Flips a pessimistically-logged limiter row to succeeded. Service-role only. |
+| `count_completed_matches_by_session(p_session_ids[])`   | GROUP BY counts for the organizer hub. Cap-safe (one row per session). |
+| `reorder_on_deck_matches(p_session_id, p_match_ids)`    | One `UPDATE … FROM unnest WITH ORDINALITY`. Used by drag-reorder. |
 | `swap_player_in_match(...)`                             | Atomic bench→pending swap. Queue status via `queue_status_after_roster_change` (never unseats a live body). Recomputes `is_mixed_level`. |
 | `swap_match_players(...)`                               | Cross-match atomic swap between two pending matches. Rejects a still-playing body (`PLAYER_UNAVAILABLE`). Status follows destination. |
 | `queue_status_after_roster_change(p_session_id, p_player_id)` | Derives `queue_status` from roster truth: `in_progress` → `playing`; unpublished pending → `drafted`; published pending → `on_deck`; else `waiting`. Service-role only. |
@@ -380,9 +546,28 @@ One-time club-wide "firsts" ledger (migration `20260704000001`). Append-only; RL
 | `requeue_finished_players(...)`                         | Increments `games_played`, stamps `joined_at`, sets status from `queue_status_after_roster_change`. `p_drafted_ids` is kept for signature stability and ignored. |
 | `create_match_with_players(...)`                        | Atomic match + match_players insert; `RETURNS uuid`. Returns **`NULL`** (not an error) when a TOCTOU guard detects a concurrent commit — `{ data: null, error: null }` from Supabase JS = graceful slot-skip. RPC evolution: `20260421000000` → `20260506000000` (Draft Mode `p_is_published`) → `20260507000000` (3 TOCTOU guards). |
 | `compute_session_wrapped(p_session_id)`                 | Computes and upserts all `session_wrapped_stats` for a session. Redefined by `20260704000000` (deuce_magnet threshold 20-20 → 30-30 — scoring is sudden-death to 31, so 30-30 is the real drama point) and `20260704000001` (awards one-time `first_to_100` via an atomic `club_milestones` claim; only the claim-winner ever gets the slug). Declared in full by `20260810000000`; `20260811000000` then made the six all-time-threshold awards one-time via a `_prior_awards` ledger (§3.7.1); `20260820000000` bounded every cross-session read to the session's own end (§3.7.2); `20260821000000` dropped hidden sessions from the prior-session set (§3.7.3). |
-| `get_h2h_record(p_team_a, p_team_b, p_session_id)`      | Head-to-head wins for exact 2v2 team pairing (all-time + tonight)                                                                                                                                                                                                                                                                    |
+| `get_h2h_record(p_team_a, p_team_b, p_session_id, p_club_id)` | Head-to-head wins for exact 2v2 team pairing (all-time + tonight). `p_club_id` is required — `matches`/`match_players` carry no `club_id` of their own. |
 | `toggle_auto_matchmaking(p_session_id)`                 | Atomic toggle; returns new boolean value                                                                                                                                                                                                                                                                                             |
-| `auto_publish_match(p_match_id, p_session_id)`          | **Auto-publish mode** (migration `20260623000001`). `publish_match` minus the organizer gate — service-role-only (grants revoked from anon/authenticated, `20260623000002`). Used by `recomputeHeldReadiness` to publish a held draft the instant it becomes ready. Keeps the `HAS_LEFT_PLAYERS`/`CONFLICT` guards; sets `is_published=true` and transitions roster `drafted`/`waiting` → `on_deck`. Returns `SUCCESS` \| `HAS_LEFT_PLAYERS` \| `CONFLICT` \| `NOT_PENDING` \| `ALREADY_PUBLISHED` \| `NOT_FOUND`. |
+| `publish_match(p_match_id, p_session_id, p_user_id)`    | Organizer-initiated publish. Returns `SUCCESS` \| `NOT_ORGANIZER` \| `NOT_FOUND` \| `NOT_PENDING` \| `ALREADY_PUBLISHED` \| `HELD_NOT_READY` \| `HAS_LEFT_PLAYERS` \| `CONFLICT`. `HELD_NOT_READY` is retryable (body still on court). |
+| `publish_all_drafts(p_session_id, p_user_id)`           | Batch publish. Unready held drafts are dropped from the candidate set rather than counted as skipped. |
+| `auto_publish_match(p_match_id, p_session_id)`          | **Auto-publish mode** (migration `20260623000001`). `publish_match` minus the organizer gate — service-role-only (grants revoked from anon/authenticated, `20260623000002`). Used by `recomputeHeldReadiness` to publish a held draft the instant it becomes ready. Keeps the `HAS_LEFT_PLAYERS`/`CONFLICT` guards; sets `is_published=true` and transitions roster `drafted`/`waiting` → `on_deck`. Returns `SUCCESS` \| `HAS_LEFT_PLAYERS` \| `CONFLICT` \| `NOT_PENDING` \| `ALREADY_PUBLISHED` \| `NOT_FOUND`. No `HELD_NOT_READY` — the engine only calls it once `held_ready_at` is stamped. |
+| `create_held_cross_court_match(...)`                    | Atomic held-draft insert. `created_method` is always `'held'`. Returns the new uuid, or `NULL` on any TOCTOU/reservation guard. |
+| `clear_on_deck_match_atomic(p_match_id, p_session_id)`  | Clears a pending match. Must not unseat a body that is `playing` on another court. Returns player ids sent back to waiting. |
+| `clear_all_unpublished_drafts(p_session_id)`            | Cap-change reset. Returns player UUIDs requeued to `waiting`. |
+| `revert_match_to_active(p_match_id, p_session_id)`      | Score undo: completed → in_progress; refreshes `started_at`. |
+| `record_match_event(...)`                               | Append-only `match_events` writer. Returns the new event id. |
+| `join_queue(p_session_id, p_player_id)`                 | Player join / rejoin. Returns `{ success, error?, action?, games_played? }`. |
+| `remove_player_from_queue_organizer(...)`               | Organizer removal. Returns cancelled draft ids. |
+| `checkout_player_cleanup_drafts(...)`                   | Cancels drafts that drop below 4 after a leave. Returns `{ cancelled_match_id }[]`. |
+| `fix_record_swap_player(...)`                           | Historical roster correction on a completed match. Ledgers rebuild via `refresh_cross_session_stats`. |
+| `refresh_cross_session_stats(p_session_id)`             | Absolute rebuild of `player_rivalries` / `player_partnerships` from match history. |
+| `get_primary_club_slug(p_user_id)`                      | Cold-start landing club (last session attended → last joined → null). SECURITY DEFINER; service-role only. |
+| `resolve_score_correction(...)`                         | Organizer resolves a player score-correction notice. SECURITY DEFINER; service-role EXECUTE only. |
+| `club_member_deactivate(...)`                           | Advisory-locked leave/remove. `p_deactivation_kind` is `'self'` or `'admin'`. Returns `{ success, reason }`. |
+| `club_member_set_role(...)`                             | Advisory-locked role change. |
+| `club_pin_lookup_record_and_check(...)`                 | Locked limiter/audit for PIN lookup (60/club + 30/actor per 15 minutes). Over-limit attempts are not inserted. |
+| `club_pin_lookup_read(...)`                             | Membership/role-reasserting PIN read. `allowed=false` → deny. |
+| `club_pin_lookup_reset(...)`                            | Membership/role-reasserting PIN write. `allowed=true` + `pin=null` means the generated value collided with the current PIN — retry. |
 | `migrate_player_identity(p_old_user_id, p_new_user_id)` | Reconnect identity migration; copies the old profile onto the new id (including `needs_name_confirm`). Returns `true` if old user is primary organizer. **Do not use this for Google `identity_already_exists`** — it would overwrite the keeper's name.                                                                                                                                                                                                                                                        |
 | `merge_guest_play_into_profile(p_guest_id, p_keeper_id)` | Link-collision merge: repoint guest play history onto the Google keeper; keeper name/skill/PIN/flags untouched. Service-role only. Returns jsonb `{ success }` / `{ success:false, error }`.                                                                                                                                                                                                                                                        |
 | `rename_player_identity(p_user_id, p_new_name)`         | Atomic rename + clear `needs_rename` / `needs_name_confirm` + audit. Infers reason from pre-update flags. Service-role only.                                                                                                                                                                                                                                                        |
@@ -423,7 +608,7 @@ Tier 2 — Red Zone   (score USUALLY 1000–1999 — but see the warning below):
      isRedZonePlayer(), never a priorityScore ≥ RED_ZONE_SCORE_FLOOR test.
      Two cohorts land here: wait ∈ [20,25) with heavy game debt, and
      wait ≥ 25 with games ≥ 5 (excluded from Tier 3 by HARD_CAP_GAMES_CEILING,
-     so they fall THROUGH into Tier 2 — wait 30 / 5 games → 990). See §3.34.
+     so they fall THROUGH into Tier 2 — wait 30 / 5 games → 990). Call `isRedZonePlayer`, not a score threshold ([docs/incidents/2026-08-12-isredzoneplayer.md](docs/incidents/2026-08-12-isredzoneplayer.md)).
 
 Tier 1 — Normal     (score unbounded below 1000):
   Score: waitMinutes − (gamesPlayed × GAME_PENALTY_MINUTES)   [no floor — can go negative]
@@ -463,7 +648,7 @@ Sorted ascending (lowest score = highest priority). Red Zone overlap penalty is 
 
 Replaced the former greedy algorithm. Iterates all C(n,3) triples of scored candidates looking for one where all 3 + the anchor form a valid group (`isGroupValid`). Worst case: C(30,3) = 4,060 iterations.
 
-**Two modes, and the gate between them is load-bearing** (2026-08-12, see §3.32):
+**Two modes, and the gate between them is load-bearing** (write-up [docs/incidents/2026-08-12-consecutive-opponent-freshness.md](docs/incidents/2026-08-12-consecutive-opponent-freshness.md)):
 
 - **Baseline** (no `lastOpponents`, or an empty one): returns the **first** valid triple and breaks immediately — pre-sorted candidates mean the first valid combo IS optimal.
 - **Split preview** (`lastOpponents` non-empty): cost is `fairness + CONSECUTIVE_OPPONENT_PENALTY × repeats`, so first-valid is no longer optimal and the search becomes a **branch-and-bound argmin**. Bounded by `SPLIT_PREVIEW_BUDGET` (4,096 — sized to cover C(30,3); exhaustion is logged under `DEBUG_MATCHMAKING` and degrades to best-so-far, never below baseline).
@@ -486,13 +671,7 @@ _(The old async `fetchPartnershipCounts(supabase, sessionId)` still exists. The 
 
 **Shared-games preference (soft).** `MAX_SHARED_GAMES` (2) counts partners + opponents. After the existing ladder, `findLessRepeatedFour` may replace a served four that still has over-cap pairs. No alternative → original served and a `shared-games preference: no alternative` warning is logged. When the preference is off, every over-cap count is 0.
 
-**Least-repeated fallback (Task 1, `MATCHMAKING_LEAST_REMATCH_FALLBACK`, unset = on).** On the rematch yield only, `composeEngineProposal` calls `findLeastRematchFour(pool, yielded.proposal)` after the yielded four has been through freshness + shared-games preference. It keeps the anchor and every served Red Zone player; enforces ±2 skill, the anchor partnership-cap pre-filter, `snakeDraft` without `usedCapOverride`, diversity and rejected-roster checks, and never exceeds the served four's total games-ahead. Rank: `countImmediateRematchPairs` (new helper; `hasImmediateRematch` keeps its early exit) → over-cap pairs → `fairness + CONSECUTIVE_OPPONENT_PENALTY × staleness`. It is accepted only when it has **strictly fewer** immediate-rematch pairs than the served four; otherwise the yielded four stands, so the fallback can never stall or tie. On replacement `rematchFallback` stays true, `leastRematchRefresh: true` is set, `leastRematchFromPairs` / `leastRematchToPairs` record the pair-count drop, and `sharedOverCapPairs` + `backToBackRepeat` are recomputed; earlier markers of the superseded four are dropped (mirrors `applySharedGamesPreference`). `runEngineInternal` writes `least_rematch_refresh` to `engine_events`. Flag off = pre-Task-1 output. Replay: `leastRematchRefreshes` diagnostic and `--least-rematch on|off`.
-
-**Rematch deferral (Task 3b, `MATCHMAKING_REMATCH_DEFER`, explicit `on` only).** The flag is the one Task flag that ships **OFF** when unset — `isRematchDeferEnabled` checks for the literal `on` and does NOT use `isEnvFlagEnabled`. In `runEngineInternal`, after composing and before the hold/commit path, the run stops WITHOUT committing when ALL hold: flag on; not Call Next (`bypassGate`); `result.rematchFallback`; no court needs a match (`available` courts ≤ published, ready pending matches — a held draft counts only once `held_ready_at` is stamped and due; drafts and unready holds do not count); ≥1 `in_progress` match; anchor not Red Zone / Hard Cap (`anchorBlocksRematchDefer`). Pending rows are re-read FRESH for the decision (an earlier slot may have committed) and a read error fails safe toward serving. A deferral logs, writes `engine_events.kind = rematch_deferred` with `payload.holdSkipReason` (`no_capacity` / `d4` / `no_body` / `no_clean_four` / `held_still_rematch` / `missing_source` / `execute_failed` — why the preceding escape hold did not commit; `no_clean_four` and `held_still_rematch` mean one pulled body was not enough), and broadcasts `rematch_deferred` (NOT `cap_saturation` — no cap notice), which the organizer hook turns into the toast “Waiting for a better mix. Next court to finish will be included.” A rematch fallback that *is* committed writes `rematch_fallback_committed`. Each `runEngineInternal` also writes `engine_run` (flag, auto/draft, slots). Call Next never defers. The next end/cancel or queue join runs the engine again; auto-publish end/cancel then runs `refillFreedCourtAfterPromotion`, which writes `late_seat`. Flag off = previous path exactly.
-
-**Escape holds (Task 4, same `MATCHMAKING_REMATCH_DEFER` flag, explicit `on` only).** When the composed four is a rematch fallback and the flag is on, `runEngineInternal` first reads the fresh deferral state and — **only when the run would otherwise defer** (no court needs a match AND ≥1 `in_progress`; same fresh pending/in-progress read as Task 3b; read error fails toward serving) — tries **one escape hold** BEFORE the Task 3b deferral (hold-before-deferral). If a court needs a match the escape hold is skipped, so a free court is never left idle for a body while only a fallback can fill it (D1 / 0-added-court-idle); the ordinary pre-Task-4 hold path runs (`wantsFresherFour` + `anchorBlocksReach` + no D4) and otherwise the fallback is committed. A hold still requires `hasFeedableCapacity` (a spare feedable pending match; unchanged) and `!bypassGate`. Differences from the ordinary cross-court hold (§3.1 "Hold (cross-court)"): the trigger is `result.rematchFallback` (not `wantsFresherFour` — that misses a rematch made only of former partners now facing each other); the fallback four is the one to beat via `baseRematchPairs` (a clean four is accepted even when opponent staleness is already 0); **D3** lets the escape anchor wait < 20 min (Red Zone / Hard Cap players are never held) instead of the ordinary 17-minute reach margin; **D4** allows at most 1 unready escape hold on sessions with ≤2 open courts (`escapeHoldBlockedByD4` / `countUnreadyHeldDrafts`; unreadable count fails closed; the global cap of 2 in `hasFeedableCapacity` is unchanged). Three waiters who are not clean with each other can never form a hold. No escape hold → Task 3b deferral decision (the deferral row's `holdSkipReason` says why) → fallback commit. A committed escape hold writes `engine_events.kind = escape_hold` with the new match_id; an ordinary hold has no such row. Flag off = previous path exactly; on >2 courts D4 adds nothing. Tests: `tests/unit/escape-holds.test.ts` (EH-RULE/EH-BUILD/EH-D3/EH-D4/EH-COUNT) and `tests/integration/escape-holds-realdb.test.ts` (EH-DB-1 auto-publish escape hold → in_progress → completed; EH-DB-2 draft mode; EH-DB-3 D4; EH-DB-4 no spare; EH-DB-5 unclean waiters; EH-DB-6 Red Zone anchor; EH-DB-7 trigger on rematchFallback with `wantsFresherFour` false).
-
-The manual builder (`src/lib/repeat-pairing.ts`) adds last-game and shared ≥2 relations alongside teammate and opponent. Strictly advisory. When `capSaturation.reason` is `immediate_rematch`, last-game warnings stay visible. Task 2 adds **“Suggest a fresher four”**: when the full selected four contains a last-game pair and a waiting player can replace one selected slot to leave zero last-game pairs (within ±2 skill, both teammate pairs under `MAX_PARTNERSHIP_REPEATS`), `findFresherFourSuggestion` returns one deterministic one-for-one swap; the callout under the sticky bar shows it (`Use this swap`), never auto-applies, and otherwise shows exactly “No fresher group is waiting.” The search is pure (`repeat-pairing.ts`); it does not block or alter the create CTA.
+The manual builder (`src/lib/repeat-pairing.ts`) adds last-game and shared ≥2 relations alongside teammate and opponent. Strictly advisory. When `capSaturation.reason` is `immediate_rematch`, last-game warnings stay visible.
 
 **Universal pre-filter** (runs before any skill/diversity/rotation logic): After scoring candidates, any candidate whose `pairKey(anchor, candidate)` count is already at `MAX_PARTNERSHIP_REPEATS` is removed from the pool entirely. This happens before group assembly, before skill expansion, and before the last-resort fallback — there are no waivers.
 
@@ -557,7 +736,7 @@ The three derivations below are **pure** and cost no further round trips:
 | `HARD_CAP_SCORE_FLOOR`         | **2000** | Tier 3 score floor — guaranteed above any Red Zone score (max Red Zone ≈ 1060 ≪ 2000)                                                                                                                                                                                                                                                          |
 | `HARD_CAP_GAMES_CEILING`       | **5** | Max games to remain cap-eligible. Players at/above session target (5 games for all standard 4h sessions) cannot use the Tier 3 override                                                                                                                                                                                                           |
 | `GAME_PENALTY_MINUTES`         | **8** | Minutes deducted per game played from priority score (calibrated to ~half average game cycle ≈ 20/2 = 10 min)                                                                                                                                                                                                                                      |
-| `RED_ZONE_SCORE_FLOOR`         | 1000  | Tier-2 **addend**, not a floor. `score ≥ 1000` ⇒ Red Zone, but **not** the converse — heavy game debt pushes a genuine Red Zone player below it. Never use it as the Red Zone test; call `isRedZonePlayer()` (§3.34)                                                                                                                                                                                                                                                                                                             |
+| `RED_ZONE_SCORE_FLOOR`         | 1000  | Tier-2 **addend**, not a floor. `score ≥ 1000` ⇒ Red Zone, but **not** the converse — heavy game debt pushes a genuine Red Zone player below it. Never use it as the Red Zone test; call `isRedZonePlayer()`                                                                                                                                                                                                                                                                                                             |
 | `BOTTLENECK_THRESHOLD_MINUTES` | 20    | Wait-time monitor flag threshold                                                                                                                                                                                                                                                                                                                   |
 | `ANTI_REPEAT_LOOKBACK`         | 5     | Recent matches used by `deriveOverlapMap` for familiarity weighting (count-based)                                                                                                                                                                                                                                                                  |
 | `OVERLAP_WEIGHT_TEAMMATE`      | 2     | `deriveOverlapMap` weight per same-team co-appearance with the anchor in recent matches.                                                                                                                                                                                                                                                            |
@@ -566,7 +745,7 @@ The three derivations below are **pure** and cost no further round trips:
 | `MIN_REST_MINUTES`             | 18    | Minimum wait minutes before a returning player (games_played > 0) can be drafted again. Prevents 0-min back-to-back. Falls back to unfiltered pool if fewer than `PLAYERS_PER_MATCH` survive the filter.                                                                                                                                           |
 | `GAMES_AHEAD_PENALTY`          | 10,000 | Fresh-first rule: scoreCandidates penalty per game a candidate is above the waiting-pool minimum (= 1 overlap unit). Pulled bodies exempt.                                                                       |
 | `GAMES_AHEAD_PENALTY_RED_ZONE` | 100   | Red Zone variant of the fresh-first penalty (capped small, like the overlap cap, so urgency always outranks freshness).                                                                                             |
-| `CONSECUTIVE_OPPONENT_PENALTY` | 3     | Per-player cost of facing someone you faced in your **last** match (§3.32). Cross-net only — a just-faced pair drafted as teammates is free. Sub-quantum by construction: 4 × 3 = 12 for a real split (5 × 3 = 15 inside `buildCombinationGroup`'s argmin, which adds an unsplittable sentinel), i.e. ≥667× below `GAMES_AHEAD_PENALTY`, so it can only break ties **within** a fairness tier. |
+| `CONSECUTIVE_OPPONENT_PENALTY` | 3     | Per-player cost of facing someone you faced in your **last** match. Cross-net only — a just-faced pair drafted as teammates is free. Sub-quantum by construction: 4 × 3 = 12 for a real split (5 × 3 = 15 inside `buildCombinationGroup`'s argmin, which adds an unsplittable sentinel), i.e. ≥667× below `GAMES_AHEAD_PENALTY`, so it can only break ties **within** a fairness tier. |
 | `FRESHNESS_WAIT_SLACK_MINUTES` | **10** | Max extra waiting minutes, summed across the three non-anchor seats, that `runAlgorithmWithFreshness` may spend to replace a stale four. Not added onto anyone's wait; does not move the 20-minute Red Zone. |
 | `MAX_CONSECUTIVE_OPPONENT_REPEATS` | 4 (`PLAYERS_PER_MATCH`) | Structural max of `countConsecutiveOpponentRepeats` — the term is charged once per seat. Anchors the sub-quantum proof, and is the score given to an **unseatable** four so the argmin cannot prefer one. A future per-PAIR term would make this 8. |
 | `SPLIT_PREVIEW_BUDGET`         | 4,096 | Ceiling on split previews per `buildCombinationGroup` call. Sized from C(30,3) = 4,060, the documented session ceiling (a preview is ~1.4 µs, so the worst case is ~5.7 ms, paid at most once per slot). Exhaustion is **correct but degraded** — returns best-so-far, never worse than baseline — and logs under `DEBUG_MATCHMAKING`. The prior value of 600 was a silent cliff: C(17,3) = 680 blew it on the first anchor. |
@@ -625,16 +804,13 @@ Published on-deck matches do **not** count against the cap — they are already 
      !ok → BREAK the burst. Never fall through to empty history.
 5. For each slot in [0, slotsAvailable):
    a. Pool diversity cap (slots 1+): skip if estimatedWaiting < PLAYERS_PER_MATCH + MIN_FREE_POOL_FOR_ON_DECK
-   b. composeEngineProposal (runAlgorithm → freshness refresh → findLessRepeatedFour → findLeastRematchFour on the rematch yield):
+   b. composeEngineProposal (runAlgorithm → freshness refresh → findLessRepeatedFour):
         i.  derivePairCounts(snapshot) — pure, once per runAlgorithm (not per candidate)
         ii. deriveOverlapMap(snapshot, anchor) — pure, team-aware, per-tick
         iii.scoreCandidates → buildCombinationGroup → skill window expansion → Tier 1/2/3 swap
         iv. if the served four is a last-game rematch, reject (re-run with rematch off for attribution)
         v.  if the served four is stale, a guarded ±2 refresh may replace it
         vi. if the served four still has over-cap pairs, findLessRepeatedFour may replace it
-        vi-b. on the rematch yield, findLeastRematchFour may replace it with a strictly-fewer-rematch-pairs four (MATCHMAKING_LEAST_REMATCH_FALLBACK, unset = on)
-        vi-b2. Task 4 — if the composed four is a rematch fallback and MATCHMAKING_REMATCH_DEFER=on: fresh-read the deferral state; ONLY if no court needs a match AND ≥1 in_progress (else skip → ordinary hold/commit, a free court must not idle), try one ESCAPE HOLD before any deferral (trigger result.rematchFallback; not Call Next; D3 anchor wait < 20 & not Red Zone/Hard Cap; hasFeedableCapacity unchanged; D4 on ≤2 courts only if no unready hold exists; accept a clean augmented four via baseRematchPairs even at staleness 0). Committed held draft → continue to next slot
-        vi-c. otherwise, if the composed four is a rematch fallback and MATCHMAKING_REMATCH_DEFER=on with every Task 3b guard holding (no court needs a match, ≥1 in_progress, anchor not Red Zone/Hard Cap, not Call Next): STOP without committing — defer, write engine_events rematch_deferred, broadcast rematch_deferred (not cap_saturation)
         vii.executeMatch → create_match_with_players RPC
               • RPC returns matchId (UUID) on success
               • RPC returns NULL on TOCTOU conflict → graceful slot-skip, engine continues
@@ -669,11 +845,11 @@ Published on-deck matches do **not** count against the cap — they are already 
 
 #### Cross-Court Diversity Drafting (held drafts)
 
-**Files:** `src/lib/matchmaking-core.ts` (pure: `isPullEligible`, `isHeldMatchReady`, `pickEarliestFinishing`, `forcedRepeat` on `AlgorithmResult`, ≤1-pulled guard in `buildCombinationGroup`, **`wantsFresherFour`, `pullImprovesFreshness`, `buildCrossCourtProposal`**), `src/lib/matchmaking-db.ts` (`fetchPullablePlayers`, **`hasFeedableCapacity`**, `executeHeldMatch`), `src/app/actions/matchmaking.ts` (engine reach + `recomputeHeldReadiness` + promotion TS-filter), `src/lib/cross-court/derive-held-state.ts`, `src/components/organizer/sortable-card.tsx` (`HeldBadge`). Plan: `CROSS_COURT_DRAFTING_PLAN.md`.
+**Files:** `src/lib/matchmaking-core.ts` (pure: `isPullEligible`, `isHeldMatchReady`, `pickEarliestFinishing`, `forcedRepeat` on `AlgorithmResult`, ≤1-pulled guard in `buildCombinationGroup`, **`wantsFresherFour`, `pullImprovesFreshness`, `buildCrossCourtProposal`**), `src/lib/matchmaking-db.ts` (`fetchPullablePlayers`, **`hasFeedableCapacity`**, `executeHeldMatch`), `src/app/actions/matchmaking.ts` (engine reach + `recomputeHeldReadiness` + promotion TS-filter), `src/lib/cross-court/derive-held-state.ts`, `src/components/organizer/sortable-card.tsx` (`HeldBadge`). Shipped plan (historical): `docs/archive/CROSS_COURT_DRAFTING_PLAN.md`.
 
 When the four the waiting pool can form is **stale** — someone would face a player they just played — the engine reaches into a live court for ONE still-playing "pulled body" and pre-builds a **held draft** (3 waiting + 1 playing) that is fresher. It runs entirely under auto-matchmaking; the organizer does nothing.
 
-> **This feature shipped DEAD and was repaired 2026-08-12 — but that repair only fixed GENERATION. See §3.41:** the first live session (2026-08-15) created 12 held drafts and got **2** of them onto a court; the other 10 were cleared by hand — which is what defect 1's `CONFLICT` copy tells an organizer to do, though prod records no publish *attempt*, so read that as the likely reading of the data and not as a traced cause. That path predated held drafts entirely. Read this block as the history of the three *generation* blockers, not as an all-clear for the feature. ⚠️ Until 2026-08-16 this line said "could publish **none** of them" — false (prod session `3367d4c6` has two published, promoted, completed held rows), and false in the direction of the §3.41 heading it was paraphrasing, which then read "could never be published". Both are fixed. The heading's first replacement ("could not be published until its hold resolved") was itself false of defect 4, which publishes a RESTING hold and lets promotion refuse it; §3.41 now names **both** halves — refused while holding, wrongly allowed while resting. Three phrasings, two of them wrong, for one section: a title that generalises over several defects will misstate at least one, so the surviving one enumerates instead. ⚖️ It still names only the publish symptom — §3.41 deliberately bundles **defect 2**, the draft-cap notice, which is a *generation-visibility* bug sharing the session but not the symptom. (Ordinal, not "a fourth defect": §3.41 numbers them, and its defect 4 is a publish one.) Accepted: a heading that covered all four would name none of them usefully.
+> **This feature shipped DEAD and was repaired 2026-08-12 — but that repair only fixed GENERATION.** Publish-path write-up: [docs/incidents/2026-08-16-publishing-a-held-cross-court-draft.md](docs/incidents/2026-08-16-publishing-a-held-cross-court-draft.md). The first live session (2026-08-15) created 12 held drafts and got **2** of them onto a court; the other 10 were cleared by hand — which is what defect 1's `CONFLICT` copy tells an organizer to do, though prod records no publish *attempt*, so read that as the likely reading of the data and not as a traced cause. That path predated held drafts entirely. Read this block as the history of the three *generation* blockers, not as an all-clear for the feature. ⚠️ Until 2026-08-16 this line said "could publish **none** of them" — false (prod session `3367d4c6` has two published, promoted, completed held rows), and false in the direction of the incident heading it was paraphrasing, which then read "could never be published". Both are fixed. The heading's first replacement ("could not be published until its hold resolved") was itself false of defect 4, which publishes a RESTING hold and lets promotion refuse it; the held-draft publish write-up now names **both** halves — refused while holding, wrongly allowed while resting. Three phrasings, two of them wrong, for one section: a title that generalises over several defects will misstate at least one, so the surviving one enumerates instead. ⚖️ It still names only the publish symptom — the held-draft publish write-up deliberately bundles **defect 2**, the draft-cap notice, which is a *generation-visibility* bug sharing the session but not the symptom. (Ordinal, not "a fourth defect": the held-draft publish write-up numbers them, and its defect 4 is a publish one.) Accepted: a heading that covered all four would name none of them usefully.
 >
 > It produced **0 held drafts across 945 production matches**. Three independent blockers, each individually sufficient to prevent every reach — and every downstream helper was green the whole time, because nothing tested whether the engine ever *decides* to reach. The three, and the shape of the repair, are recorded below because each one is a trap worth not re-entering.
 >
@@ -682,14 +858,12 @@ When the four the waiting pool can form is **stale** — someone would face a pl
 > 3. **The selection would not pick a pulled body on the pool that matters.** The old producer appended bodies at `priorityScore:-1` and asked `runAlgorithm` to choose. `scoreCandidates` scores every candidate `-priorityScore + overlap×10 000 + gamesAhead×10 000` and `isPulled` exempts the **games-ahead term only**, so a body scores `+1 + overlap_b×10 000` against a waiter's `-P_w + overlap_w×10 000 + gamesAhead_w×10 000`. Both of those asymmetric terms favour the *body* — its games-ahead is forced to 0 while a waiter one game above the pool minimum pays 10 000, and its overlap is normally 0 where a waiter who recently shared a court with the anchor pays 20 000 (`OVERLAP_WEIGHT_* = 2`). But the body's score is **not what decides**. On the previewing path `buildCombinationGroup` is an argmin over whole **triples** of `fairness + 3 × repeats`, where `repeats` is a property of the assembled four (via `snakeDraft`), not of any candidate. The body displaces the third-cheapest waiter `w3` iff `s_body − s_w3 < 3 × (r_waiting − r_body)`, i.e. iff `s_w3 > 1 − 3·Δrepeats`; with repeats running 0–4 plus the unsplittable sentinel 5, `Δrepeats` spans `[−5, 5]` and that threshold slides **±15 around +1**. "Three waiters cheaper than the body" is therefore neither necessary nor sufficient. What is true: **when the repeats term is a wash**, the body loses whenever three waiters are simultaneously (i) at the pool's game minimum, (ii) overlap-free with the anchor, and (iii) above `priorityScore -1` — the ordinary mid-session pool, precisely the pool cross-court exists to improve; and when it is *not* a wash, the outcome turns on a property of the four that `priorityScore:-1` cannot express at all. Either way the score is not a control surface. `CCT-BUILD-1` is a worked instance of the wash (waits 14/12/10/8, one game each, no anchor overlap): the waiting-only four costs `-6 + 3×1 = -3`, the best four containing the body costs `-3 + 3×0 = -3` — a **dead tie** resolved for the incumbent by the strict `<`, pull silently dropped. Note *why* it ties: the fairness gap (3) exactly cancels the repeat saving (3×1). Where the body reliably won was an *illegal* waiting four, which is flagged `forcedRepeat` and rejected downstream. A deadlock: the case it could fire was the case it refused. ⚠️ This paragraph has been wrong **three** times, each time by reaching for a universal — "trails by 11–15 unbridgeable points", "pinned at +1 and overlap only widens the gap", "loses exactly when three waiters beat +1". Re-derive from `matchmaking-core.ts`; never paraphrase the sentence above. *(Scope: blockers 1 and 2 are what produced the 0/945. This third one is what would have kept the feature near-useless after fixing them — it is not independently evidenced by that zero.)*
 
 - **Trigger** (`runEngineInternal` slot loop): `wantsFresherFour(forcedRepeat, baseStaleness)` — a forced repeat **or** any consecutive-opponent staleness in the waiting-only four (`countConsecutiveOpponentRepeats`, the metric P2 optimises and the one players actually complain about). Then `!bypassGate && !anchorBlocksReach(...) && await hasFeedableCapacity(...)`, in that order: three cheap CPU predicates short-circuit the round trip so it is only spent on the path that wants a pull.
-  - **Task 4 escape-hold trigger (same `MATCHMAKING_REMATCH_DEFER` flag, explicit `on` only):** `result.rematchFallback === true` and `!bypassGate`, tried **before** the Task 3b deferral. The anchor guard becomes D3's `anchorAllowsEscapeHold` (wait < 20, not Red Zone / Hard Cap) and the acceptance gets `baseRematchPairs`. On a session with ≤2 open courts, D4 refuses an escape hold when any unready hold already exists. Flag off → `escapeHold` false and `baseRematchPairs = 0`: the old trigger, margin and predicate run unchanged.
 - **Courts-stay-fed gate** (`hasFeedableCapacity`): a held draft seats **nobody** at creation, so it is only safe while pending **feedable** matches outnumber pending **held** ones. This is **capacity, not existence** — a held draft is `is_held`, so it never consumes the spare it was authorised against, and an existence check would let one pending match authorise every slot in the run (12 waiting at cap 3 → 1 promotable + 2 held holding 6 players; two courts free, one promotes, one **idles**). Fails **closed** on a read error: a staler match is a cheaper loss than an idle court.
-- **Selection** (`buildCrossCourtProposal`): the pull is **forced** into every candidate four rather than competed for — anchor + 2 of the next 7 waiters + 1 body, each scored by `runAlgorithm`. Accepted only on a **strict** staleness drop (`pullImprovesFreshness`); the forced-repeat path keeps its original weaker acceptance, since a four that cannot be served has no staleness floor to beat. **Escape holds (Task 4)** pass `baseRematchPairs` = `countImmediateRematchPairs` of the fallback four; `pullImprovesFreshness` also accepts when `augRematchPairs < baseRematchPairs`, so a clean augmented four beats a rematch fallback even at staleness 0 (former partners facing each other). Non-escape holds pass 0.
-  - **Only the anchor's fairness is structural.** `pool[0]` is in *every* candidate four, and a body stays `priorityScore:-1` so it can never out-anchor anyone (C-3). ⚠️ But `pool[0]` is the **highest-priority** player, *not* the longest waiter — `scoreAndSortPool` sorts by `priorityScore`, which subtracts `games_played × GAME_PENALTY_MINUTES`. A wait-19 / 3-games player (score −5) sorts *below* a wait-16 / 0-games player (score 16). This doc asserted the opposite until 2026-08-12; it is the same score-encodes-a-tier fallacy §3.34 exists to eradicate. **Do not re-derive a wait guarantee from the sort order.**
+- **Selection** (`buildCrossCourtProposal`): the pull is **forced** into every candidate four rather than competed for — anchor + 2 of the next 7 waiters + 1 body, each scored by `runAlgorithm`. Accepted only on a **strict** staleness drop (`pullImprovesFreshness`); the forced-repeat path keeps its original weaker acceptance, since a four that cannot be served has no staleness floor to beat.
+  - **Only the anchor's fairness is structural.** `pool[0]` is in *every* candidate four, and a body stays `priorityScore:-1` so it can never out-anchor anyone (C-3). ⚠️ But `pool[0]` is the **highest-priority** player, *not* the longest waiter — `scoreAndSortPool` sorts by `priorityScore`, which subtracts `games_played × GAME_PENALTY_MINUTES`. A wait-19 / 3-games player (score −5) sorts *below* a wait-16 / 0-games player (score 16). This doc asserted the opposite until 2026-08-12; it is the same score-encodes-a-tier fallacy `isRedZonePlayer` exists to eradicate. **Do not re-derive a wait guarantee from the sort order.**
   - **The two seat slots are therefore not structurally fair, and the inner search cannot make them so** — with exactly 4 players `buildCombinationGroup` has no choice to make, so no fairness term participates in it at all. Fairness among seat pairs is imposed by an explicit **lexicographic ranking** in the search loop and nowhere else: minimise `gamesAhead` (the two seats' combined `games_played` above the *seat pool's* minimum) **first**, then `staleness`. That ordering mirrors `scoreCandidates`, where `GAMES_AHEAD_PENALTY` (10 000) dominates `CONSECUTIVE_OPPONENT_PENALTY` (3). Before this, the loop argmin'd on staleness alone and would seat two 4-game players over two 1-game players to save a single repeat — inverting the fresh-first invariant the rest of the engine enforces. The early return now needs `staleness === 0 && gamesAhead === 0`; staleness 0 alone is no longer sufficient, because a later pair can tie it at a fairer games tier. `CCT-BUILD-7` / `CCT-BUILD-8`.
 - **Diversity is judged on the OUTER lookback.** The inner `runAlgorithm` calls each see a pool of exactly 4, and `getEffectiveLookback(4)` is **2** — far shorter than the 4–7 the real waiting pool earns. Left alone the reach would enforce a *weaker* anti-repeat rule than the plain draft it replaces, which is backwards for a freshness feature. `buildCrossCourtProposal` therefore re-takes the `isDiversityViolation` / `isRejectedRoster` verdict itself, against `recentRosters.slice(0, getEffectiveLookback(pool.length))`. That key is never *looser* than the outer engine's: `runAlgorithm` keys on `eligible.length + 1`, where `eligible` is the pool minus the anchor, minus everyone outside the skill window, minus everyone partner-capped — so `eligible.length + 1 ≤ pool.length` always, and `getEffectiveLookback` is monotonically non-decreasing. The reach may refuse a four the plain draft would have taken; it can never wave through one the plain draft would have rejected.
 - **The anchor is never held while urgent** (`anchorBlocksReach`). Dropping `i > 0` changed who the anchor is — it was the 5th-highest-priority waiter, it is now the **highest-priority** one. A held draft marks its 3 waiting members `drafted`, removing them from `fetchActivePool`, so the Red-Zone and Hard-Wait escalations can no longer reach them. The guard refuses the reach when the anchor is in the Red Zone **or** within `CROSS_COURT_REST_FALLBACK_MINUTES` of `CRITICAL_WAIT_MINUTES` (≥17 min). ⚠️ **This covers the anchor only** — see the sorting note above; clearing `pool[0]` does *not* clear the two seated waiters.
-  - **Task 4 / D3 exception (escape holds only):** an escape hold uses `anchorAllowsEscapeHold` — anchor wait **< 20 min** and not Red Zone / Hard Cap (same `isRedZonePlayer` test; a pulled body is never an anchor). The ordinary hold path keeps `anchorBlocksReach`'s 17-minute margin. Red Zone and Hard Cap players are never held. **D4:** on a session with **2 or fewer open courts**, an escape hold is refused when any unready hold already exists (`countUnreadyHeldDrafts` → `escapeHoldBlockedByD4`; unreadable count fails closed), so at most 1 unready escape hold exists; on >2 courts D4 adds nothing and the global cap of 2 in `hasFeedableCapacity` is unchanged.
   - **Hold-age cancel** (`heldDraftExpired` + `CROSS_COURT_MAX_HOLD_MINUTES = 15`, enforced in `recomputeHeldReadiness`): if a held draft is still waiting on its source court after 15 minutes, it is cancelled via `clear_on_deck_match_atomic` and all three parked players re-enter the pool.
     - ⚠️ **Best-effort, evaluated on an event — not a timer.** Re-derive callers from `rg -n 'recomputeHeldReadiness' src/` — do not paraphrase a count. End and cancel in `match-lifecycle.ts` run it **twice** when `match.court_id` is set: once before `promoteOnDeckMatchInternal` (almost always "not yet", because `promotionsSinceFreed` is counted after that promote) and once after (the useful pass). The **held-draft heartbeat** in `runEngineInternal` is denser — queue joins, publishes and clears all reach it — but it sits below the `courtCount` early-return and inside the `is_auto_matchmaking_on` gate, and it is itself gated on `pendingRows.some(isHeldAwaitingReadiness)` so a session with no live hold pays nothing for it. When auto-matchmaking is OFF that heartbeat never fires; `refreshHeldReadiness` in `match-drafts.ts` is the organizer-gated substitute, called from `on-deck-panel.tsx` when a RESTING countdown hits 0:00 and on `HELD_READINESS_REFRESH_MS` while a RESTING card is visible. Roster swaps still call it (N-2 / N-2b). On a quiet session, or one with every court closed and no RESTING card on the board, a hold still outlives the cap indefinitely. The constant is an upper bound on *attention*, not on elapsed time. Do not quote it as a hard bound or as a Red-Zone guarantee.
     - ⚠️ **This required a migration** (`20260812000000_clear_on_deck_never_unseats_a_playing_body`). The hold-age cancel is the first *routine* caller of `clear_on_deck_match_atomic` on a draft whose pulled body is **still mid-game**, and step 5 of that RPC restored the whole roster to `waiting` under only a `status != 'left'` guard — flipping a player who is physically on court. Exactly the hazard `20260624000000` had already fixed for the *bulk* clear. Symptom if unfixed: the body reads `wait_minutes ≈ 15–20` with `joined_at` untouched, sorts near the top of `fetchActivePool`, and every subsequent engine tick composes a four containing them → `create_match_with_players` Guard 2 sees their `in_progress` match → NULL → the slot loop breaks → **zero matches produced until their real game ends**, while they appear in the queue and on a court simultaneously. The fix tests *physical* truth rather than the status string — `NOT EXISTS (an in_progress match for this player in this session)` — which leaves ordinary drafts and the R3-B purged-source path behaving exactly as before. Leaving the body `playing` is not a leak: once the draft row is gone, `endMatchAction`'s R3-1 overlap query finds nothing and `requeue_finished_players` returns them to `waiting` normally, *with* the `games_played` increment and `joined_at` stamp the flip would have skipped. Covered by integration `J-1`/`J-1b`/`J-2`/`J-3` — not unit-testable, since `heldDraftExpired` returns the same boolean either way and the whole defect is in the SQL. (`J-1b` is the complementary permutation: the same held shape but with the source match already `completed`, where **all four** must restore — it pins that the guard tests *physical* truth and not "is this a held draft", which a guard keyed on `is_held` or `pulled_player_ids` would have got wrong by stranding the freed body.) **Applied to prod 2026-08-12** under stamp `20260812092029` (stamps differ from repo filenames here — migrations are applied by hand), via `CREATE OR REPLACE` specifically: `20260723000000` narrowed this function's ACL to `service_role`, and a DROP+CREATE would silently reset it to `EXECUTE TO PUBLIC`. Post-apply the ACL was re-verified as `{postgres, service_role}`. Suite J is injection-verified — restoring the pre-fix body locally failed **exactly `J-1`** (`expected 'waiting' to be 'playing'`) while `J-2`/`J-3` stayed green, which is what proves the `NOT EXISTS` clause is a no-op on the ordinary-draft and `left`-guard paths rather than a behaviour change smuggled in beside the fix. Calibrated against production's soonest-court-free distribution (p50 4.7 / p90 12.7 / p99 18.1) so it sits above p90 and clips only the genuine tail. It fires *only* while the body is still playing (`pulledFreedAt === null`) — a freed draft is minutes from promotion and cancelling it would waste the reach — and a malformed `created_at` never cancels. `CC-HOLD-1`…`CC-HOLD-6`.
@@ -706,7 +880,7 @@ When the four the waiting pool can form is **stale** — someone would face a pl
 
 New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (FK `ON DELETE SET NULL`), `held_ready_at timestamptz`, `is_held boolean GENERATED ALWAYS AS (cardinality(pulled_player_ids) > 0) STORED`. New constants: `CROSS_COURT_REST_FALLBACK_MINUTES=3`, `MAX_CONSECUTIVE_GAMES_FOR_PULL=2`, `MATCH_REST_GAP_MINUTES=5`, `CROSS_COURT_MAX_HOLD_MINUTES=15`, `CROSS_COURT_SEAT_CANDIDATES=7`, `HELD_READINESS_REFRESH_MS`. New token: `cc-violet`. The organizer 3-state track (HOLDING / RESTING / READY) and skip-rest unlock are live on `sortable-card.tsx` / `queue-control.tsx`. **Still deferred** (staleness escape, RPC `search_path`) tracked in `MEMORY.md`. Swap auto-downgrade is no longer deferred: every pending/live roster mutation calls `recomputeHeldReadiness` (N-2 / N-2b).
 
-**Proven end-to-end against a real database (Suite XC, 2026-08-12).** The unit suite pins each predicate and the replay harness structurally cannot see the feature at all (`scripts/replay/simulate.ts`, simplification 3), so until now nothing proved the whole chain fires. `tests/integration/cross-court-realdb.test.ts` drives the real engine through the real server action (`endMatchAction` → `runEngineForSession`) against local Supabase: **XC-1** asserts a held draft row actually lands (`is_held`, `created_method='held'`, `pulled_from_match_id`, roster = anchor + 2 waiters + 1 still-playing body, the three seated `'drafted'` and the body left `'playing'`); **XC-2** ages a hold past `CROSS_COURT_MAX_HOLD_MINUTES` and asserts the cancel releases the three waiters *without* unseating the body (the `20260812000000` invariant); **XC-3** is the age-gate control. XC-1 cannot pass spuriously — `is_held` is generated from `pulled_player_ids`, whose only writer is `create_held_cross_court_match`, reachable only from this branch. ⚠️ This ended "Still not observed in a **live session**; this is DB-level proof, not field proof" until 2026-08-16 — **now observed**: session `3367d4c6` on 2026-08-15 generated 12 held drafts, of which 2 reached a court (§3.41). Generation is field-proven; the field evidence for the rest of the lifecycle is a failure report, and the fix for it shipped the next day. 🪤 The pointer at the head of this block (added `6b44fed`, same day) was written for an adjacent reason — that the block read as a whole-feature all-clear the 08/15 session contradicts — and the sentence directly asserting the contradicted claim, at the block's other end, was not re-read in that edit. Annotating a block's opening is not correcting it: **grep the claim, then fix every assertion of it, not only the warning you just added about it.**
+**Proven end-to-end against a real database (Suite XC, 2026-08-12).** The unit suite pins each predicate and the replay harness structurally cannot see the feature at all (`scripts/replay/simulate.ts`, simplification 3), so until now nothing proved the whole chain fires. `tests/integration/cross-court-realdb.test.ts` drives the real engine through the real server action (`endMatchAction` → `runEngineForSession`) against local Supabase: **XC-1** asserts a held draft row actually lands (`is_held`, `created_method='held'`, `pulled_from_match_id`, roster = anchor + 2 waiters + 1 still-playing body, the three seated `'drafted'` and the body left `'playing'`); **XC-2** ages a hold past `CROSS_COURT_MAX_HOLD_MINUTES` and asserts the cancel releases the three waiters *without* unseating the body (the `20260812000000` invariant); **XC-3** is the age-gate control. XC-1 cannot pass spuriously — `is_held` is generated from `pulled_player_ids`, whose only writer is `create_held_cross_court_match`, reachable only from this branch. ⚠️ This ended "Still not observed in a **live session**; this is DB-level proof, not field proof" until 2026-08-16 — **now observed**: session `3367d4c6` on 2026-08-15 generated 12 held drafts, of which 2 reached a court (the held-draft publish write-up). Generation is field-proven; the field evidence for the rest of the lifecycle is a failure report, and the fix for it shipped the next day. 🪤 The pointer at the head of this block (added `6b44fed`, same day) was written for an adjacent reason — that the block read as a whole-feature all-clear the 08/15 session contradicts — and the sentence directly asserting the contradicted claim, at the block's other end, was not re-read in that edit. Annotating a block's opening is not correcting it: **grep the claim, then fix every assertion of it, not only the warning you just added about it.**
 
 ---
 
@@ -724,7 +898,6 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 - **Clear**: Organizer can discard a single on-deck match via `clearOnDeckMatch`; players return to `waiting`. Broadcast fires so affected players see a toast.
 - **Reorder**: On-deck matches can be drag-reordered. `reorderOnDeckMatches` bulk-updates `sort_order` on all affected matches. The panel holds a local `orderedMatches` state seeded from props; the prop-sync effect resolves incoming realtime `matches` against local state in three branches — (1) id-set changed → adopt server order; (2) same id-set **and** this client's own reorder is still round-tripping (`pendingReorderRef`) → merge field updates but keep the optimistic order; (3) same id-set, no local reorder pending → adopt the server's `sort_order` (this re-syncs a **co-organizer's** reorder, which arrives as the same id-set in a new order). `handleDragEnd` is async: it sets `pendingReorderRef` before the await, reverts to the pre-drag order on `{error}`, and clears the ref in `finally` (a hung/failed action never freezes re-sync). `isDraggingRef` still suppresses all prop-sync mid-drag.
 - **Cap Saturation Notice**: `CapSaturationNotice` banner appears when the engine's `cap_saturation` broadcast fires, alerting the organizer that `MAX_PARTNERSHIP_REPEATS` has been hit and manual assignment is needed.
-- **Publish & start on Court N (Task 3a, `MATCHMAKING_REMATCH_DEFER=on`)**: when a court is free (`status = available`) and NOTHING is published on deck, the first publishable draft's primary button reads `Publish & start on Court N`. It publishes via `publishMatchAction` and then calls the existing Call Next for that court; a failed second step leaves the match published and shows the error on the card. Only the first publishable draft gets it (no two targets for one court). Flag off → plain Publish only.
 - **Reuse badge (equity signal, 2026-07)**: draft cards show an amber `N fresher waiting` chip (`ReuseBadge` in `sortable-card.tsx`, fed by `deriveReuseNotice` in `src/lib/derive-reuse-notice.ts` via a new `queue` prop) when the draft seats players with more games than the waiting-pool minimum while an equal-or-larger fresher cohort waits. Purely informational — publish is never blocked. Drafts only; skill-window-blind and held-draft pulled bodies are skipped by design (soft signal).
 
 ---
@@ -734,11 +907,11 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 **File:** `src/components/organizer/active-courts.tsx`
 
 - Displays `status = "in_progress"` matches (have `court_id`).
-- Each court card shows: match timer (vs `court_time_limit_minutes`), team rosters via `TeamsGrid` with team color identity (sky = Team A, amber = Team B), VIP tags inline, origin badge (`auto` / `manual` / `modified`).
+- Each court card shows: match timer (vs `court_time_limit_minutes`), team rosters via `TeamsGrid` with team color identity (sky = Team A, amber = Team B), VIP tags inline, `MatchOriginTag` from `final_classification` (silent `auto_clean`; **"Manual"** / **"Held"**; **"· Edited"** when modified).
 - **Court Time Alert**: When `court_time_limit_minutes` is set and elapsed ≥ limit, the timer turns red and a warning indicator appears on the card. Configured via `CourtTimePopover` in the organizer dashboard header.
-- **"Call Next Match"**: Promotes the oldest published on-deck match to the court via `start_match_on_court` (writes a `started` event with the organizer as actor). If no published on-deck match exists and auto-matchmaking is ON, runs the engine inline and retries once. Returns `hasDraftsBlocking = true` when only unpublished drafts exist. After the inline engine retry, if `promoteOnDeckMatchInternal` returns `hasDraftsBlocking = true`, that signal is propagated to the caller instead of the generic "not enough players" message — the organizer sees the amber "review drafts" warning. **With `MATCHMAKING_REMATCH_DEFER=on`** Call Next first claims the court atomically (`courts.status` `available` → `in_use`, matched on court id + session id); no row changed → "That court is not available."; every later failure releases the claim. It never takes the Task 3b deferral stop ("fill this court now").
-- **Cancel (two-step)**: Inline confirmation prevents accidental abort. Cancel does NOT increment `games_played`. Auto-promotes from on-deck (`started` event is `system` / `after_cancel`); runs engine to refill. Same queue refetch as End Match — a cancelled in-progress roster returns to `waiting`, and Match Control's Join Queue banner keys off that list. **With `MATCHMAKING_REMATCH_DEFER=on` + auto-publish** a failed promotion sets the court available, runs the engine inline, claims that same court and retries promotion once (Task 3a; failed retry releases the claim). Draft mode never auto-seats.
-- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. **With `MATCHMAKING_REMATCH_DEFER=on` + auto-publish**, when nothing was on deck the engine runs inline, claims that same court (`available` → `in_use`) and retries promotion once (`refillFreedCourtAfterPromotion`); failed retry → release the claim to `available`. Other empty courts are never auto-started. No extra press needed. The dashboard refetches **courts + queue + active matches** (`fetchQueue` included): `complete_match_with_score` does not touch `queue_entries`, so without that refetch a finishing organizer stayed missing from Match Control until realtime or the 45 s poll, which is what painted the idle Join Queue CTA between games. Cancel stays enabled while Saving…. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
+- **"Call Next Match"**: Promotes the oldest published on-deck match to the court via `start_match_on_court` (writes a `started` event with the organizer as actor). If no published on-deck match exists and auto-matchmaking is ON, runs the engine inline and retries once. Returns `hasDraftsBlocking = true` when only unpublished drafts exist. After the inline engine retry, if `promoteOnDeckMatchInternal` returns `hasDraftsBlocking = true`, that signal is propagated to the caller instead of the generic "not enough players" message — the organizer sees the amber "review drafts" warning.
+- **Cancel (two-step)**: Inline confirmation prevents accidental abort. Cancel does NOT increment `games_played`. Auto-promotes from on-deck (`started` event is `system` / `after_cancel`); runs engine to refill.
+- **End Match + Score**: Opens `ScoreModal` → `complete_match_with_score` writes scores and a `scored` event (organizer, unless the caller is only a player in the match) → increments `games_played` for all 4 players → auto-promotes on-deck (`started` is `system` / `after_score`) → `scheduleEngineForSession` refills after the response. Cancel stays enabled while Saving…. An idle modal (no in-flight `endMatch`) closes when the match leaves the live set; toast copy follows `matches.status` (`completed` vs `cancelled`) via `toastForTerminalMatchStatus`. Duration (`seconds_since_start`) is stored on the event and is not shown in History. Incident: `docs/incidents/2026-10-03-phantom-14-31-unattributed-score.md`.
 - **Court management**: Add, rename, toggle status (`available` / `closed`), remove (confirmation dialog). Errors from Close, Reopen, and Remove are surfaced via inline card error and toast banner — they no longer fail silently. Handlers: `handleUpdateCourtStatus`, `handleRemoveCourt` in `active-courts.tsx`.
 
 ---
@@ -787,8 +960,8 @@ Draft Mode is a **publish gate** for auto-generated on-deck matches.
 | `togglePlayerPause` (unpause, `isPaused=false`) | ✅ | Unpaused player re-enters pool immediately |
 | `togglePlayerPause` (pause, `isPaused=true`) | — | Engine already excludes paused players; no slot opened |
 | `checkoutPlayer` | ✅ | Departure may cancel a draft, freeing drafted players |
-| `endMatchAction` | ✅ | Court freed — normally `scheduleEngineForSession` (`after()`); with `MATCHMAKING_REMATCH_DEFER=on` + auto-publish and nothing promoted it awaits the inline engine + one retry on the same court (Task 3a) |
-| `cancelMatchAction` | ✅ | Same court-freed path via `scheduleEngineForSession`; Task 3a late-seat retry identical to end |
+| `endMatchAction` | ✅ | Court freed — `scheduleEngineForSession` (`after()`); does not block the action return |
+| `cancelMatchAction` | ✅ | Same court-freed path via `scheduleEngineForSession` |
 | `clearOnDeckMatch` | ✅ | Draft slot opened — `scheduleEngineForSession` |
 | `publishMatchAction` (RPC `"SUCCESS"` + fallback) | ✅ | Review slot freed — `scheduleEngineForSession` |
 | `publishMatchAction` (`"ALREADY_PUBLISHED"`) | — | No slot opened; no trigger |
@@ -817,7 +990,6 @@ Auto-Publish Mode is the **per-session opposite** of Draft Mode: when ON, the en
 - **Cap re-interpretation (D2):** the same `max_auto_drafts_override` cap means "max published matches to keep On Deck" in auto mode. Because there are no unpublished review drafts, the cap-count query re-counts pending matches that are `is_published = true` **or `is_held = true`** (an extra count query that runs **only** in auto mode). Held-but-not-ready drafts stay hidden from players but DO count against the cap — they auto-publish at readiness, so counting them prevents the engine over-generating and overshooting the cap when several publish at once. UI chip label swaps `MAX` → `DECK`.
 - **Held cross-court drafts publish at READINESS, not creation (D12):** held drafts are still born `is_published=false` (the pulled body may be mid-game). When `recomputeHeldReadiness` stamps `held_ready_at` and `auto_publish` is ON, it calls `auto_publish_match` (service-role RPC) to publish that one draft and ping all four players — so a still-playing player is never pinged or shown on-deck early.
 - **Ghost-player guard (`promoteOnDeckMatchInternal`):** before promoting, the function skips and clears any ready match whose roster contains a `left` player (auto-published matches reach On Deck without organizer review, so this is the safety net that the manual publish path provided).
-- **Late draft reaches the freed court (Task 3a, `MATCHMAKING_REMATCH_DEFER=on`):** when end/cancel finds nothing to promote, the court is set `available`, the engine runs inline (auto-publish sessions only), the court is atomically claimed (`available` → `in_use`, court id + session id) and promotion is retried once on that same court with the `after_score` / `after_cancel` trigger and match id. Claim lost → stop; promotion failed → claim released to `available`. Draft-mode sessions do not auto-seat — the organizer instead gets the one-tap “Publish & start on Court N” on the first publishable draft.
 - **Toggle (`toggleAutoPublish`):** ON flip — persist `auto_publish=true`, then (only while Auto-Matchmaking is ON) clear unpublished drafts and re-run the engine so it refills On Deck immediately (D3/D8); a confirm dialog warns when drafts will be cleared (D9). OFF flip — persist only; live On-Deck matches are committed and left untouched (D4). The toggle is disabled in the header while Auto-Matchmaking is OFF (D11, the engine can't run). State syncs to co-organizers via the `auto_publish_toggled` broadcast. In auto mode the On-Deck panel hides the drafts section, the divider, and the Publish-All banner.
 
 **Three-layer server firewall (RLS-level enforcement):**
@@ -1122,13 +1294,21 @@ It reaches **three** awards over those two CTEs, because `prior_sessions_ranked`
 - **No-CASCADE FKs are fatal before DELETE old.** `clubs.created_by`, `club_members.invited_by`, and `club_invites.created_by`/`consumed_by` have no `ON DELETE` action. Those UPDATEs used to sit in EXCEPTION savepoints; a swallowed failure then 23503'd on `DELETE FROM profiles WHERE id = p_old`. They now run outside a savepoint, immediately before that DELETE.
 - **Active-organizer tombstone stays `needs_rename=true`.** The RPC keeps the old profile (and `sessions.created_by`) when the old id still hosts an active session. Restoring `needs_rename=false` on that row collided with the new copy under `idx_profiles_unique_active_name` (`WHERE needs_rename = false`). The temp `needs_rename=true` flip stays on the tombstone. Before the INSERT copy, any other same-name+same-PIN row that is still `needs_rename=false` is flagged too — leftover tombstones from an earlier reconnect (Stelle, 2026-08-16) would otherwise 23505 on the next PIN login.
 
-#### Queue-status audit (`queue_status_events`, 2026-08-15)
+#### Club PIN lookup (owner/admin recovery)
 
-`queue_entries.status` is mutated from many paths (engine, `checkoutPlayer`, `remove_player_from_queue_organizer`, `closeSession`, `endMatchAction`, join/rejoin, `migrate_player_identity`, manual matches), and used to have **no history** — so "why did `<player>` disappear from Match Control?" (their status became `left`) was undiagnosable after the fact. A DB-level append-only audit closes that: table `queue_status_events` + trigger `trg_log_queue_status_change` (`AFTER UPDATE OF status … WHEN OLD.status IS DISTINCT FROM NEW.status`). DB-level so it catches every path regardless of code; the trigger body is exception-wrapped so a logging failure can never roll back the actual status update. Captures `old_status/new_status/changed_at` plus best-effort `actor_uid` (request-JWT `sub`; **NULL for every service-role caller** — the engine and all server actions — so it's a hint, correlate `changed_at` with server logs). **Privileges (corrected 2026-08-18):** `20260815000000_queue_status_audit.sql` created the table with RLS on and no policies, and its comment claimed that made it "service-role reads only". It did not — RLS and the table ACL are independent gates and the ACL is checked first, and that migration granted nothing to anybody, so what actually shipped was the environment's `ALTER DEFAULT PRIVILEGES`. Production's default is `arwdDxtm`, so **anon and authenticated held full DML on the audit trail** with RLS-and-no-policies as the only defence; a from-scratch replay's default is `Dxtm`, so there the trail was written correctly and could not be read by anyone. `20260818120000_lock_queue_status_events_grants.sql` states the intent instead of inheriting it — `REVOKE ALL` from PUBLIC, anon, authenticated **and service_role** (the role must be named, because the intent is narrower than the default), then `GRANT SELECT, DELETE TO service_role` only: SELECT to read the trail during an incident, DELETE for retention and E2E teardown, with INSERT/UPDATE/TRUNCATE withheld so the SECURITY DEFINER trigger stays the only writer. Pinned by QSA-7/QSA-10 (§3.44 A). ✅ **Applied to production 2026-08-19 as stamp `20260819011750`** — measured before/after ACLs in §3.44 A.
+An owner/admin can recover a member's reconnect PIN from `/c/[clubSlug]/admin` (search field in the Members list) and — club admins only — from the organizer command center's Find PIN sheet (`ClubPinLookupSheet`, shown when the page passes `canLookupClubPins`, computed with `isClubAdmin`). This is a second, club-scoped authority in `src/app/actions/club-pin-lookup.ts`: `isPlayerInSessionScope` is unchanged and the queue's own Reveal PIN path stays session-scoped. `listClubMembersForPinLookup` returns only PIN-eligible rows (`is_active` AND `deactivation_kind IS NULL`), pin-free, with a server-computed `manageable`.
+
+Eligibility is `is_active` AND `deactivation_kind IS NULL`. `club_members.deactivation_kind` is `'self'` for `leaveClub`, `'admin'` for `removeMember` (the shared `club_member_deactivate` takes `p_deactivation_kind`); `restoreMember` clears it only for an admin removal, and `ensureClubMembership` / `acceptClubInvite` clear it when the player re-enrolls. `canManageClubTarget` (`src/lib/club-permissions.ts`) is the one hierarchy: owners manage everyone, admins manage only plain members, self bypasses only the hierarchy comparison and is still eligibility-checked. The PIN is global, not club-scoped.
+
+Reveal/reset run the auth gate, target-eligibility read and hierarchy, then `svc.auth.admin.getUserById` — Google-linked accounts are told to use Continue with Google and never receive a PIN; an Auth API error fails closed with no audit row. `club_pin_lookup_record_and_check` is the one locked limiter/audit RPC (advisory lock actor then club; 60/club + 30/actor per 15 minutes; over-limit attempts are not recorded). `club_pin_lookups` is service-role only (RLS on, no policies; ACL INSERT/SELECT/DELETE; never stores a PIN). The PIN read/write is `club_pin_lookup_read` / `club_pin_lookup_reset`, whose single statement re-asserts actor role, target eligibility and hierarchy (the reset arm also requires `pin IS DISTINCT FROM p_new_pin`, so `generatePin` retries up to 8 on a collision). A missing RPC (`PGRST202`) or table (`42P01` / `PGRST205`) returns "PIN lookup is not available yet." Shared UI is `ClubPinRevealControls` (15-second auto-hide, Copy, Reset-first on duplicate names, cc-* tokens); `ClubAdminPanel` syncs `memberList` from the props fingerprint and opens the roster on the dashboard only on demand. Tests: `tests/unit/club-pin-lookup.test.ts`, `tests/unit/club-pin-lookup-ui.test.tsx`, `tests/integration/club-pin-lookup.test.ts`.
+
+#### Queue-status audit (`queue_status_events`)
+
+`queue_entries.status` is mutated from many paths (engine, `checkoutPlayer`, `remove_player_from_queue_organizer`, `closeSession`, `endMatchAction`, join/rejoin, `migrate_player_identity`, manual matches), and used to have **no history** — so "why did `<player>` disappear from Match Control?" (their status became `left`) was undiagnosable after the fact. A DB-level append-only audit closes that: table `queue_status_events` + trigger `trg_log_queue_status_change` (`AFTER UPDATE OF status … WHEN OLD.status IS DISTINCT FROM NEW.status`). DB-level so it catches every path regardless of code; the trigger body is exception-wrapped so a logging failure can never roll back the actual status update. Captures `old_status/new_status/changed_at` plus best-effort `actor_uid` (request-JWT `sub`; **NULL for every service-role caller** — the engine and all server actions — so it's a hint, correlate `changed_at` with server logs). **Privileges (corrected 2026-08-18):** `20260815000000_queue_status_audit.sql` created the table with RLS on and no policies, and its comment claimed that made it "service-role reads only". It did not — RLS and the table ACL are independent gates and the ACL is checked first, and that migration granted nothing to anybody, so what actually shipped was the environment's `ALTER DEFAULT PRIVILEGES`. Production's default is `arwdDxtm`, so **anon and authenticated held full DML on the audit trail** with RLS-and-no-policies as the only defence; a from-scratch replay's default is `Dxtm`, so there the trail was written correctly and could not be read by anyone. `20260818120000_lock_queue_status_events_grants.sql` states the intent instead of inheriting it — `REVOKE ALL` from PUBLIC, anon, authenticated **and service_role** (the role must be named, because the intent is narrower than the default), then `GRANT SELECT, DELETE TO service_role` only: SELECT to read the trail during an incident, DELETE for retention and E2E teardown, with INSERT/UPDATE/TRUNCATE withheld so the SECURITY DEFINER trigger stays the only writer. Pinned by QSA-7/QSA-10. ✅ **Applied to production 2026-08-19 as stamp `20260819011750`** — ACL write-up [docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md](docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md).
 
 ---
 
-### 3.8a Credential-guessing rate limits (2026-07-21)
+### 3.8a Credential-guessing rate limits
 
 **Why:** `reconnectPlayer(name, pin)` returns an account and then migrates the caller's identity onto it. The PIN space is 9,000 and display names are printed on the public `/tv` and leaderboard pages — so unthrottled it is full account takeover needing **no organizer rights**. `joinAsCoOrganizer` has the same shape over a 100,000-value passcode space.
 
@@ -1255,11 +1435,11 @@ It reaches **three** awards over those two CTEs, because `prior_sessions_ranked`
 
 ---
 
-### 3.8d Leaderboard read lockdown (2026-07-22)
+### 3.8d Leaderboard read lockdown
 
 **Files:** `src/app/actions/leaderboard.ts`, `src/hooks/use-enriched-matches.ts`, `src/app/leaderboard/page.tsx`. Migrations `20260722010000` (additive) + `20260722010001` (revokes).
 
-**Why (`TENANCY_AUDIT_2026-07-21.md` #6):** three leaderboard RPCs were `SECURITY DEFINER` with **every scoping parameter defaulted**, so a `POST /rpc/get_player_streaks` with body `{}` — anon key, no login, no club, no session id — returned every player in every club. `get_alltime_snapshot_before` was the same shape; `get_session_leaderboard_public` needed only a session id, which is printed in share URLs. One layer down, `v_alltime_leaderboard_mat` held `anon` SELECT, and a **materialized view cannot carry RLS at all** — the GRANT *is* its access control. `v_match_history` / `v_session_leaderboard` are owner-rights views (`reloptions IS NULL`, no `security_invoker`), so they read their base tables as the owner and bypass RLS the same way.
+**Why (`docs/archive/TENANCY_AUDIT_2026-07-21.md` #6):** three leaderboard RPCs were `SECURITY DEFINER` with **every scoping parameter defaulted**, so a `POST /rpc/get_player_streaks` with body `{}` — anon key, no login, no club, no session id — returned every player in every club. `get_alltime_snapshot_before` was the same shape; `get_session_leaderboard_public` needed only a session id, which is printed in share URLs. One layer down, `v_alltime_leaderboard_mat` held `anon` SELECT, and a **materialized view cannot carry RLS at all** — the GRANT *is* its access control. `v_match_history` / `v_session_leaderboard` are owner-rights views (`reloptions IS NULL`, no `security_invoker`), so they read their base tables as the owner and bypass RLS the same way.
 
 **The fix, and what it costs.** Revoking `anon` + `authenticated` moves the scoping from Postgres into TypeScript, so `src/app/actions/leaderboard.ts` now owns it explicitly:
 
@@ -1374,7 +1554,7 @@ Intentionally silent: engine draft creation (players stay `waiting` until publis
 
 **Platform reality:** a locked phone plays the **OS notification sound + vibration**, not the in-app custom beep (web-push cannot play a custom sound from the SW). A custom alarm tone would need a native wrapper (deferred).
 
-- **VAPID env vars**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_MAILTO`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Production needs all four. Missing or unusable keys disable push: `ensureVapid` logs once (warn if unset, error if `setVapidDetails` throws) and `pushToPlayers` returns `{sent:0,errors:0}` (never throws).
+- **VAPID env vars required**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_MAILTO`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
 
 ---
 
@@ -1387,7 +1567,7 @@ Organizer can soft-pause any player in the queue. Paused players:
 - Remain visible in the queue list (position preserved)
 - Are excluded from matchmaking candidate pool
 - Can be un-paused at any time (single click)
-- Displayed with a distinct visual indicator (muted / dimmed row + pause badge). After 15 / 30 / 45 … minutes the badge reads "Paused 15m" (amber) then "Paused 30m" (red), and a centered organizer notice fires at each bucket (see §3.42)
+- Displayed with a distinct visual indicator (muted / dimmed row + pause badge). After 15 / 30 / 45 … minutes the badge reads "Paused 15m" (amber) then "Paused 30m" (red), and a centered organizer notice fires at each bucket (`session_notifications` kind `player_paused_long`; write-up [docs/incidents/2026-08-16-organizer-notices.md](docs/incidents/2026-08-16-organizer-notices.md))
 
 `togglePlayerPause` writes `paused_at = now()` on pause and `null` on resume. Does not affect `games_played`. Does not change `queue_status`.
 
@@ -1407,8 +1587,6 @@ The Queue & Match Control tab renders one of two lenses over the same queue data
 **Responsive:** viewport breakpoints (not container queries). Below `sm` each row is a two-line stack (name + hero wait on top; a 44px-tall tappable skill chip + games below); at/above `sm` it expands to a single row (checkbox · name · skill dropdown · games · wait · actions). Wait time and actions are always visible.
 
 **Accessibility:** the row is a plain `<div onClick>` (mouse convenience) with **no** widget role — the real nested `<input type="checkbox">` is the accessible, keyboard-operable selection control (avoids an ARIA nested-interactive violation and a duplicate tab stop). All tap targets ≥44px; focus rings use `ring-inset` so the clip-cut chamfer doesn't clip them.
-
-**Organizer self-join nudge:** an amber "You're not in the queue" / Join Queue banner on this tab lets the logged-in organizer enqueue themselves without switching to the player dashboard. It is **idle-only**. The queue list is `v_queue_full_with_wait_time` (`waiting` / `drafted` / `on_deck` — `playing` is omitted so Remove cannot hit a live body). Membership in that list is therefore not "is this organizer participating". The banner hides when their id is in the list, on any `activeMatches` roster (unpublished draft, published on-deck, or in-progress), **or** holding a non-left `queue_entries` row at any status — `useOrganizerQueue` reads the organizer's own row alongside the view (`organizerQueueStatus`, including `playing`) and `QueueControl` receives it as `organizerHasQueueEntry`; both reads commit in the same fetch, so a waiting → playing transition cannot leave a gap where the view has dropped them before the roster refetch lands. Playing organizers stay on the court card; waiting / on-deck / drafted organizers stay as rows (On Deck chip when `on_deck`). Predicate: `shouldShowOrganizerJoinQueue` (`src/lib/organizer-join-queue.ts`).
 
 ---
 
@@ -1467,14 +1645,14 @@ Also: `src/lib/schemas/auth.ts` — Zod schema for `display_name` (3–30 chars,
 
 Two paths to exit a session, and they are **different server actions with different authority** — not one action with an optional player argument:
 
-**Player self-checkout**: Player opens the leave dialog from their dashboard. Calls `checkoutPlayer(sessionId)` — note the signature takes **only** a session id; the player is always `auth.getUser()` server-side, so this action can never move anyone else's row. It sets `queue_entries.status = "left"` **only if the player is leaveable** — see §3.39. A player who is `on_deck` or `playing` is refused. On success it broadcasts `queue_notice` so every open Match Control sees a centered "{Name} left the queue" card (§3.42).
+**Player self-checkout**: Player opens the leave dialog from their dashboard. Calls `checkoutPlayer(sessionId)` — note the signature takes **only** a session id; the player is always `auth.getUser()` server-side, so this action can never move anyone else's row. It sets `queue_entries.status = "left"` **only if the player is leaveable**. A player who is `on_deck` or `playing` is refused ([docs/incidents/2026-08-15-a-player-can-no-longer-self-leave-from-a-live-match.md](docs/incidents/2026-08-15-a-player-can-no-longer-self-leave-from-a-live-match.md)). On success it broadcasts `queue_notice` so every open Match Control sees a centered "{Name} left the queue" card.
 
 **Organizer-initiated removal**: Organizer confirms the remove action in the queue control table (`queue-control.tsx` → `onRemoveFromQueue` → `use-organizer-queue`), wrapped in an `AlertDialog` to prevent accidental removals. This calls **`removePlayerFromQueue(sessionId, playerId)`**, which gates on `isSessionOrganizer` and then delegates to the `remove_player_from_queue_organizer` RPC (migration `20260512200002`): one transaction that locks the queue row, pulls the player from any **pending** roster, cancels matches that fall under-strength, returns their survivors to `waiting`, and sets `status = "left"`. It then broadcasts `match_cancelled` to the remaining players and logs a `cancelled` match event for the matches that were genuinely torn down.
 
 ⚠️ **The organizer cannot remove an active player in one step either — and that is deliberate.** Three limits stack, and they agree:
 
 - `v_queue_full_with_wait_time` is `WHERE qe.status IN ('waiting','drafted','on_deck')` — a **`playing` player is not listed in the queue panel at all** (the organizer still sees them on the
-  active-match / court board — this limit is about the queue table, which is where the remove control lives). The organizer's own Join Queue banner must not reuse that list as "idle": a playing organizer is still in `queue_entries` (`status = 'playing'`) and on the court roster; `shouldShowOrganizerJoinQueue` also checks the organizer's own `queue_entries` status across all statuses (via `useOrganizerQueue`) and the `activeMatches` roster, so the CTA stays off while they are on court.
+  active-match / court board — this limit is about the queue table, which is where the remove control lives).
 - In `queue-control.tsx` the checkout dialog renders behind `{!isLocked && …}` where `isLocked = status === "on_deck" || status === "drafted"`; `wait-time-monitor.tsx` hides it for `on_deck` too, and `queue-skill-groups.tsx` lists `waiting` only. So the **only** removable status in the UI is `waiting`.
 - The RPC itself only sweeps `m.status = 'pending'`; an `in_progress` match is never touched, so calling it on a playing player would strand exactly the ghost this design exists to prevent.
 
@@ -1595,15 +1773,15 @@ Displayed in the **Monitor** tab of the organizer dashboard. Shows all `waiting`
 
 ---
 
-### 3.22a RPC execute lockdown + live-swap session binding (2026-07-23)
+### 3.22a RPC execute lockdown + live-swap session binding
 
 **Files:** `src/app/actions/live-match-swap.ts`, `src/types/database.ts`. Migrations `20260723000000` (revokes) + `20260723000001` (session binding).
 
-**Why (`TENANCY_AUDIT_2026-07-21.md` #10) — two stacked defects.**
+**Why (`docs/archive/TENANCY_AUDIT_2026-07-21.md` #10) — two stacked defects.**
 
 **(a) The mutating RPCs were reachable from the browser.** Every server action here is written `auth → authorize → service-role RPC`, so the function grants were never treated as a boundary. But PostgREST exposes everything in `public` to whichever role holds `EXECUTE`, and Supabase's `ALTER DEFAULT PRIVILEGES` stamps `anon` + `authenticated` EXECUTE at `CREATE FUNCTION` time. Verified against prod with nothing but the anon key and **no `Authorization` header**: `POST /rpc/swap_player_in_active_match` answered `400 P0001 MATCH_NOT_ACTIVE` — the function's own `RAISE`, i.e. execution reached the business logic and failed only because that match wasn't live. A correctly-revoked control answered `401 42501`. The catalog sweep found **16** volatile `SECURITY DEFINER` non-trigger functions in that state: `create_match_with_players`, `create_held_cross_court_match`, `swap_player_in_match`, `swap_player_in_active_match`, `swap_match_players`, `swap_teams_in_active_match`, `swap_active_from_ondeck`, `undo_swap_active_from_ondeck`, `revert_match_to_active`, `clear_on_deck_match_atomic`, `clear_all_unpublished_drafts`, `fix_record_swap_player`, `record_match_event`, `compute_session_wrapped`, `refresh_cross_session_stats`, `refresh_alltime_leaderboard`. SECDEF means RLS never applies, so this was anon executing the *privileged* path — match forgery, live-roster rewrites, draft deletion, audit-event forgery with any actor name, historical-record rewrites, stats poisoning, all with no account.
 
-**(b) The live swaps authorized on `sessionId` but mutated by `matchId`.** Each action gates on `isSessionOrganizer(user.id, sessionId)` and then calls an RPC keyed on a *separately* client-supplied `matchId`. None of the four RPCs compared `matches.session_id` to `p_session_id` — that argument drove only the `queue_entries` writes and the audit stamp. `swap_teams_in_active_match` didn't even take it: it read `session_id` back *out of the match* to label the event, so **the audit trail faithfully recorded the victim's session while the authorization had been performed against the attacker's**. Same authorize-on-A/operate-on-B shape as §3.23a's `getMatchEvents`, but on writes.
+**(b) The live swaps authorized on `sessionId` but mutated by `matchId`.** Each action gates on `isSessionOrganizer(user.id, sessionId)` and then calls an RPC keyed on a *separately* client-supplied `matchId`. None of the four RPCs compared `matches.session_id` to `p_session_id` — that argument drove only the `queue_entries` writes and the audit stamp. `swap_teams_in_active_match` didn't even take it: it read `session_id` back *out of the match* to label the event, so **the audit trail faithfully recorded the victim's session while the authorization had been performed against the attacker's**. Same authorize-on-A/operate-on-B shape as `getMatchEvents` in [docs/incidents/2026-06-17-match-provenance-modification-audit.md](docs/incidents/2026-06-17-match-provenance-modification-audit.md), but on writes.
 
 **What shipped.**
 
@@ -1675,7 +1853,7 @@ All loaded via `next/font/google` and exposed as Tailwind utility classes. Inter
 | `--font-sans`    | `font-sans`    | **Inter** 400–900                   | Body text, UI labels, Sonner toasts               | All routes                                                                                                        |
 | `--font-display` | `font-display` | **Barlow Condensed** 700–900 italic | Hero numerals, rank numbers, leaderboard headings | All routes                                                                                                        |
 | `--font-mono`    | `font-mono`    | **JetBrains Mono** 400–800          | Stats, metadata pills, monospace labels           | All routes                                                                                                        |
-| `--font-command` | `font-command` | **Chakra Petch** 400–700            | Organizer tab nav, card labels, badges            | `/organizer/*` only — scoped via `src/app/organizer/layout.tsx` so the preload hint is never sent to player pages |
+| `--font-command` | `font-command` | **Chakra Petch** 400–700            | Organizer tab nav, card labels, badges            | Loaded in `src/app/organizer/layout.tsx`, which wraps the legacy `/organizer/*` shims. The live command center is `/c/[clubSlug]/organizer` under `(full)/layout.tsx`, which does **not** set `--font-chakra`, so `font-command` falls back to Inter there (`globals.css`: `var(--font-chakra), var(--font-inter), …`). |
 
 #### Color Space — OKLCH (perceptually uniform)
 
@@ -1833,7 +2011,7 @@ Follow the `match-history-panel.tsx` pattern: centered icon in `rounded-full bg-
 Always wrapped in `AlertDialog` with explicit cancel + confirm. The only exception is cancel-match which uses a two-step inline confirmation (to avoid modal on a time-sensitive courtside action).
 
 **Loading states:**
-`disabled:opacity-50 disabled:cursor-not-allowed` on every interactive element. One deliberate exception — **now unreachable in practice, see §3.39**: no caller passes `onLeaveQueue` to `MatchAlert` any more, so the control it gated no longer renders; the pattern is retained here because it is the house rule for any future time-sensitive control. MatchAlert's Leave Queue button uses `aria-disabled` + a click guard instead of `disabled` — a truly disabled control drops out of the focus order, so the "Leaving…" label change would never be announced; `aria-disabled` keeps focus on it while `aria-live="polite"` reads the change (visual opacity/cursor classes applied conditionally).
+`disabled:opacity-50 disabled:cursor-not-allowed` on every interactive element. One deliberate exception — **now unreachable in practice** (a seated player cannot self-leave): no caller passes `onLeaveQueue` to `MatchAlert` any more, so the control it gated no longer renders; the pattern is retained here because it is the house rule for any future time-sensitive control. MatchAlert's Leave Queue button uses `aria-disabled` + a click guard instead of `disabled` — a truly disabled control drops out of the focus order, so the "Leaving…" label change would never be announced; `aria-disabled` keeps focus on it while `aria-live="polite"` reads the change (visual opacity/cursor classes applied conditionally).
 
 **Initial-load skeletons (player tabs, 2026-07-13):**
 `my-status-tab.tsx`, `live-courts-tab.tsx`, `waitlist-tab.tsx` render content-shaped skeletons on first load — never bare "Loading…" text. Wrapper: `role="status" aria-busy="true" aria-label="Loading …"`. Blocks: `bg-slate-200 dark:bg-muted animate-pulse` (the explicit slate keeps them visible on the pale light canvas where bare `bg-muted` washed out; plain `bg-muted` is fine where the skeleton sits inside a bordered `bg-card` shell, as in live-courts). Skeletons mirror the real layout (waitlist reproduces the board header + `56px 1fr auto` row grid) so the list doesn't jump when data lands; `loading` flips true→false once per mount, so they render exactly once — no flicker on realtime refetches.
@@ -1903,7 +2081,7 @@ Seven channels per organizer session — 5 health-monitored + 2 ancillary:
 ### Server Action Convention
 
 - All mutations: `"use server"` in `src/app/actions/`.
-- Return shape: `{ success: boolean; message: string; error?: string }` — never throw.
+- Return shape: `{ success: boolean; message: string; … }`. Match mutations use `MatchActionResult` (`message` always present, optional `code` for `already_scored` / `match_cancelled` / `not_completed`). Other actions follow the same `success` + `message` pair and may add extra fields (`pin`, `members`, `slug`). Never throw.
 - Auth check always first: `getUser()` via RLS client → `isSessionOrganizer()` → then proceed.
 - DB reads/writes via `createServiceClient()`.
 - **UUID validation always before DB call**: `isValidUUID(id)` guard on every incoming UUID parameter.
@@ -2029,11 +2207,12 @@ equality on a value derived from the wall clock.
 | `matchmaking-engine.test.ts`    | Full engine flow integration (mocked DB), anti-repeat, Red Zone, partner cap, **CC-REACH cross-court reachability**                          |
 | `cross-court-trigger.test.ts`   | **The decision to reach across courts** — `hasFeedableCapacity` (incl. stacking), `wantsFresherFour`/`pullImprovesFreshness`, `anchorBlocksReach` (CCT-ANCH, both sides of the boundary), `buildCrossCourtProposal` (incl. the deadlock and the outer-lookback regression) |
 | `early-diversity.test.ts`       | Early-session diversity (ED-SC / ED-OPP / ED-RN) — `scoreCandidates` fresh-first `GAMES_AHEAD_PENALTY`, opponent-vs-teammate overlap weighting (`OVERLAP_WEIGHT_OPPONENT` / `_TEAMMATE`), `deriveReuseNotice` equity thresholds |
-| `session-notifications.test.ts` | Pure copy/selector logic for the organizer notice centre (§3.43): leave vs checkout copy, pending-correction unread, catch-up non-interrupt, unique-insert no-broadcast, centre cap. **No DB — the real-DB contract of the same-named integration file is a separate suite (SN-1…SN-12)** |
+| `session-notifications.test.ts` | Pure copy/selector logic for the organizer notice centre: leave vs checkout copy, pending-correction unread, catch-up non-interrupt, unique-insert no-broadcast, centre cap. **No DB — the real-DB contract of the same-named integration file is a separate suite (SN-1…SN-12)** |
 | `session-simulation.test.ts`    | Multi-round session simulations — 30-player load, diversity saturation                                                                      |
 | `queue-actions.test.ts`         | Queue join/leave/rejoin guards, ghost re-queue prevention                                                                                   |
-| `match-origin-tracking.test.ts` | `origin` enum transitions — `auto` → `modified`, stickiness of `manual`                                                                     |
-| `migration-test-coverage.test.ts` | **Suite MTC — the tripwire for zero coverage** (§3.44). Static analysis over `supabase/migrations/**` and `tests/**`: every table, view and function a migration creates must be *named* by at least one non-comment test line (MTC-1); the exemption lists may only shrink (MTC-2); the extractor and the comment stripper are themselves discriminated (MTC-3). Asserts mention, never behaviour — index and trigger names are deliberately out of scope |
+| `match-origin-tracking.test.ts` | `createManualMatchAction` stamps `p_origin: "manual"` on `create_match_with_players`. Sticky composition rules live in the swap RPCs / E2E, not this file. |
+| `club-pin-lookup.test.ts` / `club-pin-lookup-ui.test.tsx` | Club-scoped PIN reveal/reset gates, limiter, Google-linked refusal, 15s auto-hide |
+| `migration-test-coverage.test.ts` | **Suite MTC — the tripwire for zero coverage** ([docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md](docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md)). Static analysis over `supabase/migrations/**` and `tests/**`: every table, view and function a migration creates must be *named* by at least one non-comment test line (MTC-1); the exemption lists may only shrink (MTC-2); the extractor and the comment stripper are themselves discriminated (MTC-3). Asserts mention, never behaviour — index and trigger names are deliberately out of scope |
 | `use-server-exports.test.ts` | **Suite US — the `"use server"` export whitelist.** Static analysis over `src/**`: no `"use server"` module may carry an export CLAUSE of any spelling or a star re-export (US-1); every `export` line must be an `async function` or an erasable `type`/`interface` declaration (US-2); the detectors are themselves discriminated, including the two variants that defeated the earlier blacklist — `export { X }` after `import type { X }`, and `export * from "…"` — plus comment-only clauses, clauses split after the `export` keyword, and directives carrying a trailing comment (US-3). Enumerate what it scans with `rg -l '^\s*["'"'"']use server' src/`. Source shape only; the emitted-output check is `npm run check:server-exports` |
 | `safe-next.test.ts` | **Suite SN — the open-redirect guard.** `safeNext` is the only redirect sanitiser in the app and had zero tests; the shipped `startsWith("//")` blacklist let `/\evil.com` through, which WHATWG URL parsing treats as protocol-relative. SN-4 asserts the bug and proves its own premise (`new URL("/\\evil.com", origin).origin !== origin`); SN-13 runs the property over a candidate list whose length is itself asserted, so the loop cannot pass vacuously. Enumerate the call sites with `rg -n 'safeNext\(' src/` |
 | `rename-gate.test.ts` | **Suite RG — `enforceRenameGate`.** Making the gate inert (`if (true) return;`) left `tsc` and the whole suite green before this file existed. RG-1 asserts the fast path issues *zero* queries; RG-3/RG-4 assert the grandfather and organizer carve-outs by their `column=value` pairs, not just by table name; RG-6 pins `encodeURIComponent` so a `next` carrying `&` is not truncated |
@@ -2042,7 +2221,7 @@ equality on a value derived from the wall clock.
 | `courts-actions.test.ts` | **Suite CT — `src/app/actions/courts.ts`,** three organizer-only mutations that all write through the RLS-bypassing service client, so the TypeScript in that one file IS the write gate for the `courts` table. CT compares the recorded `.eq()` pairs EXACTLY — a presence check stays green for the swapped mutant `.eq("id", sessionId).eq("session_id", courtId)`, which still makes two `eq` calls — and asserts `createServiceClient` was never even constructed when a gate refuses. That guard-ORDER claim is unavailable to the integration lane, where the server client and the service client are the same object |
 | `h2h-actions.test.ts` | **Suite HH — `getH2HRecord`,** whose every rejection path returns a bare `null`; a deleted guard is therefore indistinguishable from a refusal by return value alone, so each negative also pins WHICH downstream work must not have happened. HH-5 asserts the membership fallback's column=value PAIRING — bound to the session AND the caller's own id — and HH-7/HH-8/HH-10 pin that `p_club_id` is server-derived, since `matches`/`match_players` carry no `club_id` and the RPC argument is the only tenancy boundary it gets |
 | `history-actions.test.ts` | **Suite HI — `getMatchHistory` / `getAllSessionsHistory`.** Both read `v_match_history` through the service client, and the club-scoped RLS that would otherwise apply restricts by club MEMBERSHIP, not by player identity — so `if (playerId !== user.id)` is the entire boundary between one member and another member's cross-club history. Every gate test asserts the exact refusal AND that no client was constructed; HI-4 pins that the compare is exact string equality, not a case- or whitespace-tolerant one |
-| `oauth-actions.test.ts` | **Suite OA (unit) — `src/app/actions/oauth.ts`.** Note the prefix is reused by `organizer-alerts.test.ts` in the integration table below; they are different lanes and different suites. Pins the dark-launch flag as a strict case-sensitive compare (six near-miss values must all leave the feature dark and construct no client), the session gate's ORDER inside `linkWithGoogle`, and that the actions actually route `next` through `safeNext` — asserted on the argument `signInWithOAuth` received, because "safeNext is correct" (Suite SN) and "the action calls safeNext" are two different claims and only the second one ships |
+| `oauth-actions.test.ts` | **Suite OA (unit) — `src/app/actions/oauth.ts`.** Prefix `OA` is also used by `tests/unit/organizer-alerts.test.ts` (pause-bucket / centre-alert copy — no DB). They are different files. Pins the dark-launch flag as a strict case-sensitive compare (six near-miss values must all leave the feature dark and construct no client), the session gate's ORDER inside `linkWithGoogle`, and that the actions actually route `next` through `safeNext` — asserted on the argument `signInWithOAuth` received, because "safeNext is correct" (Suite SN) and "the action calls safeNext" are two different claims and only the second one ships |
 | `rename-actions.test.ts` | **Suite RN — the rename availability ladder and the commit RPC.** `rename-screen.tsx` branches on `code`, not on `message`, so every rung has to keep its own code; a test asserting only `success: false` cannot see two rungs collapse into one. The negatives assert what did NOT run — no service client for an unauthenticated or malformed caller, no global-uniqueness read once the persisted-collision rung has already refused — because the ladder's ORDER (auth → Zod → collided_name → uniqueness) is invisible to every happy-path assertion |
 | `upcoming-match-actions.test.ts` | **Suite UM — `getUpcomingHeldDraft`,** the one deliberate hole in the held-draft firewall: it reads with the service client and reports a fact about the caller. Four filters are all that separate "am I reserved?" from "who else is reserved, in any session, in any state?" — `session_id`, `status`, `is_held`, `contains(pulled_player_ids, [user.id])` — so UM asserts the column=value pairs rather than their presence, and UM-10 proves the bound value TRACKS the authenticated identity instead of merely matching the fixture |
 | `dev-tools-guard.test.ts` | **Suite DV — `src/app/actions/dev.ts`,** the most destructive module in the repo: `clearSessionData` deletes a session's matches, `match_games`, `match_players` and `queue_entries` through the service client, with no RLS and no organizer check behind it. Every negative flips exactly ONE of `requireAuth`'s three layers — `NODE_ENV`, `DEV_TOOLS_ENABLED` as an exact string, the auth check — leaving the other two open, so "this layer works" is distinguishable from "something, somewhere, said no", and each asserts the service client was never constructed. Deliberately absent from `vitest.config.ts` `coverage.include`; the reason is recorded there |
@@ -2060,7 +2239,7 @@ equality on a value derived from the wall clock.
 | `use-club-slug.test.ts` | **Suite CS — `useClubSlug`,** four lines of anchored regex that decide which club the app thinks you are in. Nothing else does: every club-scoped navigation site reads it back out of the pathname (`rg -n 'useClubSlug\(' src/`) and uses it as the ternary condition on the URL it builds. It fails in opposite directions — `null` on a club route silently ejects the user from the `/c/[clubSlug]` namespace mid-session, and a slug on a NON-club route makes the legacy pages build `/c/<x>/…` URLs out of a fragment that was never a club slug |
 | `use-score-input.test.ts` | **Suite SI — the SETTLED mapping.** Every game that ends is a race: four players and the organizer can all reach for the score at once and the server's compare-and-swap lets one write land. The losers get `already_scored` or `match_cancelled`, and neither is their fault nor leaves them anything to do. Mapped to `{ error }` like any other failure, the card stays armed over a match that no longer exists, and the documented consequence is people recording the game a second way. SI pins that exactly those two codes map to `{ settled: true }` — which `useScoreForm` treats as terminal — and that every other failure keeps the form armed |
 | `use-pair-counts.test.ts` | **Suite PC — the one hook whose entire error policy is "say nothing".** A `{ success: false }` and an outright rejection are both swallowed by design, because the repeat-pairing warning is advisory and must never block manual match creation. The cost is that a hook which loads NOTHING, EVER, is indistinguishable from a working one: `counts === null` is the documented "no data yet" state and every screen stays green. So every negative here carries a POSITIVE CONTROL inside the same test, and PC pins WHICH tuple array rehydrates into WHICH Map — swapping them changes no call count and no return shape |
-| `use-visibility-refresh.test.ts` | **Suite VR — the phone-unlock recovery path,** the app's only recovery from the 07/25 failure class (§3.26): a mobile browser suspends JS and kills the WebSocket on screen lock, nothing tells the page, no WAL event will ever arrive again, and the last render stays on screen looking authoritative. VR pins GUARD ORDER — `visibilityState !== "visible"` is checked BEFORE the throttle stamp is written. Swap those two and the HIDING event, which always fires immediately before the one that matters, consumes the throttle budget, so the visible event is refused and recovery is delayed by a full window: exactly the incident the hook exists to prevent |
+| `use-visibility-refresh.test.ts` | **Suite VR — the phone-unlock recovery path,** the app's only recovery from the 07/25 failure class ([docs/incidents/2026-07-28-session-resilience-queue-transitions.md](docs/incidents/2026-07-28-session-resilience-queue-transitions.md)): a mobile browser suspends JS and kills the WebSocket on screen lock, nothing tells the page, no WAL event will ever arrive again, and the last render stays on screen looking authoritative. VR pins GUARD ORDER — `visibilityState !== "visible"` is checked BEFORE the throttle stamp is written. Swap those two and the HIDING event, which always fires immediately before the one that matters, consumes the throttle budget, so the visible event is refused and recovery is delayed by a full window: exactly the incident the hook exists to prevent |
 | `use-edit-match.test.ts` | **Suite EMH — the hook.** The prefix `EM` belongs to `edit-match-dialog-repeat.test.tsx`, which drives the same feature through the rendered DOM and therefore cannot advance a timer to a chosen millisecond, cannot observe a timer still armed at unmount, and cannot distinguish "no close scheduled" from "scheduled but not yet fired". Those are exactly the properties here: `closeTimerRef` is the only *detached* timer in the organizer surface, holding a `setTimeout` that closes the dialog `DIALOG_CLOSE_DELAY_MS` after a successful revert or notification-backed correction |
 | `use-live-match-swap.test.ts` | **Suite LS — the CLIENT state machine of a live swap.** The server half is covered twice (Suite LMS drives the RPCs against a real database, Suite LSB proves the actions refuse a match id from another session), but neither renders the sheet, so neither can see which action runs, with which ids, or what the sheet looks like afterwards. LS pins ARGUMENT POSITION: `swapTeamsInActiveMatch` is `(matchId, sessionId, …)` while `swapPlayerInActiveMatch` is `(matchId, outPlayerId, inPlayerId, sessionId, …)`. Every parameter is a string, so a transposition type-checks, returns success, and swaps the wrong player — or names the outgoing player as the incoming one in the broadcast every affected player receives. "The action was called" cannot see any of it |
 | `use-organizer-alerts.test.ts` | **Suite OAL** — the prefix `OA` is claimed by `oauth-actions.test.ts`, and two suites sharing one makes a red ID ambiguous in CI output. This hook is the only place an organizer learns mid-session that a player has checked out or is disputing a score, so a dropped card is not cosmetic: it is a published match with a player who is not in the building. It fetches on four independent triggers — mount, a 45 s poll, visibility recovery, and a caller-driven `refreshInbox()` — three of which fire within a few hundred milliseconds of each other on a phone waking from lock, so out-of-order responses are routine rather than rare and `fetchSeq` is the only thing standing between them and a resurrected card |
@@ -2079,14 +2258,15 @@ for f in src/lib/*.ts src/hooks/*.ts; do
 done
 ```
 
-It prints `src/lib/fonts.ts` — two exported string constants and no behaviour, so there is no
-mutation of it a test could catch that `npx tsc --noEmit` does not already catch — and
-`src/hooks/use-auth-recovery-refetch.ts`, which is reached only through `use-session-data`, is
-driven by SD-23, and is ratcheted in `coverage.include` regardless. Every entry added to that list
-was written against one question — *if the behaviour this test names were broken, would this test go
-red?* — and answered by applying a mutation to the source, watching the named IDs fail, and
-restoring the source byte-for-byte. **Green proves nothing; only a mutation that turns a test red
-proves a test works.**
+Do not freeze the echo list in this paragraph — the command is the claim. `src/lib/fonts.ts` is
+covered by `tests/unit/fonts.test.ts` (Suite FT): it resolves every Tailwind token those strings
+name back to a real declaration in `globals.css` / `layout.tsx`; a one-character typo reddens FT
+while `npx tsc --noEmit` still exits 0. `src/hooks/use-auth-recovery-refetch.ts` is reached only
+through `use-session-data`, driven by SD-23, and ratcheted in `coverage.include` regardless. Every
+entry that *was* added to that list was written against one question — *if the behaviour this test
+names were broken, would this test go red?* — and answered by applying a mutation to the source,
+watching the named IDs fail, and restoring the source byte-for-byte. **Green proves nothing; only a
+mutation that turns a test red proves a test works.**
 
 Two limits are recorded in the suites rather than fixed, and must not be read as coverage:
 
@@ -2111,7 +2291,7 @@ after `renderHook` observes the effect's write, not the seed — only a per-rend
 - **Run:** `npm run test:e2e` — or `npm run test:e2e:smoke` for Scenario B alone.
 - **Target:** Live Vercel deployment — **not localhost**.
 - **Credentials:** `playwright.config.ts` loads `.env.test` then `.env.local` (`override: false`, so `.env.test` wins). Both files are gitignored; nothing in the tree carries a working organizer credential. `npm run test:setup` (`tests/helpers/init-sandbox.ts`) reads the same two files with the same precedence, deliberately — it seeds the session the suite then tests, so a split would seed one project and test another.
-- **Auth bypass:** Header `x-vercel-protection-bypass: {VERCEL_BYPASS_SECRET}` in `playwright.config.ts` `use.extraHTTPHeaders`. Specs that call `browser.newContext()` must pass the same headers — Playwright does not inherit them onto a new context.
+- **Auth bypass:** Header `x-vercel-protection-bypass: {VERCEL_BYPASS_SECRET}` injected in `playwright.config.ts`.
 - **Sandbox safety (teardown.ts):** Two hard guards before any DELETE: `TEST_SESSION_ID` env var must be defined AND `sessions.name` must start with `"🤖 E2E SANDBOX"`.
 - **Locator best practice:** Scope to dialog/container — `page.getByRole("dialog").getByText("E2E_Alice")` not `page.getByText("E2E_Alice")` (names can appear in Sonner toasts).
 
@@ -2132,7 +2312,9 @@ after `renderHook` observes the effect's write, not the seed — only a per-rend
 | M — Player queue       | `scenario-m-player-queue.spec.ts`              | Queue position number, "in line" status UI                                                                     |
 | N — Leaderboard        | `scenario-n-leaderboard.spec.ts`               | Tab accessible; data after completed match; DB ordering (2 wins > 1 win via `v_session_leaderboard`)           |
 | O — Player scoring     | `scenario-o-player-scoring.spec.ts`            | Score form visible; submit asserts exact scores `completed\|21\|15` and `games_played=1`                       |
-| P — Repeat pairing     | `scenario-p-repeat-pairing.spec.ts`            | Manual builder last-game chip + teammate 3rd; sticky bar under real header; Create anyway on duplicate roster; pair details expand by `pairKey` |
+| P — Repeat pairing     | `scenario-p-repeat-pairing.spec.ts`            | Manual-match builder repeat-pair warning                                                                 |
+| Q — Hidden sessions    | `scenario-q-hidden-sessions.spec.ts`           | `is_hidden` sessions stay off human-facing lists                                                         |
+| R — Resilience         | `scenario-r-resilience.spec.ts`                | Tab-wake / reconnect recovery                                                                            |
 | S — Share / join links | `scenario-s-share-join-links.spec.ts`          | `/j/<id>` and `/c/<slug>/join/<id>` render the join form; `?session=` 308s; `%3Fsession=` does not 404; OG tags; join allows framing; Share Session copies `/j/<id>` |
 
 #### Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)
@@ -2181,8 +2363,8 @@ closes it.
 
 #### Nightly E2E regression (`.github/workflows/e2e-regression.yml`)
 
-Of the fifteen scenarios above, exactly one — B — had any execution path: the post-deploy smoke
-runs it. The other fourteen were files that nothing invoked, on any event, ever. A suite that no
+Of the scenarios in the table above, exactly one — B — had any execution path: the post-deploy smoke
+runs it. The rest were files that nothing invoked, on any event, ever. A suite that no
 trigger references is indistinguishable from a deleted one, and cost nothing to keep passing.
 
 This workflow gives them one: a nightly `schedule` plus `workflow_dispatch`, against production,
@@ -2204,33 +2386,40 @@ than reporting green.
 | `close-session.test.ts`    | B     | `closeSession`: co-org access, idempotency, concurrent-close claim (Test 3b), match cancellation, queue drain, wrapped stats     |
 | `concurrency.test.ts`      | D     | 5 concurrent publish calls; 5 concurrent engine runs; concurrent `callNextMatch` — each produces exactly one match              |
 | `court-management.test.ts` | CX    | **The three court actions against real rows** — the session-scope binding proven against the database rather than a recorded mock: an organizer of session A cannot update (CX-5) or delete (CX-7) a court in session B. Both carry a POSITIVE CONTROL in the same test — the same caller, same call shape, own court, must really succeed — so an action that is simply broken for everyone cannot satisfy them. CX-8 pins the actual contract that a zero-row write still reports success |
-| `cross-court-realdb.test.ts`| XC   | **The cross-court reach, end-to-end against a real DB** (§3.1): `endMatchAction` → `runEngineForSession` commits a HELD draft (XC-1); the hold-age cancel releases the 3 waiters without unseating the still-playing body (XC-2); a fresh hold survives the same event (XC-3); **and a held draft rests, ripens on its own and actually publishes** (XC-4) — the lifecycle half that §3.41 shipped dead, generation-only, for four days |
+| `cross-court-realdb.test.ts`| XC   | **The cross-court reach, end-to-end against a real DB** (§3.1): `endMatchAction` → `runEngineForSession` commits a HELD draft (XC-1); the hold-age cancel releases the 3 waiters without unseating the still-playing body (XC-2); a fresh hold survives the same event (XC-3); **and a held draft rests, ripens on its own and actually publishes** (XC-4) — the lifecycle half that shipped dead (generation-only) for four days — [docs/incidents/2026-08-16-publishing-a-held-cross-court-draft.md](docs/incidents/2026-08-16-publishing-a-held-cross-court-draft.md) |
 | `cross-session-ledger.test.ts`| XS | **The rivalry/partnership ledgers rebuild, they do not accumulate**: re-running the refresh for an older session leaves every semantic column unchanged, even once the guard has decayed (XS-1); a session that was never closed is folded in by the next close (XS-2); hidden sessions never reach the ledgers (XS-3); a row no match backs is pruned (XS-4). XS-1/2/4 fail against the pre-`20260812100000` function. **Also the ledgers' as-of rule** (§3.7.2): recomputing an old session's wrap does not import the future into it (XS-5, fails against the pre-`20260820000000` function), and a genuine cross-session comeback is still awarded on the night it happens (XS-6, the guard that the widened subtraction did not simply delete the feature). **And that a hidden session is nobody's previous night** (§3.7.3): XS-7 fails against the pre-`20260821000000` function, XS-8 is its guard that the filter did not empty both CTEs instead, and XS-9/XS-10 are that same pair for the third award the filter reaches, `bounced_back` |
 | `draft-cap-override.test.ts`| DCINT| `applyDraftCapOverride` persistence, reset-to-Dynamic → NULL, `clear_all_unpublished_drafts` re-queue                            |
 | `drafted-status.test.ts`   | —     | Drafted queue status transitions                                                                                                 |
 | `engine-trigger-realdb.test.ts`| ET | Which lifecycle events actually run the engine against a real DB                                                                 |
 | `health.test.ts`           | —     | Integration harness smoke test (env, service client, truncation)                                                                 |
 | `live-match-swap.test.ts`  | LMS   | `swap_player_in_active_match`: replace + queue update, and its rejection guards                                                  |
-| `manual-and-swap.test.ts`  | M     | `createManualMatchAction` origin/auth/rejection; swap origin sticky rules (`auto→modified→manual`)                              |
+| `manual-and-swap.test.ts`  | M     | `createManualMatchAction` auth/rejection; `created_method` stamp; composition changes increment `modification_count` |
 | `match-update.test.ts`     | —     | Score edit and match revert flows                                                                                                |
 | `matchmaking.test.ts`      | —     | Engine integration against real DB                                                                                               |
 | `performance.test.ts`      | —     | Engine timing benchmarks                                                                                                        |
-| `player-checkout.test.ts`  | Q     | `checkoutPlayer`: happy path, unauthenticated rejection, UUID validation, **checkout while on_deck/playing is REFUSED** (Q-4/Q-5, §3.39 — these assert a rejection, not a success), draft cleanup, idempotency |
+| `player-checkout.test.ts`  | Q     | `checkoutPlayer`: happy path, unauthenticated rejection, UUID validation, **checkout while on_deck/playing is REFUSED** (Q-4/Q-5 — these assert a rejection, not a success), draft cleanup, idempotency |
 | `player-pause.test.ts`     | P     | `togglePlayerPause`: pause/unpause, `games_played`+`joined_at` invariant, non-organizer rejection, UUID validation              |
-| `organizer-alerts.test.ts` | OA    | Pause-bucket math, badge copy, center-alert enqueue/dismiss (§3.42)                                                              |
-| `session-notifications.test.ts` | SN | **Real-DB, and distinct from the same-named unit file in the Unit table above** (§3.43). Organizer-only list, and anon refused (SN-1); a seated player's request lands a row (SN-2); the partial unique holds one pending per match *and releases on resolve* (SN-3); a player never in the match is refused (SN-4); resolve rewrites the score and stamps the notice (SN-5); resolving twice reports `alreadyResolved` and does **not** rewrite again (SN-6); a foreign organizer cannot resolve (SN-7); RLS shows a player only their own rows (SN-8); **`authenticated` holds no INSERT — the park-a-pending-row DoS the migration comment describes is refused by the GRANT, not by app code** (SN-9); resolve refuses once the match is no longer completed (SN-10); the pause-bucket unique collapses repeat reminders (SN-11); **SN-12 pins the RPC's own lock** — `resolve_score_correction` is `SECURITY DEFINER` with `EXECUTE` revoked from `anon`/`authenticated`, which is what stops a signed-in player rewriting a score directly and skipping SN-7's organizer gate. No TypeScript is involved in that refusal |
-| `queue-status-audit.test.ts` | QSA  | **The two objects that answer "why can't I see this player in Match Control?"** (§3.44) — the view decides who is visible *now*, the audit says who changed it *afterwards*. `checkoutPlayer` and a direct service-client write both log (QSA-1/2); a same-value or non-status write logs nothing (QSA-3); **the best-effort promise is self-injected** — a forced constraint failure leaves the checkout succeeding and the trail empty (QSA-4); `actor_uid` is the JWT `sub`, NULL for service-role (QSA-5); a full `waiting→…→left` life leaves a *contiguous* trail (QSA-6); anon/authenticated cannot read it, and RLS still refuses even when the GRANT is handed to them mid-transaction (QSA-7); the view's visibility set and `status_priority` (QSA-8); `security_invoker` keeps it shut despite anon's blanket view grant (QSA-9); **service_role has SELECT+DELETE but NOT INSERT/UPDATE/TRUNCATE, so no API caller can forge a transition** (QSA-10); the trigger function is `SECURITY DEFINER` with a pinned `search_path`, which is why the trail kept filling while nothing could read it (QSA-11). Eight measured mutants, one discriminator table in the header — including **M19, which caught a real bug in the migration this suite was written to pin** (see §3.44 A) |
+| `session-notifications.test.ts` | SN | **Real-DB, and distinct from the same-named unit file in the Unit table above.** Organizer-only list, and anon refused (SN-1); a seated player's request lands a row (SN-2); the partial unique holds one pending per match *and releases on resolve* (SN-3); a player never in the match is refused (SN-4); resolve rewrites the score and stamps the notice (SN-5); resolving twice reports `alreadyResolved` and does **not** rewrite again (SN-6); a foreign organizer cannot resolve (SN-7); RLS shows a player only their own rows (SN-8); **`authenticated` holds no INSERT — the park-a-pending-row DoS the migration comment describes is refused by the GRANT, not by app code** (SN-9); resolve refuses once the match is no longer completed (SN-10); the pause-bucket unique collapses repeat reminders (SN-11); **SN-12 pins the RPC's own lock** — `resolve_score_correction` is `SECURITY DEFINER` with `EXECUTE` revoked from `anon`/`authenticated`, which is what stops a signed-in player rewriting a score directly and skipping SN-7's organizer gate. No TypeScript is involved in that refusal |
+| `queue-status-audit.test.ts` | QSA  | **The two objects that answer "why can't I see this player in Match Control?"** — the view decides who is visible *now*, the audit says who changed it *afterwards*. `checkoutPlayer` and a direct service-client write both log (QSA-1/2); a same-value or non-status write logs nothing (QSA-3); **the best-effort promise is self-injected** — a forced constraint failure leaves the checkout succeeding and the trail empty (QSA-4); `actor_uid` is the JWT `sub`, NULL for service-role (QSA-5); a full `waiting→…→left` life leaves a *contiguous* trail (QSA-6); anon/authenticated cannot read it, and RLS still refuses even when the GRANT is handed to them mid-transaction (QSA-7); the view's visibility set and `status_priority` (QSA-8); `security_invoker` keeps it shut despite anon's blanket view grant (QSA-9); **service_role has SELECT+DELETE but NOT INSERT/UPDATE/TRUNCATE, so no API caller can forge a transition** (QSA-10); the trigger function is `SECURITY DEFINER` with a pinned `search_path`, which is why the trail kept filling while nothing could read it (QSA-11). Eight measured mutants, one discriminator table in the header — including **M19, which caught a real bug in the migration this suite was written to pin** (see [docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md](docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md)) |
 | `publish-match.test.ts`    | —     | `publishMatchAction` BUG-001 (ON_DECK_WARNING timing) and BUG-002 (stale-player guard)                                          |
 | `queue-join.test.ts`       | —     | `joinQueueAction` inherited-games floor, re-join paths                                                                          |
-| `realtime-broadcast-rls.test.ts`| RB | **The broadcast topic's RLS actually refuses outsiders** (§3.35): a plain member and the organizer may read (RB-1/2); a stranger, a member of a *different* club, a deactivated member, an `anon` caller and a malformed topic are all refused (RB-3…7); nobody may INSERT, not even the organizer (RB-8). Every one is killed by at least one mutated policy — table in the file header |
+| `realtime-broadcast-rls.test.ts`| RB | **The broadcast topic's RLS actually refuses outsiders:** a plain member and the organizer may read (RB-1/2); a stranger, a member of a *different* club, a deactivated member, an `anon` caller and a malformed topic are all refused (RB-3…7); nobody may INSERT, not even the organizer (RB-8). Every one is killed by at least one mutated policy — table in the file header |
 | `rls-edge-cases.test.ts`   | E     | Cross-session auth isolation, unauthenticated access blocks                                                                     |
 | `rpc-behaviors.test.ts`    | —     | `create_match_with_players` TOCTOU guards, NULL return contract                                                                 |
 | `lookup-active-session.test.ts` | LAS | **The public join-link RPC** (`lookup_active_session`): anon can resolve an active session to `id/name/is_active/club_slug` (LAS-1); closing the session empties the next lookup (LAS-2); unknown id is empty not an error (LAS-3); the row is exactly those four keys (LAS-4); anon still holds EXECUTE (LAS-5). Enumerate with `rg -n 'lookup_active_session' src/` |
 | `score-submission.test.ts` | F     | `endMatchAction` cascade (scores, re-queue, court freed); `cancelMatchAction` (no games_played increment); **server-side score range validation (0–31 int, rejects float/negative/over-31, rejects draws)** |
 | `session-lifecycle.test.ts`| K     | `createSession` validation; `joinAsCoOrganizer` passcode auth and idempotency                                                   |
 | `upcoming-held-draft.test.ts`| UH  | `getUpcomingHeldDraft` against real rows: another player's held draft is invisible to this caller (UH-6), a held draft in a DIFFERENT session does not leak in (UH-7), and one whose match is no longer `pending` is ignored (UH-8) — one filter of the read's four made to fail per test. Seeds `pulled_player_ids` directly and says so: this suite covers the READ, not the held-draft lifecycle, which is Suite J's |
+| `club-pin-lookup.test.ts`  | CPL  | Club-scoped PIN reveal/reset against a real DB: eligibility, hierarchy, limiter, Google-linked refusal |
+| `schema-parity.test.ts`    | —    | TypeScript `Database` tables/views/functions named against live catalog |
+| `fix-record-ledgers.test.ts` | —  | `fixPlayerRecord` rebuilds rivalries/partnerships via `refresh_cross_session_stats` |
+| `held-swap-queue-status.test.ts` | — | Live swap against a held draft does not leave the body `waiting` |
+| `clear-unpublished-held.test.ts` | — | Cap-reset / clear unpublished must not unseat a playing body |
+| `back-to-back-freshness.test.ts` | — | Consecutive-opponent freshness against a real engine run |
+| `preauth-oracles.test.ts`  | —    | PIN / co-join limiter oracles refuse and drain |
+| `two-club-concurrency.test.ts` | — | Two clubs' engines do not share process-local locks as tenancy isolation |
 
-#### The migration set must replay from scratch (2026-07-22)
+#### The migration set must replay from scratch
 
 The integration job had never once been green, because `supabase db reset`
 produced a database that did not match production. Much of production was built
@@ -2320,8 +2509,9 @@ outside a request scope — 29 failures once the suite could run at all.
 `tests/integration/setup.ts` stubs it, and the stub **runs** the callback: the
 call sites are not all push notifications (the seven in `queue.ts` wrap
 `runEngineForSession`), so a no-op silently skips draft regeneration. Running it
-is safe for the push sites because `pushToPlayers` returns `{sent:0,errors:0}`
-when VAPID keys are unset (one warning, no stack per `after()` slot).
+is safe for the push sites because `pushToPlayers` swallows its own errors and
+returns as soon as `ensureVapid()` throws, which it does wherever VAPID keys are
+unset.
 
 Real `after()` work outlives the action that scheduled it, so the in-flight
 promise is registered with `tests/integration/helpers/after-queue.ts` and
@@ -2360,24 +2550,36 @@ in that test is silently skipped as already in-flight. Such a test must
 src/
   app/
     actions/
-      auth.ts          # signInAnonymously, signOut, playerLogOut, reconnectPlayer, getCurrentProfile
-      dev.ts           # Dev-only actions (seed data, reset state)
-      h2h.ts           # getH2HRecord — calls get_h2h_record RPC
-      leaderboard.ts   # getSessionLeaderboard, getAllTimeLeaderboard, getPlayerStats
-      _shared.ts       # getAuthenticatedUser(), isSessionOrganizer() — used by all organizer actions
-      match-lifecycle.ts # submitMatchScore, endMatchAction, cancelMatchAction, updateMatchDetails,
-                       #   createManualMatchAction
-      match-drafts.ts  # clearOnDeckMatch, reorderOnDeckMatches, publishMatchAction,
-                       #   publishAllDraftMatchesAction
-      matchmaking.ts   # callNextMatch, runEngineForSession, runEngineInternal, promoteOnDeckMatchInternal
-      notifications.ts # sendPlayerNotification (Web Push) + session inbox / score-correction actions
-      profile.ts       # updatePlayerSkill, getPlayerPin, resetPlayerPin, updatePlayerPin
-      queue.ts         # joinQueueAction, checkoutPlayer, togglePlayerPause
-      sessions.ts      # createSession, joinAsCoOrganizer, toggleAutoMatchmaking, updateSessionSettings,
-                       #   closeSession (ended_at claim before Wrapped; loser: closeInFlight | alreadyClosed; is_active CAS on the flip)
-      swap-player.ts   # swapPlayerInMatch (bench→deck), swapMatchPlayers (cross-match v2)
-      tv.ts            # getTvSession, getTvMatches — service-role, no auth required
-      wrapped.ts       # dismissWrappedIntro
+      _shared.ts           # getAuthenticatedUser(), isSessionOrganizer() (created_by | session_organizers | club owner/admin)
+      auth.ts              # signInAnonymously, signOut, playerLogOut, reconnectPlayer, getCurrentProfile
+      club-pin-lookup.ts   # listClubMembersForPinLookup, reveal/reset — club-scoped PIN recovery (§3.8)
+      clubs.ts             # createClub, invites, accept, leave, remove, restore, changeMemberRole
+      courts.ts            # add/update/delete court
+      dev.ts               # Dev-only actions (seed data, reset state)
+      fix-player-record.ts # Historical roster correction + ledger rebuild
+      h2h.ts               # getH2HRecord — calls get_h2h_record RPC
+      history.ts           # getMatchHistory / getAllSessionsHistory
+      leaderboard.ts       # getSessionLeaderboard, getAllTimeLeaderboard, getPlayerStats
+      live-match-swap.ts   # Active-court roster correction RPCs
+      match-drafts.ts      # clearOnDeckMatch, reorderOnDeckMatches, publishMatchAction,
+                           #   publishAllDraftMatchesAction, clearUnpublishedDraftsAction
+      match-events.ts      # getMatchEvents (provenance timeline)
+      match-lifecycle.ts   # submitMatchScore, endMatchAction, cancelMatchAction, updateMatchDetails,
+                           #   createManualMatchAction
+      matchmaking.ts       # callNextMatch, runEngineForSession, runEngineInternal, promoteOnDeckMatchInternal
+      notifications.ts     # sendPlayerNotification (Web Push) + session inbox / score-correction actions
+      oauth.ts             # signInWithGoogle, linkWithGoogle
+      profile.ts           # updatePlayerSkill, getPlayerPin, resetPlayerPin, updatePlayerPin
+      queue.ts             # joinQueueAction, checkoutPlayer, togglePlayerPause
+      registration.ts      # completeRegistration / join-queue after PIN
+      rename.ts            # rename availability ladder + commit
+      repeat-pairing.ts    # Manual-match repeat-pair probe
+      sessions.ts          # createSession, joinAsCoOrganizer, toggleAutoMatchmaking, updateSessionSettings,
+                           #   closeSession (ended_at claim before Wrapped; loser: closeInFlight | alreadyClosed; is_active CAS on the flip)
+      swap-player.ts       # swapPlayerInMatch (bench→deck), swapMatchPlayers (cross-match v2)
+      tv.ts                # getTvSession, getTvMatches — service-role, no auth required
+      upcoming-match.ts    # getUpcomingHeldDraft
+      wrapped.ts           # dismissWrappedIntro
 
     leaderboard/
       page.tsx                   # All-time leaderboard
@@ -2394,16 +2596,29 @@ src/
 
     play/
       page.tsx                   # Player lobby — session list
+      [sessionId]/page.tsx       # Player view (legacy; club path is /c/[slug]/play/[sessionId])
       join/page.tsx              # Legacy QR shim — /play/join?session= → /j/[sessionId]
       join/[sessionId]/page.tsx  # Legacy path alias — /play/join/[id] → /j/[id]
     j/[sessionId]/page.tsx       # Short share / QR join URL (path-based, OG tags, no query string)
-      [sessionId]/page.tsx       # Player view route
 
     sandbox/                     # Dev-only UI preview pages (env-gated)
       active-courts-grid/page.tsx
+      courtside-chrome/page.tsx
       dashboard-cards/page.tsx
+      flame-preview/page.tsx
+      held-draft-card/page.tsx
       match-origin/page.tsx
+      organizer-center-alert/page.tsx
+      organizer-header/page.tsx
       player-alert/page.tsx
+      streak-preview/page.tsx
+
+    o/[token]/page.tsx           # Co-organizer QR admit (`co_organizer_invite_token`)
+    welcome/page.tsx             # No-club landing
+    rename/page.tsx              # Duplicate-name / Google name-confirm gate
+    clubs/page.tsx               # Club picker
+    clubs/new/page.tsx           # Create club
+    clubs/join/page.tsx          # Consume invite token
 
     tv/
       [sessionId]/page.tsx       # TV scoreboard (server component initial fetch)
@@ -2417,10 +2632,11 @@ src/
       [sessionId]/[playerId]/page.tsx         # Wrapped awards page
 
     globals.css                  # Design tokens, keyframes, reduced-motion
-    layout.tsx                   # Root layout — font, theme provider, Serwist
+    layout.tsx                   # Root layout — font, theme provider, SW register
     manifest.ts                  # PWA web app manifest
     page.tsx                     # Root — auto-routes authenticated users to active session
-    middleware.ts                # Next.js middleware — auth session refresh
+
+  middleware.ts                    # Next.js middleware at src/middleware.ts — auth session refresh + join-path repair
 
   components/
     organizer/
@@ -2431,7 +2647,7 @@ src/
       active-courts.tsx          # Court cards, TeamsGrid, ScoreModal trigger, CourtTimeAlert
       on-deck-panel.tsx          # Pending match cards, swap flow, publish controls, H2HStrip
       score-modal.tsx            # Score entry dialog (single / best-of-3 / best-of-5)
-      queue-control.tsx          # Player queue table, manual match creation, pause, dnd-kit; List/By-Skill view toggle; idle-only organizer Join Queue nudge
+      queue-control.tsx          # Player queue table, manual match creation, pause, dnd-kit; List/By-Skill view toggle
       queue-skill-groups.tsx     # "By Skill" queue lens — waiting players grouped by tier (Adv→Beg), longest-wait-first
       organizer-center-alert.tsx # Large centered dismissible leave / pause / score-correction card
       organizer-notice-inbox.tsx # Header bell + session notice list (center-then-inbox)
@@ -2443,13 +2659,26 @@ src/
       swap-sheet.tsx             # Radix Sheet — bench player selection for bench→deck swap
       swap-floating-bar.tsx      # Floating cross-match swap picker bar (Tap-to-Swap v2)
       match-roster.tsx           # TeamsGrid component — team identity dots + player pills
-      match-origin-tag.tsx       # auto / manual / modified badge
+      match-origin-tag.tsx       # final_classification badge (silent auto_clean; Manual / Held + · Edited)
+      live-swap-sheet.tsx        # Active-court roster correction
+      courtside-chrome.tsx       # Slow-net / offline mutation chrome
+      co-organizer-share-dialog.tsx # `/o/[token]` QR
+      draft-cap-popover.tsx      # Dynamic / 1–5 cap override
+      match-event-timeline.tsx   # Provenance event list
+      repeat-marker.tsx          # Repeat-pair chip on the manual builder
+      repeat-pair-details.tsx    # Repeat-pair breakdown
       share-session-dialog.tsx   # QR code + copy link dialog for organizer
       dashboard-cards-preview.tsx # Sandbox preview component
       dev-tools.tsx              # Dev tools panel — env-gated (development only)
       court-card.tsx             # CourtCard — extracted from active-courts.tsx
       sortable-card.tsx          # SortableCard, OverlayCard, CapSaturationNotice, HeldBadge, ReuseBadge — from on-deck-panel.tsx
       edit-match-dialog.tsx      # Score correction + revert-to-active — extracted from match-history-panel.tsx
+    clubs/
+      club-admin-panel.tsx       # /c/[slug]/admin roster + PIN lookup
+      club-pin-lookup-sheet.tsx  # Organizer Find PIN sheet
+      club-pin-reveal-controls.tsx # 15s auto-hide reveal/copy/reset
+      club-switcher.tsx          # Multi-club sticky switcher
+      club-list.tsx / create-club-form.tsx / join-club-panel.tsx / club-chrome-nav.tsx / club-join-toast.tsx
 
     player/
       player-dashboard.tsx       # Player view shell (My Status, Live Courts, Waitlist tabs)
@@ -2506,12 +2735,15 @@ src/
 
   hooks/
     use-organizer-data.ts        # Composer over 4 sub-hooks + freshness layer (tab-wake/reconnect re-sync, 45s wait-time poll); takes currentUserId (co-organizer toast suppression)
+    use-organizer-dashboard.ts   # Dashboard chrome (tabs, auto-publish, courtside timeout)
     use-organizer-courts.ts      # Court state, courtsRef, court CRUD + updateTimeLimit
     use-organizer-queue.ts       # Queue state, profiles, pause/remove, realtime subs
     use-organizer-matches.ts     # Match enrichment, all match + swap actions, realtime subs
     use-organizer-session.ts     # Live session, realtimeConnected, capSaturation, broadcast
     use-enriched-matches.ts      # Shared enrichment hook (organizer + player); includeDrafts param
     use-session-data.ts          # Player-side read-only session state
+    use-session-closed-watcher.ts # Redirect on session_closed
+    use-session-completed-players.ts # Fix-record incoming-player list
     use-queue.ts                 # Player's own queue entry + join/leave
     use-player-match.ts          # Player's current match assignment
     use-h2h.ts                   # H2H record fetch + cache
@@ -2519,10 +2751,19 @@ src/
     use-match-alerts.ts          # Player match alert state (on-deck + playing)
     use-match-history.ts         # Completed + cancelled match history with realtime refresh
     use-swap-state.ts            # Tap-to-Swap state machine; Layer 2 race guard; bench + direct swap
-    use-score-form.ts            # Shared score input state (player + organizer); enforces 0–30 range
+    use-live-match-swap.ts       # Active-court swap sheet state
+    use-fix-record.ts            # Historical roster correction sheet
+    use-repeat-pairing.ts / use-pair-counts.ts
+    use-score-form.ts            # Shared score input state (player + organizer); enforces 0–MAX_BADMINTON_SCORE (31)
+    use-score-input.ts           # Thin wrapper around useScoreForm for player submit
+    use-edit-match.ts            # Organizer score correction / revert
     use-organizer-broadcast.ts   # Server broadcast listener (organizer_intervention, session_closed)
     use-organizer-alerts.ts      # Inbox hydrate + centered interrupts (leave, checkout, pause, score)
     use-visibility-refresh.ts    # Re-fetch on tab focus / app foreground
+    use-auth-recovery-refetch.ts # Reached through use-session-data
+    use-flip-list.ts             # FLIP animation baseline
+    use-tv-board.ts              # TV scoreboard client
+    use-club-slug.ts             # Path slug for /c/[clubSlug] clients
 
   lib/
     matchmaking-core.ts          # Pure: computePriorityScore, scoreCandidates, buildCombinationGroup,
@@ -2537,17 +2778,32 @@ src/
     wrapped-awards.ts            # AWARD_META record — all award slugs with emoji/title/subtitle/rarity
     broadcast.ts                 # Server-side REST broadcast helpers (fire-and-forget)
     organizer-alerts.ts          # Pure pause-bucket math + center-alert queue helpers
-    organizer-join-queue.ts      # Pure: shouldShowOrganizerJoinQueue — idle-only Match Control CTA
     session-notifications.ts     # Inbox copy, unread rules, upsert, interrupt, center-queue cap
     session-notice-write.ts      # server-only emit / close-pending (not public Server Actions)
     realtime.ts                  # Supabase channel subscriptions (courts, queue, matches, etc.)
     validate.ts                  # isValidUUID — type-narrowing UUID guard for all server actions
     utils.ts                     # cn(), createUnknownProfile(id) — fallback profile for unknown player IDs
+    clubs.ts / club-paths.ts / club-slug.ts / club-permissions.ts / platform.ts
+    club-pin-lookup-types.ts     # PIN-lookup result types (not a "use server" module)
+    match-session-binding.ts     # allMatchesInSession — security predicate, not a server-action export
+    courtside-action.ts          # Slow-net / offline organizer mutation wrapper
+    co-organizer-invite.ts / resolve-co-organizer-invite.ts
+    rename-gate.ts / rename-decision.ts / normalize-name.ts / dup-name.ts / oauth-name.ts
+    oauth-provision.ts / oauth-merge.ts / oauth-guest-merge.ts
+    safe-next.ts                 # Open-redirect sanitiser
+    pin.ts / month.ts / client-ip.ts / trailing-debounce.ts / fonts.ts
+    draft-strip.ts / cancel-restore.ts / closer-toast.ts / idle-score-modal.ts
+    score-attribution.ts / match-event-copy.ts / match-history-filter.ts
+    repeat-pairing.ts / repeat-pairing-copy.ts / registration-analytics.ts
+    rpc-utils.ts                 # isRpcNotFound — must stay out of "use server" modules
     notifications/
       push-client.ts             # Browser-side push subscription registration
+      push-server.ts             # Server-side Web Push send
       audio.ts                   # In-app notification audio (louder on Android)
     schemas/
-      auth.ts                    # Zod schema for displayName (3–30 chars, letters/numbers/spaces)
+      auth.ts                    # Zod schema for displayName
+      match.ts                   # scoreSchema — canonical 0–MAX_BADMINTON_SCORE + no-draw refine
+      sessions.ts                # Session create/update Zod schemas
 
   types/
     database.ts                  # All DB types (type aliases only — NOT interfaces)
@@ -2567,7 +2823,9 @@ tests/
     early-diversity.test.ts      # Fresh-first scoring (ED-SC), equal opponent-weight tripwire (ED-OPP), deriveReuseNotice (ED-RN)
     session-simulation.test.ts   # Multi-round simulations (30-player, diversity saturation)
     queue-actions.test.ts        # Queue join/leave/ghost-requeue guards
-    match-origin-tracking.test.ts # origin enum transitions and stickiness
+    match-origin-tracking.test.ts # createManualMatchAction stamps p_origin: "manual" on the RPC
+    club-pin-lookup.test.ts      # Club-scoped PIN reveal/reset gates + limiter
+    use-server-exports.test.ts   # "use server" export whitelist
     use-score-form.test.ts       # Score validation boundaries (SF-1–8); clearError regression pin
     use-swap-state.test.ts       # Swap state machine (SS-1–10); undo arg reversal pin (SS-7)
     use-match-history.test.ts    # Match history enrichment (MH-1–9); createUnknownProfile fallback
@@ -2595,6 +2853,9 @@ tests/
     scenario-m-player-queue.spec.ts       # Join queue, see position number
     scenario-n-leaderboard.spec.ts        # Leaderboard tab (player + organizer)
     scenario-o-player-scoring.spec.ts     # In-progress score input + submission
+    scenario-p-repeat-pairing.spec.ts     # Manual-match repeat-pair warning
+    scenario-q-hidden-sessions.spec.ts    # is_hidden sessions stay off human lists
+    scenario-r-resilience.spec.ts         # Tab-wake / reconnect recovery
     scenario-s-share-join-links.spec.ts   # Path-based /j/ share URL, encoded-query repair, OG, framing, copy link
   helpers/
     teardown.ts                  # resetSandboxSession(), seedSession()
@@ -2611,10 +2872,10 @@ scripts/
 backups/
   run_backup.py                  # Stdlib-only Supabase backup — run anytime with python3
 
-supabase/migrations/             # Chronological Postgres migrations (20260417 → 20260705)
+supabase/migrations/             # Chronological Postgres migrations. Prod stamps in MEMORY.md; filenames drift — compare by name suffix.
 
 next.config.ts                   # Security headers (CSP/HSTS/XFO, all routes) + permanent /c/legacy → /c/chillax redirect
-MEMORY.md                        # Architectural index (dense LLM reference — read before coding)
+MEMORY.md                        # Current state only (open items, migration ledger). Not an architecture index.
 APP_MANIFEST.md                  # This file — the living document
 ```
 
@@ -2653,7 +2914,7 @@ APP_MANIFEST.md                  # This file — the living document
 29. **A green helper suite proves nothing about reachability** — every cross-court helper had coverage while the feature produced 0 held drafts, because no test asserted the engine ever took the branch. When a trigger lives inside a server action, extract the predicate so it can be tested (`wantsFresherFour`), and assert the branch is taken end-to-end (`CC-REACH-1`). Related trap: `getEffectiveLookback` scales with pool size, so calling `runAlgorithm` with a hand-built 4-player pool silently collapses the diversity window to 2 — re-check diversity against the caller's real pool.
 30. **ESLint flat config does NOT read `.gitignore`** — anything generated must be listed in `globalIgnores` in `eslint.config.mjs` or eslint lints it. Left unlisted, build output + `.astro` type caches + `coverage/` + a stale `.claude/worktrees` checkout produced 47 of 62 errors and ~2,700 of 2,744 warnings — noise that hid the real findings. The test for adding a path: **if git does not track it, a fix there cannot survive the next build.** `.agents/**` is the one entry that breaks that rule and is justified separately (vendored third-party skill, 0 errors / 95 warnings). Keep the globs anchored per sub-project (`digital-twin/dist/**`, not `**/dist/**`) so a future hand-written `dist` is not silently skipped. **Related:** the root `tsconfig.json` `exclude`s `digital-twin` and `marketing-site`, so `npx tsc --noEmit` does **not** typecheck them — run `npx tsc --noEmit -p tsconfig.json` inside the sub-project separately.
 31. **The organizer's "New" draft chip detects its edge during RENDER, not in an effect** — `organizer-dashboard.tsx` compares `prevDraftCount` to `draftMatches.length` in the render body (React's sanctioned adjust-state-on-changed-value pattern) and sets a `draftNotice` object; the toast effect keys on **that object's identity**, not on the count. This is deliberate and load-bearing in two ways. (a) The previous version keyed the effect on `[draftMatches.length]`, so its cleanup ran before *every* re-run and cleared the 3 s reset timer without resetting the flag — two drafts arriving as two realtime INSERTs stranded the chip lit permanently. (b) A fresh object per edge is what re-arms the toast on a rapid 0→n→0→n, which a count comparison would miss when both edges have the same count. Do not "simplify" this to a memoized value or a count check.
-32. **`RED_ZONE_SCORE_FLOOR` is an ADDEND, not a floor — never test `priorityScore >= RED_ZONE_SCORE_FLOOR`** — Tier 2 returns `1000 + wait − games × 8`, so any Red-Zone player with `games × 8 > wait` scores *below* 1000 (wait 22 / 3 games → 998; and wait 30 / 5 games → 990, because `HARD_CAP_GAMES_CEILING` drops them out of Tier 3 into Tier 2). Call **`isRedZonePlayer()`**. This one is a repeat offender: five separate call sites believed the equivalence, the constant's own doc comment asserted it, and it under-reported the Red Zone on 20 of 318 sampled production matches (§3.34). The same trap generalises — a score that *encodes* a tier is not a test *for* that tier the moment any other term can move it.
+32. **`RED_ZONE_SCORE_FLOOR` is an ADDEND, not a floor — never test `priorityScore >= RED_ZONE_SCORE_FLOOR`** — Tier 2 returns `1000 + wait − games × 8`, so any Red-Zone player with `games × 8 > wait` scores *below* 1000 (wait 22 / 3 games → 998; and wait 30 / 5 games → 990, because `HARD_CAP_GAMES_CEILING` drops them out of Tier 3 into Tier 2). Call **`isRedZonePlayer()`**. This one is a repeat offender: five separate call sites believed the equivalence, the constant's own doc comment asserted it, and it under-reported the Red Zone on 20 of 318 sampled production matches ([docs/incidents/2026-08-12-isredzoneplayer.md](docs/incidents/2026-08-12-isredzoneplayer.md)). The same trap generalises — a score that *encodes* a tier is not a test *for* that tier the moment any other term can move it.
 
 ---
 
@@ -2667,19 +2928,28 @@ APP_MANIFEST.md                  # This file — the living document
 
 A self-contained, interactive documentation site that visually explains every architectural layer of this codebase. Auto-regenerates `src/data/manifest.json` from live host-app source files via a watched extraction pipeline. Intended as onboarding infrastructure for new contributors and a permanent architectural reference.
 
-### Pages (all live as of 2026-05-09)
+### Pages
 
-| Route         | Phase | What it contains                                                                                                            |
-| ------------- | ----- | --------------------------------------------------------------------------------------------------------------------------- |
-| `/`           | 1     | Hero, stats, Mermaid system-overview diagram, 7-step onboarding guide, StartHereRail                                        |
-| `/database`   | 2     | All 11 tables, 6 enums, 5 views, 14 RPCs with column-level notes                                                            |
-| `/actions`    | 3     | 13 action files × exported functions; curated annotations; VS Code deep links                                               |
-| `/engine`     | 4     | `runEngineInternal` Mermaid flowchart; interactive priority calculator; partnership-cap visualizer; TOCTOU sequence diagram |
-| `/realtime`   | 5     | 7-channel map; ref-callback pattern side-by-side Shiki diff; race-condition demo (vanilla JS)                               |
-| `/components` | 6     | D3 force-directed graph (33 nodes, 43 edges, 4 edge types); node inspector side drawer                                      |
-| `/flows`      | 7     | 11 Mermaid sequence traces with scrubber + cross-links; Mermaid re-rendered via `window.__mermaid`                          |
-| `/glossary`   | 8     | 27 curated gotchas (sourced from this file §9); severity + category filters; Pagefind-indexed                               |
-| `/about`      | —     | Plain-English product overview                                                                                              |
+| Route               | What it contains |
+| ------------------- | ---------------- |
+| `/`                 | Hero, stats, Mermaid system-overview, onboarding rail |
+| `/database`         | Tables, enums, views, RPCs extracted from host `src/types/database.ts` |
+| `/schema-drift`     | Live vs TypeScript column/nullability drift |
+| `/rls`              | Policy catalogue |
+| `/migrations`       | Migration timeline |
+| `/actions`          | Host `src/app/actions/*.ts` exports; curated annotations; VS Code deep links |
+| `/action-reference` | Action × table matrix |
+| `/engine`           | `runEngineInternal` flowchart; priority calculator; partnership-cap visualizer; TOCTOU sequence |
+| `/realtime`         | Channel map; ref-callback pattern; race-condition demo |
+| `/state-machines`   | Client state machines |
+| `/components`       | D3 force-directed component graph + inspector |
+| `/flows`            | Mermaid sequence traces with scrubber |
+| `/coverage`         | Test-coverage overlay |
+| `/sandbox`          | Sandbox harness index |
+| `/glossary`         | Curated gotchas (sourced from this file §9); severity + category filters; Pagefind-indexed |
+| `/about`            | Plain-English product overview |
+
+Counts on those pages are whatever `scripts/extract.ts` last wrote into `digital-twin/src/data/manifest.json`. Do not copy them into this file.
 
 ### Key Architecture Decisions
 
@@ -2721,8 +2991,8 @@ npx tsx scripts/extract.ts  # One-shot extraction
 
 > **STATUS: ✅ SHIPPED.** Merged to `main` as `f3aae17` (2026-07-02) and deployed; the schema was
 > already live on prod (Phase 0 + Legacy backfill). The platform-owner model followed on 2026-07-05
-> (`1bd4769`, deployed + prod-verified). The full design lives in `MULTI_TENANT_PLAN.md`
-> + `MULTI_TENANT_PHASE2_PLAN.md`; this is the architecture summary.
+> (`1bd4769`, deployed + prod-verified). The shipped design notes live in `docs/archive/MULTI_TENANT_PLAN.md`
+> + `docs/archive/MULTI_TENANT_PHASE2_PLAN.md`; this section is the architecture summary.
 >
 > ⚠️ This block read *"NOT merged to main, app NOT deployed"* until 2026-08-12 — six weeks after it
 > shipped. A status line in a long-lived architecture doc goes stale silently, because nothing that
@@ -2753,12 +3023,20 @@ client components self-resolve the slug from the path via `useClubSlug`). Route 
 `/admin`) · `(full)` = member-gated, no chrome (full-screen `play`/`organizer` dashboards) · **public**
 (no gate): `tv`, `join`. Each session route cross-checks `session.club_id === club.id` (404 on mismatch). The organizer session route additionally bounces a **closed** session (`!session.is_active`) to the club lobby (`clubBase(slug)`, PR #16) — the command center is a live-only control surface, mirroring the player dashboard's own `!is_active` guard.
 
+**Club admin roster + PIN lookup.** `/c/[clubSlug]/admin` (`ClubAdminPanel`, owner/admin gated) lists every
+member — active and soft-removed — with role controls, a normalized client-side search, skill / needs-rename
+chips, and (for PIN-eligible rows the viewer may manage) the shared `ClubPinRevealControls`. `getClubMembers`
+pages the roster past the PostgREST 1,000-row cap and selects `skill_level` / `needs_rename` but never `pin`.
+The organizer command center shows its Find PIN sheet only for a club admin (`canLookupClubPins`). The whole
+club-scoped authority, its eligibility and Google/limiter rules are in §3.8 "Club PIN lookup (owner/admin
+recovery)".
+
 **ADD-and-redirect migration.** New club routes re-use the existing PlayerDashboard / OrganizerDashboard /
 TvBoard / LoginForm. Legacy `/play/[id]` + `/organizer/[id]` became thin resolve-and-redirect shims (308 →
 `/c/<slug>/…`) that enroll the requester **only on a real participation signal** (see the gate below — they
 originally enrolled anyone, which was tenancy audit #5). Public boards
 (`/tv/[id]`, `/leaderboard/[id]`, `/play/join`) stay at root, shareable — **and**, mirroring the TV board,
-also get a club-namespaced convenience variant for in-app nav (§11.4 for Wrapped's).
+also get a club-namespaced convenience variant for in-app nav (Wrapped: `/c/[clubSlug]/wrapped/[sessionId]/[playerId]`; write-up [docs/incidents/2026-07-02-club-scoped-wrapped-route.md](docs/incidents/2026-07-02-club-scoped-wrapped-route.md)).
 
 > **The shim auto-enroll is GATED as of PR3 (tenancy audit #5).** It originally enrolled *any* logged-in
 > visitor — "same philosophy as QR-join" — which quietly made a bare session UUID a self-service membership
@@ -2902,3 +3180,4 @@ rule against a changelog at the end. They are now in `docs/incidents/` with the 
 | 3.43 | 2026-08-16 | [3.43 Organizer notice inbox + player score correction](docs/incidents/2026-08-16-organizer-notice-inbox-player-score-correction.md) |
 | 3.44 | 2026-08-18 | [3.44 The audit trail nobody could read, and the four ways a test can be green without being a test](docs/incidents/2026-08-18-the-audit-trail-nobody-could-read-and-the-four-ways-a-test-c.md) |
 | 3.45 | 2026-08-21 | [3.45 Four defects the green suites never named](docs/incidents/2026-08-21-four-defects-the-green-suites-never-named.md) |
+
