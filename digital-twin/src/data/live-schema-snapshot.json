@@ -1,193 +1,1331 @@
 {
-  "_note": "Point-in-time snapshot of the LIVE Supabase public schema, captured via MCP introspection (information_schema + pg_policies). Consumed by extract.ts to compute schema drift vs the TypeScript types in src/types/database.ts, and to power the RLS Policy Explorer. Re-capture by re-running the introspection queries when the schema changes.",
-  "capturedAt": "2026-06-05",
+  "_note": "Point-in-time snapshot of the live Supabase public schema. Generated via Supabase MCP execute_sql (json_build_object) or capture-schema-snapshot.ts against DATABASE_URL.",
+  "capturedAt": "2026-12-26",
   "tables": {
+    "club_invites": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ],
+      [
+        "token",
+        "text",
+        false
+      ],
+      [
+        "role",
+        "text",
+        false
+      ],
+      [
+        "created_by",
+        "uuid",
+        true
+      ],
+      [
+        "consumed_by",
+        "uuid",
+        true
+      ],
+      [
+        "consumed_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "expires_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "club_members": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "role",
+        "text",
+        false
+      ],
+      [
+        "is_active",
+        "bool",
+        false
+      ],
+      [
+        "invited_by",
+        "uuid",
+        true
+      ],
+      [
+        "joined_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "deactivation_kind",
+        "text",
+        true
+      ]
+    ],
+    "club_milestones": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ],
+      [
+        "milestone",
+        "text",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        true
+      ],
+      [
+        "achieved_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "club_pin_lookups": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ],
+      [
+        "actor_user_id",
+        "uuid",
+        false
+      ],
+      [
+        "target_player_id",
+        "uuid",
+        false
+      ],
+      [
+        "kind",
+        "text",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "clubs": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "name",
+        "text",
+        false
+      ],
+      [
+        "slug",
+        "text",
+        false
+      ],
+      [
+        "created_by",
+        "uuid",
+        false
+      ],
+      [
+        "is_active",
+        "bool",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "co_organizer_join_attempts": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "user_id",
+        "uuid",
+        true
+      ],
+      [
+        "ip",
+        "text",
+        true
+      ],
+      [
+        "succeeded",
+        "bool",
+        false
+      ],
+      [
+        "attempted_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "scope",
+        "text",
+        false
+      ],
+      [
+        "subject",
+        "text",
+        true
+      ]
+    ],
     "courts": [
-      ["id", "uuid", false],
-      ["session_id", "uuid", false],
-      ["name", "text", false],
-      ["status", "court_status", false],
-      ["created_at", "timestamptz", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "name",
+        "text",
+        false
+      ],
+      [
+        "status",
+        "court_status",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "engine_events": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "kind",
+        "text",
+        false
+      ],
+      [
+        "match_id",
+        "uuid",
+        true
+      ],
+      [
+        "payload",
+        "jsonb",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
     ],
     "identity_migrations": [
-      ["id", "uuid", false],
-      ["old_id", "uuid", false],
-      ["new_id", "uuid", false],
-      ["display_name", "text", false],
-      ["migrated_at", "timestamptz", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "old_id",
+        "uuid",
+        false
+      ],
+      [
+        "new_id",
+        "uuid",
+        false
+      ],
+      [
+        "display_name",
+        "text",
+        false
+      ],
+      [
+        "migrated_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "leaderboard_refresh_state": [
+      [
+        "id",
+        "bool",
+        false
+      ],
+      [
+        "last_refreshed_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "match_events": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "match_id",
+        "uuid",
+        true
+      ],
+      [
+        "session_id",
+        "uuid",
+        true
+      ],
+      [
+        "match_id_snapshot",
+        "uuid",
+        false
+      ],
+      [
+        "session_id_snapshot",
+        "uuid",
+        false
+      ],
+      [
+        "seq",
+        "int4",
+        false
+      ],
+      [
+        "event_type",
+        "text",
+        false
+      ],
+      [
+        "phase",
+        "text",
+        false
+      ],
+      [
+        "actor_type",
+        "text",
+        false
+      ],
+      [
+        "actor_id",
+        "uuid",
+        true
+      ],
+      [
+        "actor_name",
+        "text",
+        true
+      ],
+      [
+        "correlation_id",
+        "uuid",
+        true
+      ],
+      [
+        "reverses_event_id",
+        "uuid",
+        true
+      ],
+      [
+        "movements",
+        "jsonb",
+        false
+      ],
+      [
+        "payload",
+        "jsonb",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
     ],
     "match_games": [
-      ["id", "uuid", false],
-      ["match_id", "uuid", false],
-      ["game_number", "integer", false],
-      ["team_a_score", "integer", false],
-      ["team_b_score", "integer", false],
-      ["completed_at", "timestamptz", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "match_id",
+        "uuid",
+        false
+      ],
+      [
+        "game_number",
+        "int4",
+        false
+      ],
+      [
+        "team_a_score",
+        "int4",
+        false
+      ],
+      [
+        "team_b_score",
+        "int4",
+        false
+      ],
+      [
+        "completed_at",
+        "timestamptz",
+        false
+      ]
     ],
     "match_players": [
-      ["id", "uuid", false],
-      ["match_id", "uuid", false],
-      ["player_id", "uuid", false],
-      ["team", "character", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "match_id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "team",
+        "bpchar",
+        false
+      ]
     ],
     "matches": [
-      ["id", "uuid", false],
-      ["session_id", "uuid", false],
-      ["court_id", "uuid", true],
-      ["status", "match_status", false],
-      ["team_a_score", "integer", true],
-      ["team_b_score", "integer", true],
-      ["created_at", "timestamptz", false],
-      ["started_at", "timestamptz", true],
-      ["completed_at", "timestamptz", true],
-      ["is_mixed_level", "boolean", false],
-      ["sort_order", "integer", true],
-      ["origin", "match_origin", false],
-      ["is_published", "boolean", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "court_id",
+        "uuid",
+        true
+      ],
+      [
+        "status",
+        "match_status",
+        false
+      ],
+      [
+        "team_a_score",
+        "int4",
+        true
+      ],
+      [
+        "team_b_score",
+        "int4",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "started_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "completed_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "is_mixed_level",
+        "bool",
+        false
+      ],
+      [
+        "sort_order",
+        "int4",
+        true
+      ],
+      [
+        "is_published",
+        "bool",
+        false
+      ],
+      [
+        "pulled_player_ids",
+        "_uuid",
+        false
+      ],
+      [
+        "pulled_from_match_id",
+        "uuid",
+        true
+      ],
+      [
+        "held_ready_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "is_held",
+        "bool",
+        true
+      ],
+      [
+        "created_method",
+        "text",
+        false
+      ],
+      [
+        "modification_count",
+        "int4",
+        false
+      ],
+      [
+        "provenance_backfilled",
+        "bool",
+        false
+      ],
+      [
+        "final_classification",
+        "text",
+        true
+      ]
     ],
     "player_partnerships": [
-      ["player_id", "uuid", false],
-      ["partner_id", "uuid", false],
-      ["games_together", "integer", false],
-      ["wins_together", "integer", false],
-      ["losses_together", "integer", false],
-      ["sessions_together", "integer", false],
-      ["last_session_id", "uuid", true],
-      ["last_played_at", "timestamptz", true],
-      ["updated_at", "timestamptz", false]
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "partner_id",
+        "uuid",
+        false
+      ],
+      [
+        "games_together",
+        "int4",
+        false
+      ],
+      [
+        "wins_together",
+        "int4",
+        false
+      ],
+      [
+        "losses_together",
+        "int4",
+        false
+      ],
+      [
+        "sessions_together",
+        "int4",
+        false
+      ],
+      [
+        "last_session_id",
+        "uuid",
+        true
+      ],
+      [
+        "last_played_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ]
+    ],
+    "player_partnerships_prerebuild_20260812": [
+      [
+        "player_id",
+        "uuid",
+        true
+      ],
+      [
+        "partner_id",
+        "uuid",
+        true
+      ],
+      [
+        "games_together",
+        "int4",
+        true
+      ],
+      [
+        "wins_together",
+        "int4",
+        true
+      ],
+      [
+        "losses_together",
+        "int4",
+        true
+      ],
+      [
+        "sessions_together",
+        "int4",
+        true
+      ],
+      [
+        "last_session_id",
+        "uuid",
+        true
+      ],
+      [
+        "last_played_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "club_id",
+        "uuid",
+        true
+      ]
+    ],
+    "player_renames": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "old_name",
+        "text",
+        true
+      ],
+      [
+        "new_name",
+        "text",
+        false
+      ],
+      [
+        "reason",
+        "text",
+        false
+      ],
+      [
+        "actor_user_id",
+        "uuid",
+        true
+      ],
+      [
+        "session_id",
+        "uuid",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
     ],
     "player_rivalries": [
-      ["player_id", "uuid", false],
-      ["rival_id", "uuid", false],
-      ["wins_vs", "integer", false],
-      ["losses_vs", "integer", false],
-      ["sessions_faced", "integer", false],
-      ["last_session_id", "uuid", true],
-      ["last_faced_at", "timestamptz", true],
-      ["updated_at", "timestamptz", false]
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "rival_id",
+        "uuid",
+        false
+      ],
+      [
+        "wins_vs",
+        "int4",
+        false
+      ],
+      [
+        "losses_vs",
+        "int4",
+        false
+      ],
+      [
+        "sessions_faced",
+        "int4",
+        false
+      ],
+      [
+        "last_session_id",
+        "uuid",
+        true
+      ],
+      [
+        "last_faced_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ]
+    ],
+    "player_rivalries_prerebuild_20260812": [
+      [
+        "player_id",
+        "uuid",
+        true
+      ],
+      [
+        "rival_id",
+        "uuid",
+        true
+      ],
+      [
+        "wins_vs",
+        "int4",
+        true
+      ],
+      [
+        "losses_vs",
+        "int4",
+        true
+      ],
+      [
+        "sessions_faced",
+        "int4",
+        true
+      ],
+      [
+        "last_session_id",
+        "uuid",
+        true
+      ],
+      [
+        "last_faced_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "club_id",
+        "uuid",
+        true
+      ]
     ],
     "profiles": [
-      ["id", "uuid", false],
-      ["display_name", "text", false],
-      ["skill_level", "skill_level", false],
-      ["created_at", "timestamptz", false],
-      ["updated_at", "timestamptz", false],
-      ["pin", "text", true],
-      ["vip_tag", "text", true],
-      ["vip_theme", "text", true]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "display_name",
+        "text",
+        false
+      ],
+      [
+        "skill_level",
+        "skill_level",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "pin",
+        "text",
+        true
+      ],
+      [
+        "vip_tag",
+        "text",
+        true
+      ],
+      [
+        "vip_theme",
+        "text",
+        true
+      ],
+      [
+        "needs_rename",
+        "bool",
+        false
+      ],
+      [
+        "collided_name",
+        "text",
+        true
+      ],
+      [
+        "flagged_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "needs_name_confirm",
+        "bool",
+        false
+      ]
     ],
     "push_subscriptions": [
-      ["id", "uuid", false],
-      ["user_id", "uuid", false],
-      ["endpoint", "text", false],
-      ["p256dh", "text", false],
-      ["auth_key", "text", false],
-      ["user_agent", "text", true],
-      ["created_at", "timestamptz", false],
-      ["updated_at", "timestamptz", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "user_id",
+        "uuid",
+        false
+      ],
+      [
+        "endpoint",
+        "text",
+        false
+      ],
+      [
+        "p256dh",
+        "text",
+        false
+      ],
+      [
+        "auth_key",
+        "text",
+        false
+      ],
+      [
+        "user_agent",
+        "text",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "updated_at",
+        "timestamptz",
+        false
+      ]
     ],
     "queue_entries": [
-      ["id", "uuid", false],
-      ["session_id", "uuid", false],
-      ["player_id", "uuid", false],
-      ["joined_at", "timestamptz", false],
-      ["games_played", "integer", false],
-      ["status", "queue_status", false],
-      ["position", "integer", true],
-      ["created_at", "timestamptz", false],
-      ["is_paused", "boolean", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "joined_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "games_played",
+        "int4",
+        false
+      ],
+      [
+        "status",
+        "queue_status",
+        false
+      ],
+      [
+        "position",
+        "int4",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "is_paused",
+        "bool",
+        false
+      ],
+      [
+        "paused_at",
+        "timestamptz",
+        true
+      ]
+    ],
+    "queue_status_events": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "old_status",
+        "text",
+        true
+      ],
+      [
+        "new_status",
+        "text",
+        false
+      ],
+      [
+        "actor_uid",
+        "uuid",
+        true
+      ],
+      [
+        "changed_at",
+        "timestamptz",
+        false
+      ]
+    ],
+    "session_notifications": [
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "kind",
+        "text",
+        false
+      ],
+      [
+        "status",
+        "text",
+        false
+      ],
+      [
+        "subject_player_id",
+        "uuid",
+        false
+      ],
+      [
+        "match_id",
+        "uuid",
+        true
+      ],
+      [
+        "payload",
+        "jsonb",
+        false
+      ],
+      [
+        "resolved_by",
+        "uuid",
+        true
+      ],
+      [
+        "resolved_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ]
     ],
     "session_organizers": [
-      ["id", "uuid", false],
-      ["session_id", "uuid", false],
-      ["user_id", "uuid", false],
-      ["granted_at", "timestamptz", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "user_id",
+        "uuid",
+        false
+      ],
+      [
+        "granted_at",
+        "timestamptz",
+        false
+      ]
     ],
     "session_wrapped_stats": [
-      ["id", "uuid", false],
-      ["session_id", "uuid", false],
-      ["player_id", "uuid", false],
-      ["computed_at", "timestamptz", false],
-      ["games_played", "integer", false],
-      ["wins", "integer", false],
-      ["losses", "integer", false],
-      ["points_for", "integer", false],
-      ["points_against", "integer", false],
-      ["point_diff", "integer", true],
-      ["win_pct", "numeric", false],
-      ["win_streak", "integer", false],
-      ["session_rank", "integer", true],
-      ["earned_awards", "ARRAY", false],
-      ["award_data", "jsonb", false],
-      ["intro_dismissed_at", "timestamptz", true],
-      ["carry_forward", "jsonb", false]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "session_id",
+        "uuid",
+        false
+      ],
+      [
+        "player_id",
+        "uuid",
+        false
+      ],
+      [
+        "computed_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "games_played",
+        "int4",
+        false
+      ],
+      [
+        "wins",
+        "int4",
+        false
+      ],
+      [
+        "losses",
+        "int4",
+        false
+      ],
+      [
+        "points_for",
+        "int4",
+        false
+      ],
+      [
+        "points_against",
+        "int4",
+        false
+      ],
+      [
+        "point_diff",
+        "int4",
+        true
+      ],
+      [
+        "win_pct",
+        "numeric",
+        false
+      ],
+      [
+        "win_streak",
+        "int4",
+        false
+      ],
+      [
+        "session_rank",
+        "int4",
+        true
+      ],
+      [
+        "earned_awards",
+        "_text",
+        false
+      ],
+      [
+        "award_data",
+        "jsonb",
+        false
+      ],
+      [
+        "intro_dismissed_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "carry_forward",
+        "jsonb",
+        false
+      ]
     ],
     "sessions": [
-      ["id", "uuid", false],
-      ["name", "text", false],
-      ["created_by", "uuid", false],
-      ["organizer_passcode", "text", true],
-      ["scoring", "scoring_format", false],
-      ["is_active", "boolean", false],
-      ["created_at", "timestamptz", false],
-      ["ended_at", "timestamptz", true],
-      ["is_auto_matchmaking_on", "boolean", false],
-      ["court_time_limit_minutes", "integer", true],
-      ["max_auto_drafts_override", "integer", true]
+      [
+        "id",
+        "uuid",
+        false
+      ],
+      [
+        "name",
+        "text",
+        false
+      ],
+      [
+        "created_by",
+        "uuid",
+        false
+      ],
+      [
+        "organizer_passcode",
+        "text",
+        true
+      ],
+      [
+        "scoring",
+        "scoring_format",
+        false
+      ],
+      [
+        "is_active",
+        "bool",
+        false
+      ],
+      [
+        "created_at",
+        "timestamptz",
+        false
+      ],
+      [
+        "ended_at",
+        "timestamptz",
+        true
+      ],
+      [
+        "is_auto_matchmaking_on",
+        "bool",
+        false
+      ],
+      [
+        "court_time_limit_minutes",
+        "int4",
+        true
+      ],
+      [
+        "max_auto_drafts_override",
+        "int4",
+        true
+      ],
+      [
+        "auto_publish",
+        "bool",
+        false
+      ],
+      [
+        "club_id",
+        "uuid",
+        false
+      ],
+      [
+        "is_hidden",
+        "bool",
+        false
+      ],
+      [
+        "co_organizer_invite_token",
+        "text",
+        true
+      ]
     ]
   },
   "views": [
-    "v_match_history",
+    "v_recent_pairings",
     "v_queue_full_with_wait_time",
     "v_queue_with_wait_time",
-    "v_recent_pairings",
+    "v_match_history",
     "v_session_leaderboard",
     "v_alltime_leaderboard_mat"
   ],
   "functions": [
-    "_fix_record_partnership_delta",
-    "checkout_player_cleanup_drafts",
-    "clear_all_unpublished_drafts",
-    "clear_on_deck_match_atomic",
-    "compute_session_wrapped",
-    "create_match_with_players",
-    "elevate_to_organizer",
-    "fix_record_swap_player",
-    "get_alltime_snapshot_before",
-    "get_h2h_record",
-    "get_player_streaks",
-    "handle_new_session",
-    "handle_new_user",
-    "is_any_session_organizer",
-    "is_session_organizer",
-    "join_queue",
-    "lookup_active_session",
-    "migrate_player_identity",
-    "publish_all_drafts",
-    "publish_match",
-    "refresh_alltime_leaderboard",
-    "refresh_cross_session_stats",
-    "rejoin_queue",
+    "is_club_member",
+    "is_match_club_member",
+    "is_session_club_member",
+    "touch_push_subscription_updated_at",
     "remove_player_from_queue_organizer",
+    "club_member_deactivate",
+    "toggle_auto_matchmaking",
+    "club_pin_lookup_record_and_check",
     "revert_match_to_active",
-    "set_updated_at",
+    "club_pin_lookup_read",
+    "club_pin_lookup_reset",
+    "compute_session_wrapped",
     "skill_level_to_int",
+    "publish_all_drafts",
+    "reorder_on_deck_matches",
+    "realtime_topic_session_id",
+    "count_completed_matches_by_session",
+    "rejoin_queue",
+    "handle_new_session",
+    "elevate_to_organizer",
+    "is_session_organizer",
+    "set_updated_at",
+    "handle_new_user",
+    "admit_session_organizer",
+    "clear_all_unpublished_drafts",
+    "apply_queue_status_after_roster_change",
+    "requeue_finished_players",
+    "swap_player_in_match",
+    "get_primary_club_slug",
+    "rename_player_identity",
+    "record_match_event",
+    "_player_name",
+    "create_held_cross_court_match",
     "swap_active_from_ondeck",
+    "auto_publish_match",
+    "lookup_active_session",
+    "refresh_cross_session_stats",
+    "migrate_player_identity",
+    "get_alltime_snapshot_before",
+    "get_leaderboard_months",
+    "log_queue_status_change",
+    "get_h2h_record",
+    "refresh_alltime_leaderboard",
+    "session_access_level",
+    "club_member_set_role",
+    "publish_match",
+    "get_session_leaderboard_public",
+    "auth_attempt_mark_succeeded",
+    "get_player_streaks",
+    "cojoin_record_and_check",
+    "get_monthly_leaderboard",
+    "has_match_access",
+    "merge_guest_play_into_profile",
+    "reconnect_record_and_check",
+    "get_session_player_streaks",
+    "can_read_profile",
+    "create_match_with_players",
+    "fix_record_swap_player",
+    "swap_teams_in_active_match",
+    "clear_on_deck_match_atomic",
+    "checkout_player_cleanup_drafts",
+    "resolve_score_correction",
+    "join_queue",
+    "queue_status_after_roster_change",
     "swap_match_players",
     "swap_player_in_active_match",
-    "swap_player_in_match",
-    "swap_teams_in_active_match",
-    "toggle_auto_matchmaking",
-    "touch_push_subscription_updated_at",
-    "undo_swap_active_from_ondeck"
+    "undo_swap_active_from_ondeck",
+    "complete_match_with_score",
+    "start_match_on_court"
   ],
   "policies": [
+    {
+      "table": "club_members",
+      "name": "club_members_select",
+      "cmd": "SELECT",
+      "roles": "public",
+      "using": "((player_id = ( SELECT auth.uid() AS uid)) OR is_club_member(club_id))",
+      "withCheck": null
+    },
     {
       "table": "courts",
       "name": "courts_delete",
       "cmd": "DELETE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -196,14 +1334,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())"
+      "withCheck": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))"
     },
     {
       "table": "courts",
       "name": "courts_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -211,7 +1349,7 @@
       "name": "courts_update",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -219,7 +1357,15 @@
       "name": "identity_migrations_select_own",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "auth.uid() = old_id OR auth.uid() = new_id",
+      "using": "((( SELECT auth.uid() AS uid) = old_id) OR (( SELECT auth.uid() AS uid) = new_id))",
+      "withCheck": null
+    },
+    {
+      "table": "match_events",
+      "name": "match_events_select_organizer",
+      "cmd": "SELECT",
+      "roles": "authenticated",
+      "using": "((EXISTS ( SELECT 1\n   FROM session_organizers so\n  WHERE ((so.session_id = match_events.session_id) AND (so.user_id = ( SELECT auth.uid() AS uid))))) OR (EXISTS ( SELECT 1\n   FROM sessions s\n  WHERE ((s.id = match_events.session_id) AND (s.created_by = ( SELECT auth.uid() AS uid))))))",
       "withCheck": null
     },
     {
@@ -227,7 +1373,7 @@
       "name": "match_games_delete",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -236,14 +1382,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))"
+      "withCheck": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))"
     },
     {
       "table": "match_games",
       "name": "match_games_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "true",
+      "using": "has_match_access(match_id)",
       "withCheck": null
     },
     {
@@ -251,7 +1397,7 @@
       "name": "match_games_update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -259,23 +1405,23 @@
       "name": "match_players_delete",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_players.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
       "table": "match_players",
       "name": "match_players_insert",
       "cmd": "INSERT",
-      "roles": "authenticated",
+      "roles": "public",
       "using": null,
-      "withCheck": "true"
+      "withCheck": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))"
     },
     {
       "table": "match_players",
       "name": "match_players_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "has_match_access(match_id)",
       "withCheck": null
     },
     {
@@ -283,7 +1429,7 @@
       "name": "match_players_update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_players.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -300,14 +1446,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())"
+      "withCheck": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))"
     },
     {
       "table": "matches",
       "name": "matches_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "status <> 'pending' OR is_published = true OR is_session_organizer(session_id)",
+      "using": "\nCASE session_access_level(session_id)\n    WHEN 'organizer'::text THEN true\n    WHEN 'member'::text THEN ((status <> 'pending'::match_status) OR (is_published = true))\n    ELSE false\nEND",
       "withCheck": null
     },
     {
@@ -315,7 +1461,7 @@
       "name": "matches_select_draft_firewall",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "status::text <> 'pending' OR is_published = true OR is_session_organizer(session_id)",
+      "using": "\nCASE session_access_level(session_id)\n    WHEN 'organizer'::text THEN true\n    WHEN 'member'::text THEN ((status <> 'pending'::match_status) OR (is_published = true))\n    ELSE false\nEND",
       "withCheck": null
     },
     {
@@ -323,7 +1469,7 @@
       "name": "matches_update",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -331,7 +1477,7 @@
       "name": "Players can read own partnership data",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -339,7 +1485,7 @@
       "name": "Players can read own rivalry data",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -348,30 +1494,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "id = auth.uid()"
+      "withCheck": "(id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "profiles",
       "name": "profiles_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
-      "withCheck": null
-    },
-    {
-      "table": "profiles",
-      "name": "profiles_update",
-      "cmd": "UPDATE",
-      "roles": "authenticated",
-      "using": "id = auth.uid()",
-      "withCheck": "id = auth.uid()"
-    },
-    {
-      "table": "profiles",
-      "name": "profiles_update_organizer",
-      "cmd": "UPDATE",
-      "roles": "public",
-      "using": "is_any_session_organizer()",
+      "using": "((id = ( SELECT auth.uid() AS uid)) OR can_read_profile(id))",
       "withCheck": null
     },
     {
@@ -379,15 +1509,15 @@
       "name": "profiles_update_own",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "id = auth.uid()",
-      "withCheck": "id = auth.uid()"
+      "using": "(id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "push_subscriptions",
       "name": "push_subscriptions_delete_own",
       "cmd": "DELETE",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -396,14 +1526,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "user_id = auth.uid()"
+      "withCheck": "(user_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "push_subscriptions",
       "name": "push_subscriptions_select_own",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -411,8 +1541,8 @@
       "name": "push_subscriptions_update_own",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
-      "withCheck": "user_id = auth.uid()"
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(user_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "queue_entries",
@@ -427,31 +1557,7 @@
       "name": "queue_delete_own",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
-      "withCheck": null
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_insert",
-      "cmd": "INSERT",
-      "roles": "authenticated",
-      "using": null,
-      "withCheck": "player_id = auth.uid()"
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_select",
-      "cmd": "SELECT",
-      "roles": "authenticated",
-      "using": "true",
-      "withCheck": null
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_update",
-      "cmd": "UPDATE",
-      "roles": "authenticated",
-      "using": "player_id = auth.uid() OR session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -460,14 +1566,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "player_id = auth.uid()"
+      "withCheck": "(player_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "queue_entries",
       "name": "queue_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -483,7 +1589,15 @@
       "name": "queue_update_own",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": null
+    },
+    {
+      "table": "session_notifications",
+      "name": "session_notifications_player_select_own",
+      "cmd": "SELECT",
+      "roles": "authenticated",
+      "using": "((kind = 'score_correction'::text) AND (subject_player_id = auth.uid()))",
       "withCheck": null
     },
     {
@@ -507,7 +1621,7 @@
       "name": "session_organizers_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -515,7 +1629,7 @@
       "name": "Organizers can read wrapped stats for their sessions",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM session_organizers so WHERE so.session_id = session_wrapped_stats.session_id AND so.user_id = auth.uid())",
+      "using": "(EXISTS ( SELECT 1\n   FROM session_organizers so\n  WHERE ((so.session_id = session_wrapped_stats.session_id) AND (so.user_id = ( SELECT auth.uid() AS uid)))))",
       "withCheck": null
     },
     {
@@ -523,15 +1637,15 @@
       "name": "Players can dismiss their own wrapped intro",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
-      "withCheck": "player_id = auth.uid()"
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(player_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "session_wrapped_stats",
       "name": "Players can read own wrapped stats",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -540,14 +1654,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "auth.role() = 'service_role'"
+      "withCheck": "(( SELECT auth.role() AS role) = 'service_role'::text)"
     },
     {
       "table": "session_wrapped_stats",
       "name": "Service role update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "auth.role() = 'service_role'",
+      "using": "(( SELECT auth.role() AS role) = 'service_role'::text)",
       "withCheck": null
     },
     {
@@ -556,14 +1670,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "created_by = auth.uid()"
+      "withCheck": "(created_by = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "sessions",
       "name": "sessions_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(is_session_organizer(id) OR is_club_member(club_id))",
       "withCheck": null
     },
     {

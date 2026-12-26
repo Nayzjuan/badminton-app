@@ -17,10 +17,14 @@ and schema drift — built with [Astro](https://astro.build) + Tailwind v4.
 ```bash
 npm install
 npm run extract      # regenerate src/data/manifest.json from ../ (the host app)
+npm run capture-schema   # DATABASE_URL / SUPABASE_DB_URL → live-schema-snapshot.json
 npm run dev          # local dev server
 npm run build        # static build + Pagefind search index
 npm run preview      # serve the production build
 ```
+
+From repo root (after unit coverage): `npm run test:unit:coverage` then `cd digital-twin && npm run extract`.
+For production-shaped schema drift, re-capture via Supabase MCP `execute_sql` json export and `npm run import-schema -- path/to/result.json` (see `scripts/import-schema-payload.mjs`). Local `capture-schema` can lag prod until migrations are applied on that database. `club_members.deactivation_kind` exists on prod before the matching migration file appears in this repo — use `import-schema` from prod when drift matters.
 
 `npm run dev:full` runs the extractor in watch mode alongside the dev server.
 

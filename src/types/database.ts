@@ -756,12 +756,22 @@ export type ClubMember = {
   is_active: boolean;
   invited_by: string | null;
   joined_at: string;
+  /** `'self'` = leaveClub; `'admin'` = removeMember. NULL while active (or after restore). */
+  deactivation_kind: string | null;
 };
 
 export type ClubMemberInsert = Pick<ClubMember, "club_id" | "player_id"> &
   Partial<Pick<ClubMember, "role" | "is_active" | "invited_by">>;
 
-export type ClubMemberUpdate = Partial<Pick<ClubMember, "role" | "is_active">>;
+export type ClubMemberUpdate = Partial<
+  Pick<ClubMember, "role" | "is_active" | "deactivation_kind">
+>;
+
+/** One-row gate for refresh_alltime_leaderboard() — not queried from the app client. */
+export type LeaderboardRefreshState = {
+  id: boolean;
+  last_refreshed_at: string;
+};
 
 /**
  * club_milestones — append-only ledger of one-time, club-wide "firsts"
@@ -948,6 +958,12 @@ export type Database = {
         Insert: Pick<ClubMilestone, "club_id" | "milestone" | "player_id"> &
           Partial<Pick<ClubMilestone, "session_id" | "achieved_at">>;
         Update: Record<string, never>; // append-only ledger, no updates
+        Relationships: [];
+      };
+      leaderboard_refresh_state: {
+        Row: LeaderboardRefreshState;
+        Insert: LeaderboardRefreshState;
+        Update: Partial<Pick<LeaderboardRefreshState, "last_refreshed_at">>;
         Relationships: [];
       };
     };
