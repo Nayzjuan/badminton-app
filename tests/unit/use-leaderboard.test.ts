@@ -906,4 +906,46 @@ describe("useLeaderboard — Unit Suite", () => {
 
     unmount();
   });
+
+  // ── LB-BG-9 ───────────────────────────────────────────────
+  it("LB-BG-9: clearing the session while stats load settles myStatsLoading and drops the stale row", async () => {
+    vi.useFakeTimers();
+    mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows: [otherRow] });
+    const staleStats = deferred<{ success: true; row: LeaderboardRow }>();
+    mockGetPlayerStats.mockReturnValueOnce(staleStats.promise);
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await flush();
+    expect(result.current.sessionLoading).toBe(false);
+    expect(result.current.myStatsLoading).toBe(true);
+
+    await act(async () => {
+      result.current.handleClearSession();
+    });
+    await flush();
+    expect(result.current.activeSessionId).toBeNull();
+    expect(result.current.myStatsLoading).toBe(false);
+
+    // A visibility-triggered background hero fetch while no session is
+    // selected must not re-latch the loading flag.
+    setVisibilityState("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+    expect(result.current.myStatsLoading).toBe(false);
+
+    staleStats.resolve({ success: true, row: myRow });
+    await flush();
+    expect(result.current.myStatsLoading).toBe(false);
+    expect(result.current.myStats).toBeNull();
+
+    unmount();
+  });
 });

@@ -312,9 +312,13 @@ export function useLeaderboard({
   const fetchMyStats = useCallback(
     async (background = false) => {
       const seq = ++myStatsSeq.current;
-      if (!currentUserId) return;
+      if (!currentUserId) {
+        setMyStatsLoading(false);
+        return;
+      }
       if (scopeTab === "session" && !activeSessionId) {
         setMyStats(null);
+        setMyStatsLoading(false);
         return;
       }
 
@@ -365,10 +369,18 @@ export function useLeaderboard({
 
   // Initial load + reload on scope/session change.
   useEffect(() => {
-    if (!currentUserId) return;
-    if (scopeTab === "session" && !activeSessionId) {
+    if (!currentUserId) {
+      myStatsSeq.current += 1;
       // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMyStatsLoading(false);
+      return;
+    }
+    if (scopeTab === "session" && !activeSessionId) {
+      // Invalidate any in-flight hero fetch for the session being cleared, so
+      // its late response cannot repopulate myStats or latch myStatsLoading.
+      myStatsSeq.current += 1;
       setMyStats(null);
+      setMyStatsLoading(false);
       return;
     }
     setMyStats(null); // clear stale immediately while loading
