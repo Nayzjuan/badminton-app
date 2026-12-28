@@ -90,22 +90,20 @@ export type CreateSessionResult = {
 /**
  * Creates a new session for the authenticated user.
  *
- * • If passcode is provided, it is trimmed/uppercased and checked with an
- *   exact match against active sessions before insert; the partial unique
- *   index remains authoritative for a concurrent insert.
- * • If passcode is blank, auto-generates a badminton-themed code and retries
- *   the INSERT on 23505 with a fresh candidate (initial attempt + up to 5
- *   retries), so the INSERT itself is the collision check.
- * • Uses the service-role client so RLS cannot hide the cross-session checks
- *   or block the insert; SELECT-then-INSERT is best-effort, with the unique
- *   indexes catching races.
+ * • If passcode is provided, checks that no other ACTIVE session
+ *   currently uses that same passcode (case-insensitive).
+ * • If passcode is blank, auto-generates a badminton-themed one
+ *   (retries up to 5 times to avoid collision in edge cases).
+ * • Inserts the session row using the service-role client so the
+ *   uniqueness check and insert happen atomically without RLS
+ *   blocking the cross-session passcode lookup.
  */
 export async function createSession(opts: {
   name: string;
   scoring: ScoringFormat;
   passcode?: string;
-  /** Required at runtime: the caller must be an active owner/admin of this
-   *  club (isClubAdmin). Optional in the type only for the pre-auth shape. */
+  /** When set, the session is created inside this club (caller must be a club
+   *  owner/admin). When omitted, the DB DEFAULT routes it to the default club (CHILLAX). */
   clubId?: string;
 }): Promise<CreateSessionResult> {
   // Auth gate
@@ -193,17 +191,20 @@ export async function createSession(opts: {
     };
   }
 
-  // Determine the passcode to use. Exact match (.eq) — ILIKE would allow SQL
-  // wildcard characters (% or _) to match unintended sessions.
-  const suppliedPasscode = opts.passcode?.trim() ? opts.passcode.trim().toUpperCase() : null;
+  // Determine the passcode to use
+  let finalPasscode: string;
 
-  if (suppliedPasscode) {
+  if (opts.passcode && opts.passcode.trim()) {
+    finalPasscode = opts.passcode.trim().toUpperCase();
+
     // Uniqueness check — no active session may share this passcode.
+    // Use exact match (.eq) — ILIKE would allow SQL wildcard characters
+    // like % or _ to match unintended sessions.
     const { data: conflict } = await service
       .from("sessions")
       .select("id")
       .eq("is_active", true)
-      .eq("organizer_passcode", suppliedPasscode)
+      .eq("organizer_passcode", finalPasscode)
       .maybeSingle();
 
     if (conflict) {
@@ -213,53 +214,48 @@ export async function createSession(opts: {
           "This passcode is currently in use by another active session. Please choose a different one.",
       };
     }
-  }
-
-  // Insert the session. A supplied code is inserted once (the pre-check above
-  // handles the common conflict; 23505 below handles a racing insert). An
-  // auto-generated code retries on 23505 with a fresh candidate — the partial
-  // unique index on active organizer_passcode is the authoritative check.
-  let finalPasscode = suppliedPasscode ?? generatePasscode();
-  let session: { id: string } | null = null;
-  let insertError: { code?: string; message: string } | null = null;
-
-  for (let attempt = 0; attempt <= 5; attempt++) {
-    if (attempt > 0) {
-      if (suppliedPasscode) break;
-      finalPasscode = generatePasscode();
+  } else {
+    // Auto-generate — retry up to 5 times to avoid collision
+    let attempts = 0;
+    let candidate = "";
+    while (attempts < 5) {
+      candidate = generatePasscode();
+      const { data: conflict } = await service
+        .from("sessions")
+        .select("id")
+        .eq("is_active", true)
+        .eq("organizer_passcode", candidate)
+        .maybeSingle();
+      if (!conflict) break;
+      attempts++;
     }
-
-    const inserted = await service
-      .from("sessions")
-      .insert({
-        name: trimmedName,
-        created_by: user.id,
-        scoring,
-        organizer_passcode: finalPasscode,
-        co_organizer_invite_token: generateCoOrganizerInviteToken(),
-        club_id: clubId,
-      })
-      .select("id")
-      .single();
-
-    session = inserted.data;
-    insertError = inserted.error;
-
-    if (!insertError && session) break;
-    if (insertError?.code !== "23505") break;
+    finalPasscode = candidate || generatePasscode(); // fallback if all collide
   }
+
+  // Insert the session
+  const { data: session, error: insertError } = await service
+    .from("sessions")
+    .insert({
+      name: trimmedName,
+      created_by: user.id,
+      scoring,
+      organizer_passcode: finalPasscode,
+      co_organizer_invite_token: generateCoOrganizerInviteToken(),
+      club_id: clubId,
+    })
+    .select("id")
+    .single();
 
   if (insertError || !session) {
     // 23505 = unique_violation — the partial unique index on
-    // (organizer_passcode) WHERE is_active = true fired. This is the
-    // authoritative DB guard against the TOCTOU window between the app-layer
-    // check above and INSERT, and it is the collision signal for auto codes.
+    // (organizer_passcode) WHERE is_active = true fired.
+    // This is the authoritative DB guard against the TOCTOU window
+    // between the app-layer uniqueness check above and this INSERT.
     if (insertError?.code === "23505") {
       return {
         success: false,
-        message: suppliedPasscode
-          ? "This passcode is currently in use by another active session. Please choose a different one."
-          : "Could not generate a unique passcode. Please try again.",
+        message:
+          "This passcode is currently in use by another active session. Please choose a different one.",
       };
     }
     return {
@@ -535,16 +531,11 @@ export async function getOrCreateCoOrganizerInvite(
     };
   }
 
-  // Lost the race — another organizer minted first. Re-read with the same
-  // liveness predicates as the initial read: a session may have closed between
-  // the mint attempt and this read, and must not hand out a token after that.
+  // Lost the race — another organizer minted first. Re-read.
   const { data: raced } = await service
     .from("sessions")
     .select("co_organizer_invite_token")
     .eq("id", sessionId)
-    .eq("is_active", true)
-    .is("ended_at", null)
-    .eq("is_hidden", false)
     .maybeSingle();
   if (!raced?.co_organizer_invite_token) return { success: false, message: INVITE_INVALID };
   return {
@@ -656,23 +647,11 @@ export async function toggleAutoMatchmaking(
   } = await supabase.auth.getUser();
   if (!user) return { success: false, isOn: false, message: "Not authenticated." };
 
-  // Organization and liveness are independent reads; run them in parallel.
-  // (isSessionOrganizer still owns the three-path organizer predicate.)
-  let isOrganizer: boolean;
-  let active: boolean;
-  try {
-    [isOrganizer, active] = await Promise.all([
-      isSessionOrganizer(user.id, sessionId),
-      isSessionActive(sessionId),
-    ]);
-  } catch (err) {
-    console.error("[toggleAutoMatchmaking] gate failed:", err);
-    return {
-      success: false,
-      isOn: false,
-      message: "Couldn't toggle auto-matchmaking. Please try again.",
-    };
-  }
+  const service = createServiceClient();
+
+  // isSessionOrganizer queries sessions.created_by (fast path) then falls back
+  // to session_organizers — one round-trip instead of two.
+  const isOrganizer = await isSessionOrganizer(user.id, sessionId);
   if (!isOrganizer) {
     return { success: false, isOn: false, message: "Not authorized. Organizer access required." };
   }
@@ -680,11 +659,9 @@ export async function toggleAutoMatchmaking(
   // A co-organizer whose board never learned the session closed can still hit
   // this toggle. Flipping it ON would then run the engine against a closed
   // session, drafting matches for players who have already gone home.
-  if (!active) {
+  if (!(await isSessionActive(sessionId))) {
     return { success: false, isOn: false, message: "This session has ended." };
   }
-
-  const service = createServiceClient();
 
   // Atomic flip via DB function — eliminates the read→write
   // lost-update race that existed when we did SELECT then UPDATE.
@@ -861,29 +838,19 @@ export async function applyDraftCapOverride(
     // Persist the override and read is_auto_matchmaking_on atomically in one
     // UPDATE...RETURNING statement. This eliminates the race window where a
     // co-organizer toggle between a separate read and write would produce a stale value.
-    // The is_active + ended_at predicates refuse both a closed night and the
-    // close-claim window (ended_at stamped while is_active is still true), so a
-    // stale organizer board cannot clear drafts or schedule the engine.
     const { data: updatedSession, error: updateErr } = await createServiceClient()
       .from("sessions")
       .update({ max_auto_drafts_override: cap })
       .eq("id", sessionId)
-      .eq("is_active", true)
-      .is("ended_at", null)
       .select("is_auto_matchmaking_on")
-      .maybeSingle();
+      .single();
 
     if (updateErr) {
       // Nothing was locked — emit nothing.
       return { success: false, error: `Failed to save cap: ${updateErr.message}` };
     }
-    if (!updatedSession) {
-      // The UPDATE matched no active row (closed between the gate and write).
-      // Nothing was locked — emit nothing.
-      return { success: false, error: "This session has ended." };
-    }
 
-    autoIsOn = updatedSession.is_auto_matchmaking_on ?? false;
+    autoIsOn = updatedSession?.is_auto_matchmaking_on ?? false;
   } catch (err) {
     console.error("[applyDraftCapOverride] pre-flight failed:", err);
     return { success: false, error: "Couldn't save the draft cap. Please try again." };
@@ -1010,58 +977,21 @@ export async function toggleAutoPublish(
   } = await supabase.auth.getUser();
   if (!user) return { success: false, isOn: false, message: "Not authenticated." };
 
-  let isOrganizer: boolean;
-  try {
-    isOrganizer = await isSessionOrganizer(user.id, sessionId);
-  } catch (err) {
-    console.error("[toggleAutoPublish] organizer check failed:", err);
-    return {
-      success: false,
-      isOn: false,
-      message: "Couldn't toggle auto-publish. Please try again.",
-    };
-  }
+  const isOrganizer = await isSessionOrganizer(user.id, sessionId);
   if (!isOrganizer) {
     return { success: false, isOn: false, message: "Organizer access required." };
   }
 
-  let db: ReturnType<typeof createServiceClient>;
-  try {
-    db = createServiceClient();
-  } catch (err) {
-    console.error("[toggleAutoPublish] service client unavailable:", err);
-    return {
-      success: false,
-      isOn: false,
-      message: "Couldn't toggle auto-publish. Please try again.",
-    };
-  }
+  const db = createServiceClient();
 
   // Persist the new mode and read is_auto_matchmaking_on atomically — closes the
   // read→write race where a co-organizer toggle lands between a separate read and write.
-  // is_active + ended_at null refuse both a closed night and the close-claim
-  // window atomically, so a stale board cannot clear drafts or schedule the engine.
-  let updatedSession: { auto_publish: boolean; is_auto_matchmaking_on: boolean } | null;
-  let updateErr: { message: string } | null;
-  try {
-    const updated = await db
-      .from("sessions")
-      .update({ auto_publish: enabled })
-      .eq("id", sessionId)
-      .eq("is_active", true)
-      .is("ended_at", null)
-      .select("auto_publish, is_auto_matchmaking_on")
-      .maybeSingle();
-    updatedSession = updated.data;
-    updateErr = updated.error;
-  } catch (err) {
-    console.error("[toggleAutoPublish] update threw:", err);
-    return {
-      success: false,
-      isOn: false,
-      message: "Couldn't toggle auto-publish. Please try again.",
-    };
-  }
+  const { data: updatedSession, error: updateErr } = await db
+    .from("sessions")
+    .update({ auto_publish: enabled })
+    .eq("id", sessionId)
+    .select("auto_publish, is_auto_matchmaking_on")
+    .single();
 
   if (updateErr) {
     return {
@@ -1071,7 +1001,7 @@ export async function toggleAutoPublish(
     };
   }
   if (!updatedSession) {
-    return { success: false, isOn: false, message: "This session has ended." };
+    return { success: false, isOn: false, message: "Session not found." };
   }
 
   const autoMmOn = updatedSession.is_auto_matchmaking_on ?? false;
@@ -1099,15 +1029,7 @@ export async function toggleAutoPublish(
 
   // Clear unpublished drafts so the engine can regenerate them as published
   // on-deck matches against the cap, then run it immediately (D8).
-  // Wrapped like applyDraftCapOverride's clear so a transport throw cannot make
-  // the server action reject after the preference was persisted and broadcast.
-  let clearResult: Awaited<ReturnType<typeof clearAllUnpublishedDrafts>>;
-  try {
-    clearResult = await clearAllUnpublishedDrafts(sessionId);
-  } catch (err) {
-    console.error("[toggleAutoPublish] clearAllUnpublishedDrafts threw:", err);
-    return { success: false, isOn: true, message: "Failed to clear drafts." };
-  }
+  const clearResult = await clearAllUnpublishedDrafts(sessionId);
   if (!clearResult.success) {
     return { success: false, isOn: true, message: clearResult.message };
   }
@@ -1135,16 +1057,15 @@ export type GetSessionResult = {
  * polling / reconnect layers (Layer 2 + Layer 3 of the auto-toggle sync fix).
  *
  * Why a server action and not a direct browser-client query?
- *   `sessions_select` allows organizers and club members to read the PUBLIC
- *   columns, but the column grants omit organizer_passcode and
- *   co_organizer_invite_token. The service-role client is required because
- *   this action returns the full row (including the secrets) and RLS/column
- *   grants would otherwise block those columns. The organizer gate below is
- *   what keeps the secrets scoped to organizers.
+ *   The sessions table RLS SELECT policy only grants read access to the
+ *   session creator (sessions.created_by). Co-organizers (session_organizers
+ *   members who are not the creator) are blocked by RLS and receive no rows.
+ *   Using the service-role client here bypasses RLS so both the primary
+ *   organizer and all co-organizers can read the canonical session state.
  *
- * Auth: organizer check (same as toggleAutoMatchmaking / updateSessionSettings).
+ * Auth: two-path organizer check (same as toggleAutoMatchmaking / updateSessionSettings).
  *   1. authenticated (RLS client getUser)
- *   2. isSessionOrganizer (created_by, session_organizers, or club owner/admin)
+ *   2. sessions.created_by === user.id  OR  session_organizers membership
  * The session row includes organizer_passcode — restricting to organizers
  * ensures a plain authenticated player cannot read it by knowing the session UUID.
  */
@@ -1226,8 +1147,7 @@ export type PlayerSessionStatusResult =
  * same bit to anon for the QR-join path — with ONE genuine delta: it carries
  * `AND s.is_active = true`, so it collapses "closed session" and "no such
  * session" into the same empty answer, whereas this action distinguishes them
- * (`{ success: true, isActive: false }` vs. `{ success: false }`). That is one
- * bit, to an
+ * (`isActive: false` vs. `isActive: null`). That is one bit, to an
  * authenticated caller, about a UUID they already hold — accepted, not nil.
  * Booked in PENDING_WORK_2026-07-23.md §4 alongside the other `"use server"`
  * oracles.
@@ -1337,10 +1257,7 @@ export type CloseSessionResult = {
  * whatever happens inside, `is_active` flips within this many ms.
  *
  * 5 s is ~3× the historical PostgREST max for the ledger + compute pair
- * (~827 ms each) and leaves room for the flip + broadcast. Note the broadcast
- * helper's own worst case is ~6.3 s (two 3 s attempts + 300 ms backoff), so a
- * first-attempt timeout can still push the close past a tight platform limit
- * before teardown runs.
+ * (~827 ms each) and leaves ~5 s for the flip + broadcast.
  */
 const CLOSE_WRAPPED_PHASE_MS = 5_000;
 
@@ -1354,7 +1271,7 @@ const CLOSE_WRAPPED_PHASE_MS = 5_000;
 const CLOSE_CLAIM_STALE_MS = 30_000;
 
 type CloseClaimResult =
-  | { ok: true; claimedAt: string }
+  | { ok: true }
   | { ok: false; alreadyClosed?: boolean; closeInFlight?: boolean; message: string };
 
 /**
@@ -1389,7 +1306,7 @@ async function claimSessionClose(
   if (claimErr) {
     return { ok: false, message: `Failed to close session: ${claimErr.message}` };
   }
-  if (claimed && claimed.length > 0) return { ok: true, claimedAt };
+  if (claimed && claimed.length > 0) return { ok: true };
 
   const { data: row, error: readErr } = await supabase
     .from("sessions")
@@ -1422,10 +1339,9 @@ async function claimSessionClose(
     };
   }
 
-  const stealClaimedAt = new Date().toISOString();
   const { data: stolen, error: stealErr } = await supabase
     .from("sessions")
-    .update({ ended_at: stealClaimedAt })
+    .update({ ended_at: new Date().toISOString() })
     .eq("id", sessionId)
     .eq("is_active", true)
     .eq("ended_at", row.ended_at)
@@ -1434,7 +1350,7 @@ async function claimSessionClose(
   if (stealErr) {
     return { ok: false, message: `Failed to close session: ${stealErr.message}` };
   }
-  if (stolen && stolen.length > 0) return { ok: true, claimedAt: stealClaimedAt };
+  if (stolen && stolen.length > 0) return { ok: true };
 
   // Steal lost the CAS. Re-read: the night may already be flipped, or
   // another recoverer now holds the claim. Do not treat "0 steal rows"
@@ -1559,15 +1475,6 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
     };
   }
 
-  // Resolve the closer's display name while Wrapped runs — the flip/broadcast
-  // path needs it, but the profile read is independent of the claim. The catch
-  // is attached immediately so an early return on the flip cannot leave an
-  // unhandled rejection, and a failed lookup only drops the optional name.
-  const closerPromise = getActorContext(user.id).catch((err) => {
-    console.warn("[closeSession] closer profile lookup failed (non-fatal):", err);
-    return { id: user.id, name: null as string | null };
-  });
-
   // ── 0. Pre-compute Wrapped stats ────────────────────────────
   // Runs before broadcast so rows exist when players' browsers
   // receive the session_closed event. Bounded: a hung RPC used to
@@ -1649,49 +1556,17 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
   // Compare-and-swap: only the claim holder should still see is_active=true.
   // 0 rows means another closer already flipped — do not broadcast or
   // teardown again (those are the winner's job).
-  // Release this closer's ended_at claim so a retry is not mislabeled
-  // closeInFlight for the next 30 s. The ended_at predicate makes this safe
-  // if a stale-claim recoverer has since taken over; is_active=true avoids
-  // clearing a claim on a night that already flipped.
-  const releaseCloseClaim = async () => {
-    try {
-      const { error: releaseError } = await supabase
-        .from("sessions")
-        .update({ ended_at: null })
-        .eq("id", sessionId)
-        .eq("is_active", true)
-        .eq("ended_at", claim.claimedAt);
-      if (releaseError) {
-        console.error(
-          "[closeSession] failed to release the close claim after a flip error:",
-          releaseError.message
-        );
-      }
-    } catch (err) {
-      console.error("[closeSession] claim release threw after a flip error:", err);
-    }
-  };
-
-  let flipped: { id: string }[] | null = null;
-  let updateError: { message: string } | null = null;
-  try {
-    const flipResult = await supabase
-      .from("sessions")
-      .update({
-        is_active: false,
-        ended_at: new Date().toISOString(),
-      })
-      .eq("id", sessionId)
-      .eq("is_active", true)
-      .select("id");
-    flipped = flipResult.data;
-    updateError = flipResult.error;
-  } catch (err) {
-    updateError = { message: err instanceof Error ? err.message : String(err) };
-  }
+  const { data: flipped, error: updateError } = await supabase
+    .from("sessions")
+    .update({
+      is_active: false,
+      ended_at: new Date().toISOString(),
+    })
+    .eq("id", sessionId)
+    .eq("is_active", true)
+    .select("id");
 
   if (updateError) {
-    await releaseCloseClaim();
     return { success: false, message: `Failed to close session: ${updateError.message}` };
   }
   if (!flipped || flipped.length === 0) {
@@ -1702,7 +1577,7 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
   // Emitted the instant the session row is committed. Retried once inside the
   // helper; `delivered` is reported back so the organizer's UI can say so
   // rather than claiming a clean close that no phone heard.
-  const closer = await closerPromise;
+  const closer = await getActorContext(user.id);
   const delivered = await broadcastSessionClosed(sessionId, wrappedReady, closer);
 
   // ── 3. Independent cleanups (different tables, no interdependency) run
@@ -1710,47 +1585,23 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
   //       (preserving history), and close courts. Direct filtered UPDATEs —
   //       skipping the SELECTs avoids the gap where new rows could be
   //       inserted between SELECT and UPDATE. 3 serial round trips → 1.
-  const runTeardown = async (
-    label: string,
-    update: PromiseLike<{ error: { message: string } | null; count?: number | null }>
-  ): Promise<number | null> => {
-    try {
-      const result = await update;
-      if (result.error) {
-        console.error(`[closeSession] teardown ${label} failed:`, result.error.message);
-      }
-      return result.count ?? null;
-    } catch (err) {
-      console.error(`[closeSession] teardown ${label} threw:`, err);
-      return null;
-    }
-  };
-
-  const [cancelledCount] = await Promise.all([
-    runTeardown(
-      "cancel matches",
-      supabase
-        .from("matches")
-        .update({ status: "cancelled" as const }, { count: "exact" })
-        .eq("session_id", sessionId)
-        .in("status", ["pending", "in_progress"])
-    ),
-    runTeardown(
-      "mark queue left",
-      supabase
-        .from("queue_entries")
-        .update({ status: "left" as const })
-        .eq("session_id", sessionId)
-        .in("status", ["waiting", "drafted", "on_deck", "playing"])
-    ),
-    runTeardown(
-      "close courts",
-      supabase
-        .from("courts")
-        .update({ status: "closed" as const })
-        .eq("session_id", sessionId)
-    ),
+  const [cancelResult] = await Promise.all([
+    supabase
+      .from("matches")
+      .update({ status: "cancelled" as const }, { count: "exact" })
+      .eq("session_id", sessionId)
+      .in("status", ["pending", "in_progress"]),
+    supabase
+      .from("queue_entries")
+      .update({ status: "left" as const })
+      .eq("session_id", sessionId)
+      .in("status", ["waiting", "drafted", "on_deck", "playing"]),
+    supabase
+      .from("courts")
+      .update({ status: "closed" as const })
+      .eq("session_id", sessionId),
   ]);
+  const cancelledCount = cancelResult.count;
 
   return {
     success: true,
@@ -1786,20 +1637,16 @@ export async function renotifySessionClosed(
   } = await userClient.auth.getUser();
   if (!user) return { success: false, message: "Not authenticated." };
 
-  // Construct the service client BEFORE the organizer gate, matching
-  // closeSession: isSessionOrganizer builds its own service client unguarded,
-  // so building ours first keeps this try/catch reachable when the key is
-  // missing instead of letting the gate throw out of the action.
+  const isOrganizer = await isSessionOrganizer(user.id, sessionId);
+  if (!isOrganizer) {
+    return { success: false, message: "Not authorized. Organizer access required." };
+  }
+
   let supabase: ReturnType<typeof createServiceClient>;
   try {
     supabase = createServiceClient();
   } catch (err) {
     return { success: false, message: err instanceof Error ? err.message : String(err) };
-  }
-
-  const isOrganizer = await isSessionOrganizer(user.id, sessionId);
-  if (!isOrganizer) {
-    return { success: false, message: "Not authorized. Organizer access required." };
   }
 
   const { data: session, error: sessionError } = await supabase

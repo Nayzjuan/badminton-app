@@ -80,10 +80,7 @@ describe("reconnectPlayer uses the batched picker result", () => {
           profileReads++;
           if (profileReads === 1) {
             return builder({
-              data: [
-                { id: FIRST },
-                { id: SECOND },
-              ],
+              data: [{ id: FIRST }, { id: SECOND }],
               error: null,
             });
           }

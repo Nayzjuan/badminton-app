@@ -213,9 +213,7 @@ describe("COI-CREATE: createSession mints an invite token", () => {
     expect(r.success).toBe(true);
     expect(r.sessionId).toBe("new-session-1");
     expect(r.passcode).toMatch(/^[A-Z]+\d{4}$/);
-    const inserts = svc.recorded.filter((row) =>
-      row.ops.some((op) => op.startsWith("insert:"))
-    );
+    const inserts = svc.recorded.filter((row) => row.ops.some((op) => op.startsWith("insert:")));
     expect(inserts).toHaveLength(3);
   });
 
@@ -234,9 +232,7 @@ describe("COI-CREATE: createSession mints an invite token", () => {
 
     expect(r.success).toBe(false);
     expect(r.message).toMatch(/unique passcode/i);
-    const inserts = svc.recorded.filter((row) =>
-      row.ops.some((op) => op.startsWith("insert:"))
-    );
+    const inserts = svc.recorded.filter((row) => row.ops.some((op) => op.startsWith("insert:")));
     expect(inserts).toHaveLength(6);
   });
 });
@@ -635,9 +631,7 @@ describe("COI-JOIN: joinAsCoOrganizer", () => {
     expect(r.success).toBe(false);
     expect(r.message).toMatch(/failed to join session/i);
     expect(ensureClubMembershipById).not.toHaveBeenCalled();
-    expect(svc.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain(
-      "admit_session_organizer"
-    );
+    expect(svc.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain("admit_session_organizer");
   });
 });
 

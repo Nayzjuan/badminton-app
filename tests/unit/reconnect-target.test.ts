@@ -77,12 +77,7 @@ const B = { id: "profile-b" };
 const C = { id: "profile-c" };
 const none: Resp = { data: null, error: null };
 
-function entry(
-  profileId: string,
-  sessionId: string,
-  joinedAt: string,
-  isActive: boolean
-): Resp {
+function entry(profileId: string, sessionId: string, joinedAt: string, isActive: boolean): Resp {
   return {
     data: {
       player_id: profileId,
@@ -119,11 +114,7 @@ describe("pickReconnectTarget — query counts and concurrency", () => {
     );
     const target = await pickReconnectTarget(svc, [A]);
     expect(target).toEqual({ profileId: "profile-a", sessionId: "S-A" });
-    expect(calls.map((c) => c.table)).toEqual([
-      "queue_entries",
-      "match_players",
-      "queue_entries",
-    ]);
+    expect(calls.map((c) => c.table)).toEqual(["queue_entries", "match_players", "queue_entries"]);
   });
 
   it("m=3 phase-1 hit: 3 per-candidate queries, first candidate in order wins", async () => {
@@ -136,11 +127,7 @@ describe("pickReconnectTarget — query counts and concurrency", () => {
     const target = await pickReconnectTarget(svc, [A, B, C]);
 
     expect(target).toEqual({ profileId: "profile-b", sessionId: "S-B" });
-    expect(calls.map((c) => c.table)).toEqual([
-      "queue_entries",
-      "queue_entries",
-      "queue_entries",
-    ]);
+    expect(calls.map((c) => c.table)).toEqual(["queue_entries", "queue_entries", "queue_entries"]);
     expect(calls.map((c) => c.ops.find((o) => o.startsWith("eq:player_id=")))).toEqual([
       "eq:player_id=profile-a",
       "eq:player_id=profile-b",
@@ -232,10 +219,7 @@ describe("pickReconnectTarget — query counts and concurrency", () => {
   });
 
   it("fallback after no matches: first candidate, null session", async () => {
-    const { svc, calls } = setup(
-      [none, none],
-      [none, none]
-    );
+    const { svc, calls } = setup([none, none], [none, none]);
     // Phase 3 has no history responses queued → all default to { data: null }.
     const target = await pickReconnectTarget(svc, [A, B]);
     expect(target).toEqual({ profileId: "profile-a", sessionId: null });
