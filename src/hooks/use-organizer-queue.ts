@@ -8,6 +8,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { subscribeToQueue, subscribeToProfiles } from "@/lib/realtime";
+import { trailingDebounce } from "@/lib/trailing-debounce";
+import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import { hasAuthSession } from "@/utils/supabase/client";
 import { useAuthRecoveryRefetch } from "@/hooks/use-auth-recovery-refetch";
 import {
@@ -100,6 +102,7 @@ export function useOrganizerQueue(
 
   // Monotonic sequence counter — guards against stale concurrent fetches.
   const fetchQueueSeq = useRef(0);
+  const fetchQueueProfilesSeq = useRef(0);
 
   const fetchQueue = useCallback(async () => {
     // Capture sequence number up-front. Any newer fetchQueue call will
@@ -182,12 +185,14 @@ export function useOrganizerQueue(
   }, [queue]);
 
   const fetchQueueProfiles = useCallback(async () => {
+    const mySeq = ++fetchQueueProfilesSeq.current;
     const playerIds = queueIdsRef.current;
     if (playerIds.length === 0) return;
     const { data } = await supabase
       .from("profiles")
       .select(PUBLIC_PROFILE_COLUMNS)
       .in("id", playerIds);
+    if (mySeq !== fetchQueueProfilesSeq.current) return;
     if (data) {
       setProfiles((prev) => {
         const next = new Map(prev);
@@ -224,10 +229,20 @@ export function useOrganizerQueue(
 
   // ── Realtime subscriptions ────────────────────────────────────
   useEffect(() => {
+    const queueDeb = trailingDebounce(
+      () => void fetchQueueRef.current(),
+      REALTIME_REFETCH_DEBOUNCE_MS
+    );
+    const profileDeb = trailingDebounce(() => {
+      void fetchQueueRef.current();
+      void fetchQueueProfilesRef.current();
+      onProfileChange?.();
+    }, REALTIME_REFETCH_DEBOUNCE_MS);
+
     const unsubQueue = subscribeToQueue(
       supabase,
       sessionId,
-      () => fetchQueueRef.current(),
+      queueDeb.run,
       undefined,
       onChannelStatusQueue
     );
@@ -239,16 +254,14 @@ export function useOrganizerQueue(
     const unsubProfiles = subscribeToProfiles(
       supabase,
       sessionId,
-      () => {
-        fetchQueueRef.current();
-        fetchQueueProfilesRef.current();
-        onProfileChange?.();
-      },
+      profileDeb.run,
       undefined,
       onChannelStatusProfiles
     );
 
     return () => {
+      queueDeb.cancel();
+      profileDeb.cancel();
       unsubQueue();
       unsubProfiles();
     };

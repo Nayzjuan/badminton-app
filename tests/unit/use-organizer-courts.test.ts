@@ -192,6 +192,8 @@ type CourtsResponse = { data: Court[] | null; error: { message: string } | null 
 
 let recorded: Recorded[] = [];
 let courtsResponse: CourtsResponse = { data: [], error: null };
+let courtsDeferred = false;
+const pendingCourtsResolvers: Array<(r: CourtsResponse) => void> = [];
 
 function buildSupabase(): SupabaseClient<Database> {
   return {
@@ -211,8 +213,14 @@ function buildSupabase(): SupabaseClient<Database> {
           rec.ops.push(`order:${col}:${opts?.ascending ? "asc" : "desc"}`);
           return chain;
         },
-        then: (onFulfilled: (v: CourtsResponse) => unknown) =>
-          Promise.resolve(courtsResponse).then(onFulfilled),
+        then: (onFulfilled: (v: CourtsResponse) => unknown) => {
+          if (courtsDeferred) {
+            return new Promise<CourtsResponse>((resolve) =>
+              pendingCourtsResolvers.push(resolve)
+            ).then(onFulfilled);
+          }
+          return Promise.resolve(courtsResponse).then(onFulfilled);
+        },
       };
       return chain;
     },
@@ -252,6 +260,8 @@ beforeEach(() => {
   courtSubs = [];
   recorded = [];
   courtsResponse = { data: [], error: null };
+  courtsDeferred = false;
+  pendingCourtsResolvers.length = 0;
   liveSession = makeSession(20);
   setSessionSpy = vi.fn((updater: SetStateAction<Session>) => {
     liveSession =
@@ -461,10 +471,12 @@ describe("useOrganizerCourts — Suite OC", () => {
     await act(async () => {
       courtSubs[0].handler();
     });
-    expect(
-      courtReads().length,
-      "the channel handler no longer triggers a read — the indirection exists to keep the channel stable, not to disconnect it"
-    ).toBe(before + 1);
+    await waitFor(() =>
+      expect(
+        courtReads().length,
+        "the channel handler no longer triggers a read — the indirection exists to keep the channel stable, not to disconnect it"
+      ).toBe(before + 1)
+    );
   });
 
   // ── OC-10 ───────────────────────────────────────────────────
@@ -570,12 +582,13 @@ describe("useOrganizerCourts — Suite OC", () => {
     await act(async () => {
       courtSubs[courtSubs.length - 1].handler();
     });
+    await waitFor(() =>
+      expect(
+        courtReads().length,
+        "the newest channel's handler fired no read at all — this test must exercise a live refetch, or the binding assertions below are vacuous"
+      ).toBeGreaterThan(before)
+    );
     const fresh = JSON.stringify(courtReads().slice(before));
-
-    expect(
-      courtReads().length,
-      "the newest channel's handler fired no read at all — this test must exercise a live refetch, or the binding assertions below are vacuous"
-    ).toBeGreaterThan(before);
     expect(
       fresh,
       "a realtime event on the NEW session refetched nothing bound to it — the ref still holds the fetcher captured for the old sessionId"
@@ -832,5 +845,74 @@ describe("useOrganizerCourts — Suite OC", () => {
       liveSession.court_time_limit_minutes,
       "the revert restored a stale value instead of the last CONFIRMED one — prevTimeLimitRef must be captured inside the setState updater on every call, so a second failed edit rolls back one step rather than undoing an earlier successful edit the organizer never asked to undo"
     ).toBe(45);
+  });
+
+  // ── OC-21 ───────────────────────────────────────────────────
+  it("OC-21: a court burst collapses to one trailing refetch", async () => {
+    courtsResponse = { data: [makeCourt("Court 1")], error: null };
+    const { result } = renderCourts();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const before = courtReads().length;
+
+    act(() => {
+      courtSubs[0].handler();
+      courtSubs[0].handler();
+      courtSubs[0].handler();
+    });
+
+    expect(courtReads().length).toBe(before);
+    await waitFor(() => expect(courtReads().length).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(courtReads().length).toBe(before + 1);
+  });
+
+  // ── OC-22 ───────────────────────────────────────────────────
+  it("OC-22: unmount cancels a pending debounced court refetch", async () => {
+    courtsResponse = { data: [makeCourt("Court 1")], error: null };
+    const { result, unmount } = renderCourts();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const before = courtReads().length;
+
+    act(() => {
+      courtSubs[0].handler();
+    });
+    unmount();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(courtReads().length).toBe(before);
+  });
+
+  // ── OC-23 ───────────────────────────────────────────────────
+  it("OC-23: a stale court read cannot overwrite a newer one", async () => {
+    courtsResponse = { data: [makeCourt("Initial")], error: null };
+    const { result } = renderCourts();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    courtsDeferred = true;
+
+    let p1: Promise<void> = Promise.resolve();
+    await act(async () => {
+      p1 = result.current.fetchCourts();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(pendingCourtsResolvers.length).toBe(1));
+
+    let p2: Promise<void> = Promise.resolve();
+    await act(async () => {
+      p2 = result.current.fetchCourts();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(pendingCourtsResolvers.length).toBe(2));
+
+    await act(async () => {
+      pendingCourtsResolvers[1]({ data: [makeCourt("Newer")], error: null });
+      await p2;
+    });
+    await waitFor(() => expect(result.current.courts[0]?.name).toBe("Newer"));
+
+    await act(async () => {
+      pendingCourtsResolvers[0]({ data: [makeCourt("Older")], error: null });
+      await p1;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.courts[0]?.name).toBe("Newer");
   });
 });

@@ -23,6 +23,8 @@ vi.mock("@/app/actions/_shared", () => ({ isSessionOrganizer: vi.fn() }));
 vi.mock("@/lib/broadcast", () => ({
   broadcastAutoPublishToggled: vi.fn().mockResolvedValue(undefined),
 }));
+const afterMock = vi.hoisted(() => vi.fn((cb: () => unknown) => cb()));
+vi.mock("next/server", () => ({ after: afterMock }));
 
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
@@ -105,6 +107,7 @@ describe("toggleAutoPublish — server action orchestration", () => {
     expect(result.clearedCount).toBe(2);
     expect(clearAllUnpublishedDrafts).toHaveBeenCalledWith(SESSION_ID);
     expect(scheduleEngineForSession).toHaveBeenCalledWith(SESSION_ID);
+    expect(afterMock).toHaveBeenCalledTimes(1);
     expect(broadcastAutoPublishToggled).toHaveBeenCalledWith(SESSION_ID, true);
   });
 

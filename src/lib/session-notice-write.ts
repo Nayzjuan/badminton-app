@@ -9,6 +9,7 @@ import "server-only";
 import { createServiceClient } from "@/utils/supabase/service";
 import { getActorContext } from "@/app/actions/_shared";
 import { broadcastQueueNotice } from "@/lib/broadcast";
+import { after } from "next/server";
 import type {
   SessionNotification,
   SessionNotificationInsert,
@@ -69,20 +70,22 @@ export async function emitOrganizerNotice(input: {
   }
 
   const row = data ? asNotification(data) : null;
-  await broadcastQueueNotice(input.sessionId, {
-    kind: input.kind,
-    playerId: input.subjectPlayerId,
-    playerName: input.payload.playerName,
-    cancelledDraft: input.payload.cancelledDraft ?? false,
-    actorId: input.actorId,
-    actorName: input.actorName,
-    notification: row,
-    bucket: input.payload.bucket,
-    interrupt: input.payload.interrupt,
-    matchId: input.matchId ?? undefined,
-    proposedScoreA: input.payload.proposedScoreA,
-    proposedScoreB: input.payload.proposedScoreB,
-  });
+  after(() =>
+    broadcastQueueNotice(input.sessionId, {
+      kind: input.kind,
+      playerId: input.subjectPlayerId,
+      playerName: input.payload.playerName,
+      cancelledDraft: input.payload.cancelledDraft ?? false,
+      actorId: input.actorId,
+      actorName: input.actorName,
+      notification: row,
+      bucket: input.payload.bucket,
+      interrupt: input.payload.interrupt,
+      matchId: input.matchId ?? undefined,
+      proposedScoreA: input.payload.proposedScoreA,
+      proposedScoreB: input.payload.proposedScoreB,
+    })
+  );
   return { row, duplicate: false };
 }
 
@@ -132,16 +135,18 @@ export async function closePendingScoreCorrections(
       resolved_by: actorId,
       resolved_at: resolvedAt,
     };
-    await broadcastQueueNotice(row.session_id, {
-      kind: "score_correction",
-      playerId: row.subject_player_id,
-      playerName: row.payload.playerName,
-      cancelledDraft: false,
-      actorId,
-      actorName: actor.name,
-      matchId,
-      interrupt: false,
-      notification: closed,
-    });
+    after(() =>
+      broadcastQueueNotice(row.session_id, {
+        kind: "score_correction",
+        playerId: row.subject_player_id,
+        playerName: row.payload.playerName,
+        cancelledDraft: false,
+        actorId,
+        actorName: actor.name,
+        matchId,
+        interrupt: false,
+        notification: closed,
+      })
+    );
   }
 }

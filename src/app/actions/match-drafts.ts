@@ -196,10 +196,12 @@ export async function clearOnDeckMatch(matchId: string): Promise<MatchActionResu
   //    co-organizers: "{actor} cleared an on-deck match"). The acting
   //    organizer passes their own id so their client suppresses the self-toast.
   if (playerIds.length > 0) {
-    await broadcastOrganizerIntervention(match.session_id, "on_deck_cleared", playerIds, {
-      id: user.id,
-      name: clearActor.name,
-    });
+    after(() =>
+      broadcastOrganizerIntervention(match.session_id, "on_deck_cleared", playerIds, {
+        id: user.id,
+        name: clearActor.name,
+      })
+    );
   }
 
   // 4. Engine hook: a slot just opened up — refill on-deck if toggle is ON.
@@ -320,7 +322,7 @@ export async function clearAllUnpublishedDrafts(sessionId: string): Promise<Clea
 
   // Broadcast so affected players see the "you've been removed" notification.
   if (ids.length > 0) {
-    void broadcastOrganizerIntervention(sessionId, "on_deck_cleared", ids);
+    after(() => broadcastOrganizerIntervention(sessionId, "on_deck_cleared", ids));
   }
 
   return {
@@ -460,11 +462,13 @@ export async function publishMatchAction(
         actorId: publishActor.id,
         actorName: publishActor.name,
       });
-      void broadcastDraftsPublished(match.session_id, {
-        actorId: publishActor.id,
-        actorName: publishActor.name,
-        count: 1,
-      });
+      after(() =>
+        broadcastDraftsPublished(match.session_id, {
+          actorId: publishActor.id,
+          actorName: publishActor.name,
+          count: 1,
+        })
+      );
 
       // On-deck ping: this draft's players just transitioned drafted → on_deck.
       // Fetch the roster and notify them (OS-level push for backgrounded phones),
@@ -615,11 +619,13 @@ async function publishMatchFallback(
       actorId: fallbackActor.id,
       actorName: fallbackActor.name,
     });
-    void broadcastDraftsPublished(sessionId, {
-      actorId: fallbackActor.id,
-      actorName: fallbackActor.name,
-      count: 1,
-    });
+    after(() =>
+      broadcastDraftsPublished(sessionId, {
+        actorId: fallbackActor.id,
+        actorName: fallbackActor.name,
+        count: 1,
+      })
+    );
     if (playerIds.length > 0) {
       after(() => pushToPlayers(playerIds, "ON_DECK_WARNING", sessionId));
       // Promote players to 'on_deck'. Engine-generated drafts keep players at
@@ -760,11 +766,13 @@ export async function publishAllDraftMatchesAction(
         actorId: batchActor.id,
         actorName: batchActor.name,
       });
-      void broadcastDraftsPublished(sessionId, {
-        actorId: batchActor.id,
-        actorName: batchActor.name,
-        count: publishedIds.length,
-      });
+      after(() =>
+        broadcastDraftsPublished(sessionId, {
+          actorId: batchActor.id,
+          actorName: batchActor.name,
+          count: publishedIds.length,
+        })
+      );
 
       const { data: rosterRows } = await svc
         .from("match_players")
@@ -919,11 +927,13 @@ async function publishAllDraftsFallback(
       actorId: batchFallbackActor.id,
       actorName: batchFallbackActor.name,
     });
-    void broadcastDraftsPublished(sessionId, {
-      actorId: batchFallbackActor.id,
-      actorName: batchFallbackActor.name,
-      count: publishedMatchIds.size,
-    });
+    after(() =>
+      broadcastDraftsPublished(sessionId, {
+        actorId: batchFallbackActor.id,
+        actorName: batchFallbackActor.name,
+        count: publishedMatchIds.size,
+      })
+    );
 
     const publishedPlayerIds = [
       ...new Set(

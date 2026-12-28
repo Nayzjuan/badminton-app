@@ -11,6 +11,8 @@
 //   U-10 Match transition pending → in_progress fires COURT_CALL (audio)
 //   U-11 No duplicate alerts for same state
 //   U-12 Drafted transition fires haptic only (no audio)
+//   U-13 audioEnabled false → true: muted on_deck is silent, next transition beeps
+//   U-14 audioEnabled true → false: next on_deck transition is silent
 //
 // REGRESSION GUARD: This hook is now AUDIO-ONLY. Web Push is fired
 // server-side (pushToPlayers wired into the status-change actions), so
@@ -66,6 +68,11 @@ let queueCallback: ((payload: unknown) => void) | null = null;
 let matchCallback: ((payload: unknown) => void) | null = null;
 let playerCallback: ((payload: unknown) => void) | null = null;
 
+// Subscription call counts — a toggle must not tear down / rebuild channels.
+let subscribeQueueCalls = 0;
+let subscribeMatchesCalls = 0;
+let subscribeMatchPlayersCalls = 0;
+
 function buildMockClient() {
   const makeMaybeSingle = (table: string) => async () => {
     if (table === "queue_entries") return { data: mockQueueRow, error: null };
@@ -103,18 +110,21 @@ vi.mock("@/utils/supabase/client", () => ({
 
 vi.mock("@/lib/realtime", () => ({
   subscribeToQueue: (_client: unknown, _sid: string, cb: (p: unknown) => void) => {
+    subscribeQueueCalls++;
     queueCallback = cb;
     return () => {
       queueCallback = null;
     };
   },
   subscribeToMatches: (_client: unknown, _sid: string, cb: (p: unknown) => void) => {
+    subscribeMatchesCalls++;
     matchCallback = cb;
     return () => {
       matchCallback = null;
     };
   },
   subscribeToMatchPlayers: (_client: unknown, _sid: string, cb: (p: unknown) => void) => {
+    subscribeMatchPlayersCalls++;
     playerCallback = cb;
     return () => {
       playerCallback = null;
@@ -134,6 +144,9 @@ describe("useMatchAlerts — Unit Suite", () => {
     queueCallback = null;
     matchCallback = null;
     playerCallback = null;
+    subscribeQueueCalls = 0;
+    subscribeMatchesCalls = 0;
+    subscribeMatchPlayersCalls = 0;
     playWarningBeepMock.mockClear();
     playCourtCallMock.mockClear();
     sendPlayerNotificationMock.mockClear();
@@ -344,5 +357,70 @@ describe("useMatchAlerts — Unit Suite", () => {
     // No crash, no alert (queue and match are still null after re-bootstrap)
     expect(playWarningBeepMock).not.toHaveBeenCalled();
     expect(playCourtCallMock).not.toHaveBeenCalled();
+  });
+
+  // ── U-13 ───────────────────────────────────────────────────
+  it("U-13: audioEnabled false → true takes effect on the next alert", async () => {
+    mockQueueRow = { status: "waiting" };
+    mockMatchRow = null;
+
+    const { rerender } = renderHook(
+      ({ audioEnabled }: { audioEnabled: boolean }) =>
+        useMatchAlerts({ sessionId: SESSION_ID, playerId: PLAYER_ID, audioEnabled }),
+      { initialProps: { audioEnabled: false } }
+    );
+    await vi.advanceTimersByTimeAsync(50);
+
+    // While muted, the on_deck transition must not beep.
+    queueCallback?.(makeQueuePayload("on_deck"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(playWarningBeepMock).not.toHaveBeenCalled();
+    expect(playCourtCallMock).not.toHaveBeenCalled();
+
+    // Unmute: the next transition must beep, proving fireAlert reads the
+    // fresh value rather than the one captured at mount.
+    rerender({ audioEnabled: true });
+    await vi.advanceTimersByTimeAsync(50);
+
+    queueCallback?.(makeQueuePayload("playing"));
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(playCourtCallMock).toHaveBeenCalledTimes(1);
+    expect(playWarningBeepMock).not.toHaveBeenCalled();
+    // Push is server-side now — the client must NOT fire it.
+    expect(sendPlayerNotificationMock).not.toHaveBeenCalled();
+    // The re-render must not have rebuilt the subscriptions.
+    expect(subscribeQueueCalls).toBe(1);
+    expect(subscribeMatchesCalls).toBe(1);
+    expect(subscribeMatchPlayersCalls).toBe(1);
+  });
+
+  // ── U-14 ───────────────────────────────────────────────────
+  it("U-14: audioEnabled true → false suppresses the next on_deck transition", async () => {
+    mockQueueRow = { status: "waiting" };
+    mockMatchRow = null;
+
+    const { rerender } = renderHook(
+      ({ audioEnabled }: { audioEnabled: boolean }) =>
+        useMatchAlerts({ sessionId: SESSION_ID, playerId: PLAYER_ID, audioEnabled }),
+      { initialProps: { audioEnabled: true } }
+    );
+    await vi.advanceTimersByTimeAsync(50);
+
+    // Mute before the transition arrives.
+    rerender({ audioEnabled: false });
+    await vi.advanceTimersByTimeAsync(50);
+
+    queueCallback?.(makeQueuePayload("on_deck"));
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(playWarningBeepMock).not.toHaveBeenCalled();
+    expect(playCourtCallMock).not.toHaveBeenCalled();
+    // Push is server-side now — the client must NOT fire it.
+    expect(sendPlayerNotificationMock).not.toHaveBeenCalled();
+    // The re-render must not have rebuilt the subscriptions.
+    expect(subscribeQueueCalls).toBe(1);
+    expect(subscribeMatchesCalls).toBe(1);
+    expect(subscribeMatchPlayersCalls).toBe(1);
   });
 });

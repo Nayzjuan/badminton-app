@@ -96,6 +96,14 @@ export interface OrganizerInterventionPayload {
  */
 const BROADCAST_TIMEOUT_MS = 3_000;
 
+/**
+ * Shorter per-attempt ceiling for the two pre-engine draft-cap phases. The
+ * lockout overlay is advisory and self-expires via ttlMs, so a slow Realtime
+ * API should not hold the organizer's "Apply cap" action for the full 3s per
+ * phase. `done` keeps BROADCAST_TIMEOUT_MS because it is the release signal.
+ */
+const DRAFT_CAP_PHASE_TIMEOUT_MS = 1_500;
+
 /** Backoff before the single retry (only for senders that opt in). */
 const BROADCAST_RETRY_DELAY_MS = 300;
 
@@ -136,7 +144,7 @@ async function postBroadcast(
    * it for events whose handlers are idempotent — `session_closed` latches on
    * the receiver, `organizer_intervention` would raise a second toast.
    */
-  options?: { retry?: boolean }
+  options?: { retry?: boolean; timeoutMs?: number }
 ): Promise<boolean> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -161,7 +169,7 @@ async function postBroadcast(
         body: JSON.stringify({
           messages: [{ topic, event, payload, private: true }],
         }),
-        signal: AbortSignal.timeout(BROADCAST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(options?.timeoutMs ?? BROADCAST_TIMEOUT_MS),
       });
 
       if (!res.ok) {
@@ -433,7 +441,9 @@ export async function broadcastDraftCapPhase(
   meta: { opId: string; actorId: string | null; actorName: string | null; ttlMs: number }
 ): Promise<void> {
   const payload: DraftCapPhasePayload = { phase, override, ...meta };
-  await postBroadcast(`session-events:${sessionId}`, "draft_cap_phase", payload);
+  await postBroadcast(`session-events:${sessionId}`, "draft_cap_phase", payload, {
+    timeoutMs: phase === "done" ? BROADCAST_TIMEOUT_MS : DRAFT_CAP_PHASE_TIMEOUT_MS,
+  });
 }
 
 // ── queue_notice ──────────────────────────────────────────

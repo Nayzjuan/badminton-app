@@ -65,9 +65,12 @@ export function useTvBoard(
   const [matches, setMatches] = useState<TvMatch[]>(initialMatches);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
+  const refreshSeq = useRef(0);
 
   const refresh = useCallback(async () => {
+    const mySeq = ++refreshSeq.current;
     const { matches: fresh } = await getTvData(sessionId);
+    if (mySeq !== refreshSeq.current) return;
     setMatches(fresh);
     setLastUpdated(new Date());
   }, [sessionId]);

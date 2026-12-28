@@ -256,7 +256,7 @@ export async function swapPlayerInMatch(
   // ── Broadcast: notify outgoing player their on-deck slot is gone
   // The incoming player's dashboard will update via subscribeToMatchPlayers
   // Postgres realtime (new match_players row fires fetchMyMatch).
-  await broadcastOrganizerIntervention(match.session_id, "on_deck_cleared", [outPlayerId]);
+  after(() => broadcastOrganizerIntervention(match.session_id, "on_deck_cleared", [outPlayerId]));
 
   await recomputeHeldReadiness(db, match.session_id);
 

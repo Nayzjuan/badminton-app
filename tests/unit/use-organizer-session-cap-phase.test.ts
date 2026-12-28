@@ -87,6 +87,7 @@ vi.mock("@/lib/realtime", () => ({
     capturedHandlers = handlers;
     return unsubscribeSpy;
   },
+  subscribeToSessionSettings: () => () => {},
 }));
 
 // The real helper gates the channel join on the Realtime JWT; resolved-now keeps
