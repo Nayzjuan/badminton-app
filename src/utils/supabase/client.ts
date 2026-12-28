@@ -166,8 +166,7 @@ export function createBrowserSupabaseClient() {
       if (session?.access_token) {
         client.realtime.setAuth(session.access_token);
         const shouldRecycle =
-          client.getChannels().length > 0 &&
-          (realtimeHadSession === false || realtimeAuthTimedOut);
+          client.getChannels().length > 0 && (realtimeHadSession === false || realtimeAuthTimedOut);
         // Clear before starting the async recycle: whichever token path lands
         // first owns the single recycle; the other sees the flag already false.
         realtimeHadSession = true;
