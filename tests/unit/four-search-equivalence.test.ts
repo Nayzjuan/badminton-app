@@ -100,6 +100,10 @@ describe("four-search golden master — pre-refactor equivalence", () => {
     // L over-cap equality rejects
     expect(get("crafted-L-overcap-equal").findLessRepeatedFour).toBeNull();
 
+    // L/M cost ties are resolved deterministically (fixture pins the winner)
+    expect(get("crafted-L-cost-tie").findLessRepeatedFour).not.toBeNull();
+    expect(get("crafted-M-cost-tie").findLeastRematchFour).not.toBeNull();
+
     // Red-Zone served member preserved
     const rz = get("crafted-redzone-served").findLeastRematchFour;
     expect(rz).not.toBeNull();

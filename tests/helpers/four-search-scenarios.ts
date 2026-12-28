@@ -652,6 +652,26 @@ function buildCraftedScenarios(): FourSearchScenario[] {
     );
   }
 
+  // ── L cost tie: equal fairness/overCap/staleness must keep the first found ──
+  {
+    const ps = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) =>
+      player(id, { skill: 3, games: 0, wait: 10, priority: 10 })
+    );
+    const [a, b, c, d] = ps;
+    const partnershipCounts = new Map<string, number>([
+      [pairKey("a", "b"), 2],
+      [pairKey("a", "c"), 2],
+      [pairKey("a", "d"), 2],
+    ]);
+    list.push(
+      makeScenario("crafted-L-cost-tie", {
+        pool: ps,
+        served: servedOf([a, b, c, d]),
+        partnershipCounts,
+      })
+    );
+  }
+
   // ── M strict rematch: fewer accepted ──
   {
     const ps = ["a", "b", "c", "d", "e", "f", "g"].map((id, i) =>
@@ -689,6 +709,29 @@ function buildCraftedScenarios(): FourSearchScenario[] {
       makeScenario("crafted-M-strict-equal", {
         pool: ps,
         served: servedOf([a, b, c, d]),
+        lastOpponents: sides.lastOpponents,
+        lastPartners: sides.lastPartners,
+      })
+    );
+  }
+
+  // ── M cost tie: equal fairness/overCap/staleness must keep the first found ──
+  {
+    const ps = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) =>
+      player(id, { skill: 3, games: 0, wait: 10, priority: 10 })
+    );
+    const [a, b, c, d] = ps;
+    const sides = lastGame(["a", "b"], ["c", "d"]);
+    const partnershipCounts = new Map<string, number>([
+      [pairKey("a", "b"), 2],
+      [pairKey("a", "c"), 2],
+      [pairKey("a", "d"), 2],
+    ]);
+    list.push(
+      makeScenario("crafted-M-cost-tie", {
+        pool: ps,
+        served: servedOf([a, b, c, d]),
+        partnershipCounts,
         lastOpponents: sides.lastOpponents,
         lastPartners: sides.lastPartners,
       })

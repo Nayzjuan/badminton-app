@@ -1,7 +1,7 @@
 {
   "meta": {
     "description": "Golden master for findFresherFour / findLessRepeatedFour / findLeastRematchFour, generated from the pre-refactor implementation (O2).",
-    "scenarioCount": 177
+    "scenarioCount": 179
   },
   "scenarios": [
     {
@@ -1306,6 +1306,13 @@
       "findLeastRematchFour": null
     },
     {
+      "name": "crafted-L-cost-tie",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": null
+    },
+    {
       "name": "crafted-M-strict-fewer",
       "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
       "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
@@ -1318,6 +1325,13 @@
       "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
       "findLessRepeatedFour": null,
       "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-M-cost-tie",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false }
     },
     {
       "name": "crafted-M-no-rematch",
