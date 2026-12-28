@@ -462,8 +462,9 @@ export type ProfileUpdate = Partial<
 >;
 
 export type SessionInsert = Pick<Session, "name" | "created_by"> &
-  // club_id optional during the Phase-0 transition (DB DEFAULT = default club, CHILLAX);
-  // becomes a required, explicitly-passed value when createSession is club-aware (Phase 2).
+  // club_id stays optional at the type level because the DB column still has a
+  // legacy default; createSession itself requires and always passes an explicit
+  // club_id (validated by isClubAdmin).
   Partial<
     Pick<
       Session,

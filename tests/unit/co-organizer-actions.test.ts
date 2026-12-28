@@ -196,6 +196,45 @@ describe("COI-CREATE: createSession mints an invite token", () => {
     ) as { co_organizer_invite_token?: string };
     expect(isCoOrganizerInviteTokenShape(payload.co_organizer_invite_token ?? "")).toBe(true);
   });
+
+  it("COI-CREATE-2: auto passcode retries INSERT on 23505 and uses the next free candidate", async () => {
+    const svc = serviceClient([
+      { data: null }, // duplicate guard: none
+      { error: { code: "23505", message: "duplicate key" } },
+      { error: { code: "23505", message: "duplicate key" } },
+      { data: { id: "new-session-1" } },
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await createSession({ name: "Friday", scoring: "single", clubId: CLUB_ID });
+
+    expect(r.success).toBe(true);
+    expect(r.sessionId).toBe("new-session-1");
+    expect(r.passcode).toMatch(/^[A-Z]+\d{4}$/);
+    const inserts = svc.recorded.filter((row) => row.ops.some((op) => op.startsWith("insert:")));
+    expect(inserts).toHaveLength(3);
+  });
+
+  it("COI-CREATE-3: auto passcode exhausts five retries cleanly without a successful insert", async () => {
+    const svc = serviceClient([
+      { data: null }, // duplicate guard: none
+      ...Array.from({ length: 6 }, () => ({
+        error: { code: "23505", message: "duplicate key" },
+      })),
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await createSession({ name: "Friday", scoring: "single", clubId: CLUB_ID });
+
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/unique passcode/i);
+    const inserts = svc.recorded.filter((row) => row.ops.some((op) => op.startsWith("insert:")));
+    expect(inserts).toHaveLength(6);
+  });
 });
 
 describe("COI-MINT: getOrCreateCoOrganizerInvite", () => {
@@ -299,6 +338,35 @@ describe("COI-MINT: getOrCreateCoOrganizerInvite", () => {
     expect(update?.ops).toContain("eq:is_active=true");
     expect(update?.ops).toContain("is:ended_at=null");
     expect(update?.ops).toContain("eq:is_hidden=false");
+  });
+
+  it("COI-MINT-5: a lost mint race re-read applies liveness filters and refuses a closed session", async () => {
+    vi.mocked(isSessionOrganizer).mockResolvedValue(true);
+    const svc = serviceClient([
+      {
+        data: {
+          co_organizer_invite_token: null,
+          is_active: true,
+          ended_at: null,
+          is_hidden: false,
+        },
+      },
+      { data: null }, // CAS mint lost the race
+      { data: null }, // liveness-filtered re-read finds no live session
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await getOrCreateCoOrganizerInvite(SESSION_ID);
+
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/invalid or expired/i);
+    const reread = svc.recorded[2];
+    expect(reread.ops).toContain(`eq:id=${SESSION_ID}`);
+    expect(reread.ops).toContain("eq:is_active=true");
+    expect(reread.ops).toContain("is:ended_at=null");
+    expect(reread.ops).toContain("eq:is_hidden=false");
   });
 });
 
@@ -563,9 +631,7 @@ describe("COI-JOIN: joinAsCoOrganizer", () => {
     expect(r.success).toBe(false);
     expect(r.message).toMatch(/failed to join session/i);
     expect(ensureClubMembershipById).not.toHaveBeenCalled();
-    expect(svc.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain(
-      "admit_session_organizer"
-    );
+    expect(svc.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain("admit_session_organizer");
   });
 });
 
