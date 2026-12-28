@@ -62,7 +62,22 @@ export async function completeRegistrationJoinAction(input: {
   }
   const sessionId = rawSession === "" ? undefined : rawSession;
 
-  const club = await getClubBySlug(clubSlug);
+  // All three reads depend only on the validated inputs + auth user, so start
+  // them together. Settle rather than short-circuit so the result order below
+  // (and therefore every error code and rejection) stays the same as the old
+  // sequential awaits.
+  const [clubResult, lookupResult, profileResult] = await Promise.allSettled([
+    getClubBySlug(clubSlug),
+    sessionId ? lookupActiveJoinSession(sessionId) : Promise.resolve(null),
+    supabase
+      .from("profiles")
+      .select("id, needs_rename, needs_name_confirm")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
+
+  if (clubResult.status === "rejected") throw clubResult.reason;
+  const club = clubResult.value;
   if (!club) {
     return { success: false, error: "Club not found.", code: "club_not_found" };
   }
@@ -72,8 +87,9 @@ export async function completeRegistrationJoinAction(input: {
 
   let resolvedSessionId: string | undefined;
   if (sessionId) {
-    const lookup = await lookupActiveJoinSession(sessionId);
-    if (!lookup.ok) {
+    if (lookupResult.status === "rejected") throw lookupResult.reason;
+    const lookup = lookupResult.value;
+    if (!lookup || !lookup.ok) {
       return {
         success: false,
         error: "This session has ended or the link is invalid.",
@@ -95,11 +111,8 @@ export async function completeRegistrationJoinAction(input: {
     ? clubPlay(club.slug, resolvedSessionId)
     : clubBase(club.slug);
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, needs_rename, needs_name_confirm")
-    .eq("id", user.id)
-    .maybeSingle();
+  if (profileResult.status === "rejected") throw profileResult.reason;
+  const { data: profile, error: profileError } = profileResult.value;
   if (profileError || !profile) {
     return {
       success: false,

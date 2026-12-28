@@ -19,6 +19,7 @@ import { getClientIp } from "@/lib/client-ip";
 import { clubWrapped, sessionShare, clubJoin } from "@/lib/club-paths";
 import { safeNext } from "@/lib/safe-next";
 import { shouldRefreshLeaderboard } from "@/lib/leaderboard-refresh";
+import { pickReconnectTarget } from "@/lib/reconnect-target";
 
 // Shared message for a display name that already exists.
 //
@@ -173,7 +174,7 @@ export async function signInAnonymously(formData: FormData): Promise<SignInFailu
   // has several rows sharing one raw name, and maybeSingle() ERRORS on more
   // than one — leaving `data` undefined and this check silently failing open,
   // i.e. minting the very ghost it exists to prevent. Pinned by RO-MULTI-1.
-  const { data: nameHolder } = await service
+  const { data: nameHolder, error: nameHolderError } = await service
     .from("profiles")
     .select("id")
     .ilike("display_name", escapeLike(displayName))
@@ -184,11 +185,11 @@ export async function signInAnonymously(formData: FormData): Promise<SignInFailu
     return { success: false, error: NAME_TAKEN_MESSAGE, field: "name", code: "name_taken" };
   }
 
-  // (2) Backstop for check (1), which ignores its own read error and so fails
-  // open on a transient DB blip. isNameTaken's match set is otherwise a strict
-  // SUBSET of (1)'s — same ilike, plus `needs_rename = false`, plus a narrowing
-  // normalized-key compare — so in the happy path it can never fire when (1)
-  // did not. Keep it anyway: it is cheap, and it is the fail-open cover.
+  // (2) Backstop for check (1), which fails open on a read error. isNameTaken's
+  // match set is strictly narrower than (1)'s — same ilike, plus
+  // `needs_rename = false`, plus a normalized-key compare — so when (1)
+  // SUCCEEDED and found no holder, (2) cannot add a hit. Run it only on a
+  // read error; the normal no-holder path saves a whole profile round trip.
   //
   // It does NOT widen the net. dup-name.ts pre-filters in SQL with the same raw
   // `ilike`, so a stored name differing from the input by more than case (e.g.
@@ -202,7 +203,7 @@ export async function signInAnonymously(formData: FormData): Promise<SignInFailu
   // the trigger's INSERT fires first and its ON CONFLICT (id) does not cover
   // this index, so the auth call itself fails and its own error is returned.
   // Divergent wording, but name-dependent and PIN-independent — not an oracle.
-  if (await isNameTaken(service, displayName)) {
+  if (nameHolderError && (await isNameTaken(service, displayName))) {
     return { success: false, error: NAME_TAKEN_MESSAGE, field: "name", code: "name_taken" };
   }
 
@@ -417,13 +418,13 @@ export async function reconnectPlayer(
   const { data: profiles } = club
     ? await service
         .from("profiles")
-        .select("*, club_members!club_members_player_id_fkey!inner(club_id)")
+        .select("id, club_members!club_members_player_id_fkey!inner(club_id)")
         .ilike("display_name", escapeLike(name))
         .eq("pin", pinResult.data)
         .eq("club_members.club_id", club.id)
     : await service
         .from("profiles")
-        .select("*")
+        .select("id")
         .ilike("display_name", escapeLike(name))
         .eq("pin", pinResult.data);
 
@@ -436,97 +437,18 @@ export async function reconnectPlayer(
   // reconnect never contributes to the lockout window.
   await markReconnectSucceeded();
 
-  // Pick the best profile across all matches, in three phases:
-  //
-  // Phase 1: active queue entry (waiting / on_deck / playing) → highest priority.
-  // Phase 2: pending / in_progress match assignment → still in a live game.
-  // Phase 3: most-recently-joined queue entry (any status) → picks the account
-  //          with real history rather than a ghost profile that has no data.
-  //          Fixes the bug where only profiles[0] was checked, causing reconnect
-  //          to target a ghost account and silently migrate nothing.
-  //
-  // Fall-through: if none of the above match, keep profiles[0] as the target.
-
-  let targetProfile = profiles[0];
-  let targetSessionId: string | null = null;
-
-  // Phase 1 — active queue entry.
-  for (const profile of profiles) {
-    const { data: activeEntry } = await service
-      .from("queue_entries")
-      .select("session_id, sessions!inner(is_active)")
-      .eq("player_id", profile.id)
-      .in("status", ["waiting", "drafted", "on_deck", "playing"])
-      .limit(1)
-      .single();
-
-    if (activeEntry) {
-      targetProfile = profile;
-      targetSessionId = activeEntry.session_id;
-      break;
-    }
-  }
-
-  // Phase 2 — pending / in_progress match (loop all profiles).
-  if (!targetSessionId) {
-    for (const profile of profiles) {
-      const { data: activeMatch } = await service
-        .from("match_players")
-        .select("matches!inner(session_id, status)")
-        .eq("player_id", profile.id)
-        // C3: filter to a LIVE match in SQL. Without this, .limit(1) returned an
-        // arbitrary historical match, so a player actually in a pending/in_progress
-        // match was almost never detected here and fell through to Phase 3.
-        .in("matches.status", ["pending", "in_progress"])
-        .limit(1)
-        .maybeSingle();
-
-      if (activeMatch && activeMatch.matches) {
-        const match = activeMatch.matches as unknown as { session_id: string; status: string };
-        if (match.status === "pending" || match.status === "in_progress") {
-          targetProfile = profile;
-          targetSessionId = match.session_id;
-          break;
-        }
-      }
-    }
-  }
-
-  // Phase 3 — most recent queue history across ALL profiles (any status).
-  // This prevents targeting a ghost profile (0 games) when a real profile
-  // with actual data exists but whose queue entry is status="left".
-  if (!targetSessionId) {
-    let bestJoinedAt: Date | null = null;
-
-    for (const profile of profiles) {
-      const { data: anyEntry } = await service
-        .from("queue_entries")
-        .select("session_id, joined_at, sessions!inner(is_active)")
-        .eq("player_id", profile.id)
-        .order("joined_at", { ascending: false })
-        .limit(1)
-        .single();
-
-      if (anyEntry) {
-        const joinedAt = new Date(anyEntry.joined_at as string);
-        if (!bestJoinedAt || joinedAt > bestJoinedAt) {
-          bestJoinedAt = joinedAt;
-          targetProfile = profile;
-          // If this session is still active, capture it.
-          const sessionMeta = anyEntry.sessions as unknown as { is_active: boolean };
-          if (sessionMeta?.is_active) {
-            targetSessionId = anyEntry.session_id;
-          }
-        }
-      }
-    }
-  }
+  // Pick the best profile/session across all matches. Batched in
+  // src/lib/reconnect-target.ts: half the old nested per-profile loops were
+  // identical queries, so the number of round trips grew with the match count.
+  // The helper preserves the original phase/profile-order/carry-over rules.
+  const { profileId: oldUserId, sessionId: targetSessionId } = await pickReconnectTarget(
+    service,
+    profiles
+  );
 
   // No active session — proceed with migration so the auth cookie is set,
   // then the caller redirects to the lobby (/play) instead of crashing.
   // targetSessionId remains null here; the return below handles it.
-
-  const oldUserId = targetProfile.id;
 
   // Guard: if the old account has Google linked, PIN reconnect would create a
   // new anonymous user and lose the Google identity. Direct the player to

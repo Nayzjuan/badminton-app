@@ -29,6 +29,18 @@ const CLUB = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 function authClient(opts: {
   user?: boolean;
   profile?: { needs_rename?: boolean; needs_name_confirm?: boolean } | null;
@@ -154,5 +166,67 @@ describe("completeRegistrationJoinAction", () => {
       queueAction: "unchanged",
       joined: false,
     });
+  });
+
+  it("RJ-9: starts club, session lookup and profile read before any resolves", async () => {
+    const auth = authClient({
+      user: true,
+      profile: { needs_rename: false, needs_name_confirm: false },
+    });
+    const clubD = deferred<typeof CLUB>();
+    const lookupD = deferred<{
+      ok: true;
+      sessionId: string;
+      name: string;
+      clubSlug: string;
+    }>();
+
+    vi.mocked(getClubBySlug).mockReturnValue(clubD.promise);
+    vi.mocked(lookupActiveJoinSession).mockReturnValue(lookupD.promise);
+
+    const pending = completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    await flush();
+
+    // All three reads have started while none of them has resolved yet.
+    expect(getClubBySlug).toHaveBeenCalledTimes(1);
+    expect(lookupActiveJoinSession).toHaveBeenCalledTimes(1);
+    expect(auth.from).toHaveBeenCalledTimes(1);
+
+    clubD.resolve(CLUB);
+    lookupD.resolve({ ok: true, sessionId: SID, name: "Thursday", clubSlug: "chillax" });
+    await expect(pending).resolves.toMatchObject({ success: true });
+  });
+
+  it("RJ-10: inactive club is still reported when the profile is also missing", async () => {
+    authClient({ user: true, profile: null });
+    vi.mocked(getClubBySlug).mockResolvedValue({ ...CLUB, is_active: false });
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "club_inactive" });
+  });
+
+  it("RJ-11: session/club mismatch is still reported when the profile is also missing", async () => {
+    authClient({ user: true, profile: null });
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({
+      ok: true,
+      sessionId: SID,
+      name: "Other",
+      clubSlug: "other-club",
+    });
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "session_club_mismatch" });
+  });
+
+  it("RJ-12: a rejected secondary lookup cannot override an earlier club denial", async () => {
+    authClient({
+      user: true,
+      profile: { needs_rename: false, needs_name_confirm: false },
+    });
+    vi.mocked(getClubBySlug).mockResolvedValue({ ...CLUB, is_active: false });
+    vi.mocked(lookupActiveJoinSession).mockRejectedValue(new Error("session lookup exploded"));
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "club_inactive" });
   });
 });

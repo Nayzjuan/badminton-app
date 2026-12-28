@@ -13,6 +13,12 @@ vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/lib/clubs", () => ({
   isClubAdmin: vi.fn(),
   ensureClubMembership: vi.fn().mockResolvedValue({ ok: true, joined: false, action: "unchanged" }),
+  ensureClubMembershipById: vi.fn().mockResolvedValue({
+    ok: true,
+    joined: true,
+    action: "created",
+  }),
+  getClubBySlug: vi.fn(),
   resolveSessionClubSlug: vi.fn().mockResolvedValue("chillax"),
 }));
 vi.mock("@/app/actions/_shared", async (importOriginal) => {
@@ -42,11 +48,18 @@ vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
 
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
-import { isClubAdmin, ensureClubMembership } from "@/lib/clubs";
+import {
+  isClubAdmin,
+  ensureClubMembership,
+  ensureClubMembershipById,
+  getClubBySlug,
+  resolveSessionClubSlug,
+} from "@/lib/clubs";
 import { isSessionOrganizer } from "@/app/actions/_shared";
 import {
   createSession,
   getOrCreateCoOrganizerInvite,
+  joinAsCoOrganizer,
   redeemCoOrganizerInvite,
 } from "@/app/actions/sessions";
 import { lookupCoOrganizerInvite } from "@/lib/resolve-co-organizer-invite";
@@ -112,6 +125,28 @@ function serviceClient(responses: Resp[], rpcResp?: Resp) {
   };
 }
 
+function joinServiceClient(sessionRow: unknown) {
+  const recorded: Recorded[] = [];
+  let gate: Resp = {
+    data: { attempt_id: "a1", over_user_limit: false, over_ip_limit: false },
+    error: null,
+  };
+  const from = vi.fn((table: string) => {
+    const entry: Recorded = { table, ops: [] };
+    recorded.push(entry);
+    if (table === "sessions") return builder({ data: sessionRow, error: null }, entry.ops);
+    return builder({ data: null, error: null }, entry.ops);
+  });
+  const rpc = vi.fn((fn: string) => {
+    const entry: Recorded = { table: `rpc:${fn}`, ops: [] };
+    recorded.push(entry);
+    if (fn === "cojoin_record_and_check") return builder(gate, entry.ops);
+    if (fn === "admit_session_organizer") return builder({ data: true, error: null }, entry.ops);
+    return builder({ data: null, error: null }, entry.ops);
+  });
+  return { from, rpc, recorded, setGate: (next: Resp) => (gate = next) };
+}
+
 function authedAs(user: { id: string } | null, profileResp?: Resp) {
   return {
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user }, error: null }) },
@@ -160,6 +195,49 @@ describe("COI-CREATE: createSession mints an invite token", () => {
       inserted!.ops.find((op) => op.startsWith("insert:"))!.slice("insert:".length)
     ) as { co_organizer_invite_token?: string };
     expect(isCoOrganizerInviteTokenShape(payload.co_organizer_invite_token ?? "")).toBe(true);
+  });
+
+  it("COI-CREATE-2: auto passcode retries INSERT on 23505 and uses the next free candidate", async () => {
+    const svc = serviceClient([
+      { data: null }, // duplicate guard: none
+      { error: { code: "23505", message: "duplicate key" } },
+      { error: { code: "23505", message: "duplicate key" } },
+      { data: { id: "new-session-1" } },
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await createSession({ name: "Friday", scoring: "single", clubId: CLUB_ID });
+
+    expect(r.success).toBe(true);
+    expect(r.sessionId).toBe("new-session-1");
+    expect(r.passcode).toMatch(/^[A-Z]+\d{4}$/);
+    const inserts = svc.recorded.filter((row) =>
+      row.ops.some((op) => op.startsWith("insert:"))
+    );
+    expect(inserts).toHaveLength(3);
+  });
+
+  it("COI-CREATE-3: auto passcode exhausts five retries cleanly without a successful insert", async () => {
+    const svc = serviceClient([
+      { data: null }, // duplicate guard: none
+      ...Array.from({ length: 6 }, () => ({
+        error: { code: "23505", message: "duplicate key" },
+      })),
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await createSession({ name: "Friday", scoring: "single", clubId: CLUB_ID });
+
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/unique passcode/i);
+    const inserts = svc.recorded.filter((row) =>
+      row.ops.some((op) => op.startsWith("insert:"))
+    );
+    expect(inserts).toHaveLength(6);
   });
 });
 
@@ -265,11 +343,40 @@ describe("COI-MINT: getOrCreateCoOrganizerInvite", () => {
     expect(update?.ops).toContain("is:ended_at=null");
     expect(update?.ops).toContain("eq:is_hidden=false");
   });
+
+  it("COI-MINT-5: a lost mint race re-read applies liveness filters and refuses a closed session", async () => {
+    vi.mocked(isSessionOrganizer).mockResolvedValue(true);
+    const svc = serviceClient([
+      {
+        data: {
+          co_organizer_invite_token: null,
+          is_active: true,
+          ended_at: null,
+          is_hidden: false,
+        },
+      },
+      { data: null }, // CAS mint lost the race
+      { data: null }, // liveness-filtered re-read finds no live session
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await getOrCreateCoOrganizerInvite(SESSION_ID);
+
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/invalid or expired/i);
+    const reread = svc.recorded[2];
+    expect(reread.ops).toContain(`eq:id=${SESSION_ID}`);
+    expect(reread.ops).toContain("eq:is_active=true");
+    expect(reread.ops).toContain("is:ended_at=null");
+    expect(reread.ops).toContain("eq:is_hidden=false");
+  });
 });
 
 describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
   beforeEach(() => {
-    vi.mocked(ensureClubMembership).mockResolvedValue({
+    vi.mocked(ensureClubMembershipById).mockResolvedValue({
       ok: true,
       joined: true,
       action: "created",
@@ -322,7 +429,18 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
       authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
     );
     const svc = serviceClient(
-      [{ data: { id: SESSION_ID, is_active: true, ended_at: null, is_hidden: false } }],
+      [
+        {
+          data: {
+            id: SESSION_ID,
+            is_active: true,
+            ended_at: null,
+            is_hidden: false,
+            club_id: CLUB_ID,
+            clubs: { slug: "chillax" },
+          },
+        },
+      ],
       { data: true }
     );
     vi.mocked(createServiceClient).mockReturnValue(
@@ -341,7 +459,10 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
       "rpc:admit_session_organizer",
     ]);
     expect(svc.recorded.map((rec) => rec.table)).not.toContain("queue_entries");
-    expect(ensureClubMembership).toHaveBeenCalledWith("chillax", CALLER.id);
+    expect(ensureClubMembershipById).toHaveBeenCalledWith(CLUB_ID, CALLER.id);
+    expect(ensureClubMembership).not.toHaveBeenCalled();
+    expect(resolveSessionClubSlug).not.toHaveBeenCalled();
+    expect(getClubBySlug).not.toHaveBeenCalled();
   });
 
   it("COI-REDEEM-4: a session UUID is not an invite token and never hits sessions", async () => {
@@ -363,13 +484,24 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
     vi.mocked(createServerSupabaseClient).mockResolvedValue(
       authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
     );
-    vi.mocked(ensureClubMembership).mockResolvedValue({
+    vi.mocked(ensureClubMembershipById).mockResolvedValue({
       ok: false,
       joined: false,
       reason: "write_failed",
     });
     const svc = serviceClient(
-      [{ data: { id: SESSION_ID, is_active: true, ended_at: null, is_hidden: false } }],
+      [
+        {
+          data: {
+            id: SESSION_ID,
+            is_active: true,
+            ended_at: null,
+            is_hidden: false,
+            club_id: CLUB_ID,
+            clubs: { slug: "chillax" },
+          },
+        },
+      ],
       { data: true }
     );
     vi.mocked(createServiceClient).mockReturnValue(
@@ -386,13 +518,24 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
     vi.mocked(createServerSupabaseClient).mockResolvedValue(
       authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
     );
-    vi.mocked(ensureClubMembership).mockResolvedValue({
+    vi.mocked(ensureClubMembershipById).mockResolvedValue({
       ok: false,
       joined: false,
       reason: "read_failed",
     });
     const svc = serviceClient(
-      [{ data: { id: SESSION_ID, is_active: true, ended_at: null, is_hidden: false } }],
+      [
+        {
+          data: {
+            id: SESSION_ID,
+            is_active: true,
+            ended_at: null,
+            is_hidden: false,
+            club_id: CLUB_ID,
+            clubs: { slug: "chillax" },
+          },
+        },
+      ],
       { data: true }
     );
     vi.mocked(createServiceClient).mockReturnValue(
@@ -409,7 +552,18 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
       authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
     );
     const svc = serviceClient(
-      [{ data: { id: SESSION_ID, is_active: true, ended_at: null, is_hidden: false } }],
+      [
+        {
+          data: {
+            id: SESSION_ID,
+            is_active: true,
+            ended_at: null,
+            is_hidden: false,
+            club_id: CLUB_ID,
+            clubs: { slug: "chillax" },
+          },
+        },
+      ],
       { data: false }
     );
     vi.mocked(createServiceClient).mockReturnValue(
@@ -419,11 +573,71 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
     const r = await redeemCoOrganizerInvite(TOKEN);
     expect(r.success).toBe(false);
     expect(r.message).toBe("This invite is invalid or expired.");
-    expect(ensureClubMembership).toHaveBeenCalled();
+    expect(ensureClubMembershipById).toHaveBeenCalled();
     expect(svc.rpc).toHaveBeenCalledWith("admit_session_organizer", {
       p_session_id: SESSION_ID,
       p_user_id: CALLER.id,
     });
+  });
+});
+
+describe("COI-JOIN: joinAsCoOrganizer", () => {
+  beforeEach(() => {
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(
+      authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
+    );
+    vi.mocked(ensureClubMembershipById).mockResolvedValue({
+      ok: true,
+      joined: true,
+      action: "created",
+    });
+  });
+
+  it("COI-JOIN-1: resolves the club from the session read, enrolls by id, and admits", async () => {
+    const svc = joinServiceClient({
+      id: SESSION_ID,
+      created_by: "another-organizer",
+      is_active: true,
+      club_id: CLUB_ID,
+      clubs: { slug: "chillax" },
+    });
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await joinAsCoOrganizer("smash0001");
+
+    expect(r).toMatchObject({ success: true, sessionId: SESSION_ID, clubSlug: "chillax" });
+    expect(ensureClubMembershipById).toHaveBeenCalledWith(CLUB_ID, CALLER.id);
+    expect(ensureClubMembership).not.toHaveBeenCalled();
+    expect(resolveSessionClubSlug).not.toHaveBeenCalled();
+    expect(getClubBySlug).not.toHaveBeenCalled();
+    expect(svc.from.mock.calls.filter((c: unknown[]) => c[0] === "sessions")).toHaveLength(1);
+    expect(svc.rpc).toHaveBeenCalledWith("admit_session_organizer", {
+      p_session_id: SESSION_ID,
+      p_user_id: CALLER.id,
+    });
+  });
+
+  it("COI-JOIN-2: a matched passcode whose session has no resolvable club never admits", async () => {
+    const svc = joinServiceClient({
+      id: SESSION_ID,
+      created_by: "another-organizer",
+      is_active: true,
+      club_id: CLUB_ID,
+      clubs: null,
+    });
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await joinAsCoOrganizer("smash0001");
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/failed to join session/i);
+    expect(ensureClubMembershipById).not.toHaveBeenCalled();
+    expect(svc.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain(
+      "admit_session_organizer"
+    );
   });
 });
 

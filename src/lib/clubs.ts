@@ -20,6 +20,7 @@ import { redirect, notFound } from "next/navigation";
 import { createServiceClient } from "@/utils/supabase/service";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { isValidUUID } from "@/lib/validate";
+import { PUBLIC_SESSION_COLUMNS } from "@/types/database";
 import type { Club, ClubRole, Session } from "@/types/database";
 
 /** Rank for sorting members: owners first, then admins, then members. */
@@ -200,24 +201,17 @@ export async function getClubMembers(
 
   let query = db
     .from("club_members")
-    .select("id, player_id, role, joined_at, is_active")
+    // One embedded read instead of a second profiles round trip. club_members
+    // has two FKs to profiles (player_id, invited_by), so name the player FK.
+    .select(
+      "id, player_id, role, joined_at, is_active, profiles!club_members_player_id_fkey(display_name)"
+    )
     .eq("club_id", clubId);
   if (!opts?.includeInactive) query = query.eq("is_active", true);
   const { data: members, error: memErr } = await query;
   if (memErr) throw new Error(`getClubMembers: ${memErr.message}`);
 
   if (!members || members.length === 0) return [];
-
-  const { data: profiles, error: profErr } = await db
-    .from("profiles")
-    .select("id, display_name")
-    .in(
-      "id",
-      members.map((m) => m.player_id)
-    );
-  if (profErr) throw new Error(`getClubMembers profiles: ${profErr.message}`);
-
-  const nameById = new Map<string, string>((profiles ?? []).map((p) => [p.id, p.display_name]));
 
   return members
     .map((m) => ({
@@ -226,7 +220,9 @@ export async function getClubMembers(
       role: m.role as ClubRole,
       joined_at: m.joined_at,
       is_active: m.is_active,
-      display_name: nameById.get(m.player_id) ?? "Unknown player",
+      display_name:
+        (m as unknown as { profiles: { display_name: string } | null }).profiles?.display_name ??
+        "Unknown player",
     }))
     .sort(
       (a, b) =>
@@ -247,12 +243,18 @@ export async function getClubSessions(clubId: string): Promise<Session[]> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("sessions")
-    .select("*")
+    // Do not pull organizer_passcode / co_organizer_invite_token into a
+    // listing row: these callers only need the display-safe columns.
+    .select(PUBLIC_SESSION_COLUMNS)
     .eq("club_id", clubId)
     .eq("is_hidden", false)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`getClubSessions: ${error.message}`);
-  return data ?? [];
+  return (data ?? []).map((session) => ({
+    ...session,
+    organizer_passcode: null,
+    co_organizer_invite_token: null,
+  })) as Session[];
 }
 
 /**
@@ -353,10 +355,15 @@ const PG_UNIQUE_VIOLATION = "23505";
 
 /**
  * Auto-enroll a player as an active member of the club (QR-join path).
- * Race-safe: conditional inactive→active update, then conflict-safe insert,
- * then a final re-read. Never downgrades an existing owner/admin.
- * Service-role write (bypasses RLS). ok=false only when the club can't be
- * resolved or the membership write/re-read fails.
+ * Race-safe: read the current row (active is the common fast path), then
+ * conditional inactive→active update or conflict-safe insert, then a final
+ * re-read after a lost race. Never downgrades an existing owner/admin.
+ * Service-role write (bypasses RLS). ok=false when the club can't be resolved
+ * (slug variant) or the membership read/write fails.
+ *
+ * `ok` describes the observed membership snapshot; a deactivation committed
+ * after the active SELECT can still return `unchanged` here. The next
+ * membership gate re-reads and remains the enforcement point.
  */
 export async function ensureClubMembership(
   clubSlug: string,
@@ -364,6 +371,17 @@ export async function ensureClubMembership(
 ): Promise<EnsureClubMembershipResult> {
   const club = await getClubBySlug(clubSlug);
   if (!club) return { ok: false, joined: false, reason: "club_not_found" };
+  return ensureClubMembershipById(club.id, userId);
+}
+
+/**
+ * Same additive enroll when the caller already has the club id (for example a
+ * session read that embedded its club). Saves re-resolving the slug.
+ */
+export async function ensureClubMembershipById(
+  clubId: string,
+  userId: string
+): Promise<EnsureClubMembershipResult> {
   const db = createServiceClient();
 
   // Called fire-and-forget from redirect flows (route handlers / server
@@ -371,22 +389,37 @@ export async function ensureClubMembership(
   // would abort the enclosing redirect. The QR-join guard turns ok=false into
   // a safe /clubs fallback.
 
-  // 1. Reactivate a soft-removed row without touching role.
-  const { data: reactivated, error: updErr } = await db
+  // 1. Fast path: already active. One SELECT instead of update→conflict→read.
+  const { data: existing, error: readErr } = await db
     .from("club_members")
-    .update({ is_active: true })
-    .eq("club_id", club.id)
+    .select("id, is_active")
+    .eq("club_id", clubId)
     .eq("player_id", userId)
-    .eq("is_active", false)
-    .select("id")
     .maybeSingle();
-  if (updErr) return { ok: false, joined: false, reason: "write_failed" };
-  if (reactivated) return { ok: true, joined: true, action: "reactivated" };
+  if (readErr) return { ok: false, joined: false, reason: "read_failed" };
+  if (existing?.is_active) return { ok: true, joined: false, action: "unchanged" };
 
-  // 2. Insert. Unique (club_id, player_id) is the concurrency safety net.
+  if (existing) {
+    // 2. Reactivate a soft-removed row without touching role.
+    const { data: reactivated, error: updErr } = await db
+      .from("club_members")
+      .update({ is_active: true })
+      .eq("id", existing.id)
+      .eq("is_active", false)
+      .select("id")
+      .maybeSingle();
+    if (updErr) return { ok: false, joined: false, reason: "write_failed" };
+    if (reactivated) return { ok: true, joined: true, action: "reactivated" };
+
+    // Lost a race with another writer (another activation or a row removal).
+    // Re-read before deciding.
+    return confirmActiveAfterRace(db, clubId, userId);
+  }
+
+  // 3. Insert. Unique (club_id, player_id) is the concurrency safety net.
   const { data: inserted, error: insErr } = await db
     .from("club_members")
-    .insert({ club_id: club.id, player_id: userId, role: "member" })
+    .insert({ club_id: clubId, player_id: userId, role: "member" })
     .select("id")
     .maybeSingle();
   if (!insErr && inserted) return { ok: true, joined: true, action: "created" };
@@ -394,11 +427,19 @@ export async function ensureClubMembership(
     return { ok: false, joined: false, reason: "write_failed" };
   }
 
-  // 3. Conflict or a no-row insert: another writer won. Re-read.
+  // 4. Conflict or a no-row insert: another writer won. Re-read.
+  return confirmActiveAfterRace(db, clubId, userId);
+}
+
+async function confirmActiveAfterRace(
+  db: ReturnType<typeof createServiceClient>,
+  clubId: string,
+  userId: string
+): Promise<EnsureClubMembershipResult> {
   const { data: existing, error: readErr } = await db
     .from("club_members")
     .select("id, is_active")
-    .eq("club_id", club.id)
+    .eq("club_id", clubId)
     .eq("player_id", userId)
     .maybeSingle();
   if (readErr) return { ok: false, joined: false, reason: "read_failed" };

@@ -25,7 +25,33 @@ import {
   isSessionOrganizer,
   isPlayerInSessionScope,
 } from "@/app/actions/_shared";
+import { generatePin } from "@/lib/pin";
 import type { SkillLevel } from "@/types/database";
+
+type OrganizerScopeGuard = { ok: true } | { ok: false; message: string };
+
+/**
+ * Run the organizer gate and the target-scope gate together, but process them
+ * in the original order so error precedence and rejection behaviour are
+ * unchanged: a rejected/missing organizer check wins; a rejected scope read is
+ * only surfaced after the organizer check passed.
+ */
+async function checkOrganizerAndScope(
+  sessionId: string,
+  targetUserId: string,
+  callerId: string
+): Promise<OrganizerScopeGuard> {
+  const [organizer, scope] = await Promise.allSettled([
+    isSessionOrganizer(callerId, sessionId),
+    isPlayerInSessionScope(targetUserId, sessionId),
+  ]);
+
+  if (organizer.status === "rejected") throw organizer.reason;
+  if (!organizer.value) return { ok: false, message: "Organizer access required." };
+  if (scope.status === "rejected") throw scope.reason;
+  if (!scope.value) return { ok: false, message: "Player is not part of this session." };
+  return { ok: true };
+}
 
 // ── Skill Override ────────────────────────────────────────────
 
@@ -42,12 +68,8 @@ export async function updatePlayerSkill(
   const user = await getAuthenticatedUser();
   if (!user) return { success: false, message: "Not authenticated." };
 
-  const organizer = await isSessionOrganizer(user.id, sessionId);
-  if (!organizer) return { success: false, message: "Organizer access required." };
-
-  if (!(await isPlayerInSessionScope(userId, sessionId))) {
-    return { success: false, message: "Player is not part of this session." };
-  }
+  const guard = await checkOrganizerAndScope(sessionId, userId, user.id);
+  if (!guard.ok) return { success: false, message: guard.message };
 
   let supabase: ReturnType<typeof createServiceClient>;
   try {
@@ -83,12 +105,8 @@ export async function getPlayerPin(sessionId: string, userId: string): Promise<P
   const user = await getAuthenticatedUser();
   if (!user) return { success: false, message: "Not authenticated." };
 
-  const organizer = await isSessionOrganizer(user.id, sessionId);
-  if (!organizer) return { success: false, message: "Organizer access required." };
-
-  if (!(await isPlayerInSessionScope(userId, sessionId))) {
-    return { success: false, message: "Player is not part of this session." };
-  }
+  const guard = await checkOrganizerAndScope(sessionId, userId, user.id);
+  if (!guard.ok) return { success: false, message: guard.message };
 
   const supabase = createServiceClient();
   const { data, error } = await supabase.from("profiles").select("pin").eq("id", userId).single();
@@ -105,18 +123,11 @@ export async function resetPlayerPin(sessionId: string, userId: string): Promise
   const user = await getAuthenticatedUser();
   if (!user) return { success: false, message: "Not authenticated." };
 
-  const organizer = await isSessionOrganizer(user.id, sessionId);
-  if (!organizer) return { success: false, message: "Organizer access required." };
+  const guard = await checkOrganizerAndScope(sessionId, userId, user.id);
+  if (!guard.ok) return { success: false, message: guard.message };
 
-  if (!(await isPlayerInSessionScope(userId, sessionId))) {
-    return { success: false, message: "Player is not part of this session." };
-  }
-
-  // crypto.getRandomValues produces a cryptographically secure random number,
-  // unlike Math.random() which is predictable given sufficient observations.
-  const arr = new Uint32Array(1);
-  crypto.getRandomValues(arr);
-  const newPin = String(1000 + (arr[0] % 9000)); // 1000–9999
+  // Shared crypto-random generator (rejection-sampled, 1000–9999).
+  const newPin = generatePin();
 
   const supabase = createServiceClient();
   const { error } = await supabase.from("profiles").update({ pin: newPin }).eq("id", userId);
@@ -142,12 +153,8 @@ export async function updatePlayerPin(
   const user = await getAuthenticatedUser();
   if (!user) return { success: false, message: "Not authenticated." };
 
-  const organizer = await isSessionOrganizer(user.id, sessionId);
-  if (!organizer) return { success: false, message: "Organizer access required." };
-
-  if (!(await isPlayerInSessionScope(userId, sessionId))) {
-    return { success: false, message: "Player is not part of this session." };
-  }
+  const guard = await checkOrganizerAndScope(sessionId, userId, user.id);
+  if (!guard.ok) return { success: false, message: guard.message };
 
   const supabase = createServiceClient();
   const { error } = await supabase.from("profiles").update({ pin: newPin }).eq("id", userId);

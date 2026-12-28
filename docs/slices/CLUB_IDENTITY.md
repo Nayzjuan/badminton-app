@@ -6,7 +6,7 @@ Integration with the rest of the app: `APP_MANIFEST.md` §3.8 / §3.8a–c / §3
 
 This file does not propose changes. It describes the code on this tree. If a cited symbol is missing from `src/`, this file is wrong — not the tree.
 
-**Not in this tree (do not invent them):** `src/app/actions/club-pin-lookup.ts`, `src/lib/club-permissions.ts`, `ClubPinLookupSheet`, `club_pin_lookups`, `ClubMember.deactivation_kind`, RPCs `club_pin_lookup_record_and_check` / `club_pin_lookup_read` / `club_pin_lookup_reset`. `APP_MANIFEST.md` currently describes those as live; `src/types/database.ts` and `src/` do not. Organizer PIN recovery here is **session-scoped** (`getPlayerPin` / `resetPlayerPin` in `src/app/actions/profile.ts`).
+**Not in this tree (do not invent them):** `src/app/actions/club-pin-lookup.ts`, `src/lib/club-permissions.ts`, `ClubPinLookupSheet`, table `club_pin_lookups`, RPCs `club_pin_lookup_record_and_check` / `club_pin_lookup_read` / `club_pin_lookup_reset`. `APP_MANIFEST.md` describes club-scoped PIN lookup as live; those action/lib paths are absent — organizer PIN recovery on this tree is **session-scoped** (`getPlayerPin` / `resetPlayerPin` in `src/app/actions/profile.ts`). `club_members.deactivation_kind` is typed in `database.ts` (prod column); leave/remove flows here use `club_member_deactivate` without app code setting the column directly on this tree.
 
 ---
 
@@ -26,7 +26,7 @@ flowchart TB
 
   Pass[Typed passcode] --> CoJoin[joinAsCoOrganizer]
   Token["/o/[token]"] --> Redeem[redeemCoOrganizerInvite]
-  CoJoin --> EnrollCo[ensureClubMembership]
+  CoJoin --> EnrollCo[ensureClubMembershipById]
   Redeem --> EnrollCo
   EnrollCo --> Admit[admit_session_organizer]
   Admit --> Org["/c/[slug]/organizer/[sessionId]"]
@@ -36,7 +36,7 @@ flowchart TB
 
 ## 2. Tenant model
 
-Shared-schema multi-tenancy. Default club is CHILLAX (slug `chillax`; seeded as `legacy`, renamed). `clubs.slug` is the URL id under `/c/[slug]`. Slug shape matches the SQL CHECK: `src/lib/club-slug.ts` (`CLUB_SLUG_RE`, `slugifyClubName`, `isValidClubSlug`) — 3–50 chars, lowercase alphanumeric words joined by single hyphens.
+Shared-schema multi-tenancy. Default club is CHILLAX (display name; seeded as `Legacy` and renamed while the slug stayed `legacy`). `clubs.slug` is the URL id under `/c/[slug]`. Slug shape matches the SQL CHECK: `src/lib/club-slug.ts` (`CLUB_SLUG_RE`, `slugifyClubName`, `isValidClubSlug`) — 3–50 chars, lowercase alphanumeric words joined by single hyphens.
 
 | Table | RLS | Who reads it |
 |---|---|---|
@@ -44,7 +44,7 @@ Shared-schema multi-tenancy. Default club is CHILLAX (slug `chillax`; seeded as 
 | `club_invites` | Deny-all | Service role only |
 | `club_members` | SELECT policy `club_members_select` (`player_id = auth.uid()` OR `is_club_member(club_id)`); no INSERT/UPDATE/DELETE policies | App **writes** still go through the service role. `src/lib/clubs.ts` also reads via service role. Policy: `supabase/migrations/20260702000002_club_members_select_policy.sql` |
 
-`ClubRole` is `"owner" | "admin" | "member"`. Soft-offboard is `club_members.is_active = false`. There is **no** `deactivation_kind` column on `ClubMember`.
+`ClubRole` is `"owner" | "admin" | "member"`. Soft-offboard is `club_members.is_active = false`. Prod also has nullable `deactivation_kind` (`'self' | 'admin'`) on `club_members`; the row type includes it. App actions on this tree do not read it for PIN eligibility.
 
 Unique membership: `(club_id, player_id)`. `ensureClubMembership` uses that uniqueness as the concurrency net.
 
@@ -62,6 +62,7 @@ Path builders (the only interpolators): `src/lib/club-paths.ts` — `clubBase`, 
 | `/c/[slug]/(app)/*` (lobby, admin, in-app leaderboard) | `requireClubMembership` + `enforceRenameGateForUser` + chrome |
 | `/c/[slug]/(full)/*` (play / organizer dashboards) | Same membership + rename gate, no chrome |
 | `/c/[slug]/tv/*`, `/c/[slug]/join/*` | Public (root layout 404 only) |
+| `/c/[slug]/wrapped/*` | Public (root layout 404 only); cross-checks `session.club_id` (404 on mismatch) |
 | `/clubs`, `/clubs/new` | Platform owner |
 | `/clubs/join?invite=` | Authenticated invite redeem |
 | `/play/[sessionId]`, `/organizer/[sessionId]` | Legacy shims: Next `redirect()` (307) to `/c/<slug>/…`. Middleware join-URL repair is the 308. |
@@ -74,14 +75,14 @@ Session pages cross-check `session.club_id === club.id` (404 on mismatch). Close
 
 **Shim enroll (tenancy audit #5).** Legacy `/play/[id]` and `/organizer/[id]` call `ensureClubMembership` only on a participation signal:
 
-- Organizer shim: local three-path organizer check (people who can already act as organizers, including a `session_organizers` row from `joinAsCoOrganizer` / `redeemCoOrganizerInvite`). Those two writers also enroll via `ensureClubMembership` today; the shim still covers a historical organizer row with no membership.
+- Organizer shim: local three-path organizer check (people who can already act as organizers, including a `session_organizers` row from `joinAsCoOrganizer` / `redeemCoOrganizerInvite`). Those two writers also enroll via `ensureClubMembershipById` from the `club_id` embedded in their session read; the shim still covers a historical organizer row with no membership.
 - Play shim: a `queue_entries` row for `(sessionId, user.id)` on the **service** client (RLS is membership-derived, so the caller’s own client cannot see the walk-in row).
 
 A failed enroll **write** (`write_failed` / `club_not_found`) diverts to `/play`. A failed enroll **read** (`read_failed`) still forwards — diverting would bounce a real member on a blip. Shims match `reason` by name (allowlist), so a new reason forwards until it opts in. Tests: `tests/unit/tenancy-session-binding.test.ts`, `tests/unit/ensure-club-membership.test.ts`.
 
 QR / share: `/j/[sessionId]` (`sessionShare`). In-app browsers that encode `?` are repaired in `src/middleware.ts` via `resolveJoinRedirect`. Anon session resolve without leaking `organizer_passcode`: RPC `lookup_active_session` (`src/lib/resolve-session-join.ts`, `lookupActiveJoinSession`).
 
-Authenticated join writer: `completeRegistrationJoinAction` (`src/app/actions/registration.ts`). Order is load-bearing: authenticate → validate → resolve club/session (bind ownership; `session_club_mismatch` fails) → profile → rename gate → `ensureClubMembership` → `joinQueueAction`. Destinations come from resolved records, not raw client strings after lookup.
+Authenticated join writer: `completeRegistrationJoinAction` (`src/app/actions/registration.ts`). The check order is load-bearing: authenticate → validate → start the independent club, active-session and profile reads together, then check them in order (resolve club; bind session ownership — `session_club_mismatch` fails; profile) → rename gate → `ensureClubMembership` → `joinQueueAction`. Destinations come from resolved records, not raw client strings after lookup.
 
 ---
 
@@ -89,7 +90,7 @@ Authenticated join writer: `completeRegistrationJoinAction` (`src/app/actions/re
 
 Reads (service role, React `cache` where noted): `getRequestUser`, `getClubBySlug`, `getClubRole`, `isClubMember`, `isClubAdmin` (owner **or** admin), `getMyClubs`, `getMyActiveClubIds`, `getPrimaryClubSlug` (RPC `get_primary_club_slug`: last attended session → last joined club → null), `getClubMembers` (optional `includeInactive` for admin restore), `getClubSessions` (excludes `is_hidden`).
 
-`ensureClubMembership(clubSlug, userId)` — QR-join / co-org / OAuth callback / shims. Race-safe: inactive→active update (role untouched) → insert `role: "member"` → on unique violation, re-read. Never downgrades owner/admin. Returns a discriminated union:
+`ensureClubMembership(clubSlug, userId)` — slug wrapper for QR-join / OAuth callback / legacy shims. `ensureClubMembershipById(clubId, userId)` is the same additive flow when the caller already has the club id (co-organizer join/redeem embeds `club_id` in its session read). Read-first: select the row; already active → unchanged; inactive → conditional `is_active: false` update (role untouched); missing → insert `role: "member"`; on unique violation or a lost conditional update, re-read. Never downgrades owner/admin. An initial row SELECT error returns `read_failed` (shims forward on it); an update/insert error returns `write_failed`. Returns a discriminated union:
 
 | Result | Meaning |
 |---|---|
@@ -108,7 +109,7 @@ Mutations (`src/app/actions/clubs.ts`), all `{ success, message }`, service-role
 | `acceptClubInvite` | Authenticated | Consume token **first** (`UPDATE … WHERE consumed_at IS NULL`); then insert or reactivate. Reactivation clamps role to the **lesser** of prior role and invite role. Already-active member is a no-op (no downgrade). Fail-closed: grant error spends the token. |
 | `leaveClub` | Self | RPC `club_member_deactivate`. Blocked when the caller is the only active owner (`reason: "only_owner"`) |
 | `removeMember` | Owner/admin | Same RPC with `p_expected_role` (hierarchy TOCTOU → `role_changed`). Admins may only target `member`. Cannot target self |
-| `restoreMember` | Owner/admin | `is_active: true`, prior role preserved. Same hierarchy. Cannot restore self |
+| `restoreMember` | Owner/admin | `is_active: true`, prior role preserved. Same pre-read hierarchy check; plain UPDATE has no `p_expected_role`/`role_changed` re-check. Cannot restore self |
 | `changeMemberRole` | Owner only | RPC `club_member_set_role` with `p_expected_role`. Last-owner demotion blocked |
 
 App-layer hierarchy helper (not exported from a shared lib on this tree): `canManageTarget` in `clubs.ts` — owner manages everyone; admin manages only `member`; nobody manages self through these actions.
@@ -137,13 +138,13 @@ Keyed on **normalized name being attacked** (caller is anonymous and can mint us
 
 Lookup: `.ilike(display_name)` + `.eq("pin", …)`. When `clubSlug` is passed, inner-join `club_members!club_members_player_id_fkey` (bare `club_members` is PGRST201 — two FKs to profiles). PIN is **global**; the join only disambiguates coincidental same-name/same-PIN across clubs.
 
-Best-profile pick among matches: (1) live queue `waiting|drafted|on_deck|playing`, (2) live `match_players` on `pending|in_progress`, (3) most recent queue history. Else `profiles[0]`.
+Best-profile pick among matches: (1) a `queue_entries` row in `waiting|drafted|on_deck|playing`, (2) a `match_players` row on a `pending|in_progress` match, (3) most recent queue history. The embeds select `sessions(is_active)` but no `.eq("sessions.is_active", true)` filter is applied, and phase 2 embeds only the match, so the chosen `sessionId` can belong to an ended session. Else `profiles[0]`.
 
 Google-linked target: refuse with `useGoogleSignIn: true` — PIN reconnect would mint a new anonymous user and drop the Google identity.
 
 Then: `signOut` (required — `signInAnonymously` returns the existing user if a cookie remains) → anonymous sign-in **without** `display_name` metadata (otherwise `handle_new_user` hits the unique name index) → RPC `migrate_player_identity`. Same-UUID after sign-in is a hard fail. RPC failure deletes the new auth user and leaves the old account intact. Return value `isActiveOrganizer === true` means the old user is primary organizer of an active session: **do not** `auth.admin.deleteUser(oldUserId)` (`sessions.created_by` and the old auth row stay so the other device’s dashboard remains valid).
 
-Post-migration (non-fatal): optional `refresh_alltime_leaderboard`; if the player was in a live session, unstick `left` → `waiting` (fresh `joined_at`, clear pause) or `playing|drafted|on_deck` with no live match → `waiting`. If no live session, maybe redirect to Wrapped for a session closed within 48 hours. Flagged / confirm-pending profiles return `requiresRename`.
+Post-migration (non-fatal): optional `refresh_alltime_leaderboard`; if `targetSessionId` was set, unstick `left` → `waiting` (fresh `joined_at`, clear pause) or `playing|drafted|on_deck` with no live match → `waiting`. Because phases 1–2 do not verify session activity, `targetSessionId` is not guaranteed to be a live session. If `targetSessionId` is null, maybe redirect to Wrapped for a session closed within 48 hours. Flagged / confirm-pending profiles return `requiresRename`.
 
 ### 5.3 Sign-out
 
@@ -157,7 +158,7 @@ Post-migration (non-fatal): optional `refresh_alltime_leaderboard`; if the playe
 
 Flags on `profiles`: `needs_rename`, `collided_name`, `flagged_at`, `needs_name_confirm`.
 
-`enforceRenameGate` / `enforceRenameGateForUser` (`src/lib/rename-gate.ts`): redirect to `/rename?next=`. `needs_name_confirm` always redirects. `needs_rename` carve-outs: currently in a live queue/match (grandfather), or active organizer of a live session. Gate does not mutate cookies (safe in RSC).
+`enforceRenameGate` / `enforceRenameGateForUser` (`src/lib/rename-gate.ts`): redirect to `/rename?next=`. `needs_name_confirm` always redirects. `needs_rename` carve-outs: a `queue_entries` row in `waiting|drafted|on_deck|playing` (session activity is not checked; grandfather), or `sessions.created_by` for an `is_active` session. The organizer carve-out is creator-only — not the three-path `isSessionOrganizer` gate (co-organizers and club owner/admins are still redirected). Gate does not mutate cookies (safe in RSC).
 
 Commit: `renamePlayer` → RPC `rename_player_identity` (atomic name + flag clear + `player_renames` audit). R1: cannot reuse this profile’s `collided_name`. R2: uniqueness vs non-flagged profiles. Player id comes from the session, never a client argument. Clearing a duplicate flag is **self-serve only** — there is no organizer/admin rename path. A name held only by a flagged profile that never returns stays blocked until a DB touch.
 
@@ -171,7 +172,7 @@ Dark unless `NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED === "true"` (`src/app/actions/oaut
 - `linkWithGoogle` — upgrade an anonymous account (`intent=link`).
 - Callback: `src/app/auth/callback/route.ts`. Fresh (non-link) sign-in runs `ensureOAuthProfile`.
 
-`ensureOAuthProfile` (`src/lib/oauth-provision.ts`): `handle_new_user` has already inserted an unresolved stub (`needs_rename=true`, `collided_name=null`). Derive name (`src/lib/oauth-name.ts`), mint PIN if missing (`generatePin` — never overwrite). Unique → assign, `needs_rename=false`, `needs_name_confirm=true` (player must keep or change on `/rename`). Collision or 23505 TOCTOU → record `collided_name`, leave `needs_rename`. Idempotent for already-resolved / linked profiles. Confirm-pending is **not** a stub (zero writes, still `requiresRename`). Destination: `oauthPostLoginPath`. Callback may `ensureClubMembership` when `clubSlug` is present (result discarded).
+`ensureOAuthProfile` (`src/lib/oauth-provision.ts`): `handle_new_user` has already inserted an unresolved stub (`needs_rename=true`, `collided_name=null`). Derive name (`src/lib/oauth-name.ts`), mint PIN if missing (`generatePin` — never overwrite). Unique → assign, `needs_rename=false`, `needs_name_confirm=true` (player must keep or change on `/rename`). `isNameTaken` collision or any error from the assign UPDATE (the code treats every error as a collision, not only 23505 TOCTOU) → record `collided_name`, leave `needs_rename`. Idempotent for already-resolved / linked profiles. Confirm-pending is **not** a stub (zero writes, still `requiresRename`). Destination: `oauthPostLoginPath`. Callback may `ensureClubMembership` when `clubSlug` is present (result discarded).
 
 PIN reconnect of a Google-linked account is refused (§5.2).
 
@@ -195,7 +196,7 @@ Missing session → `false`. Club owner/admin is an implicit organizer of every 
 
 ### 8.3 Co-organizer join
 
-Typed passcode: `joinAsCoOrganizer` (`src/components/organizer/organizer-entry.tsx`). Exact match on active `organizer_passcode` (already uppercased; never `ILIKE`). Generic `"Invalid passcode. No active session found."` on miss. Rate limit: RPC `cojoin_record_and_check` (10 / user / 15 min, 60 / IP / 15 min, fail-closed). Success flips `co_organizer_join_attempts.succeeded`. Primary organizer typing their own code is not a limiter hit. Then `ensureClubMembership` + RPC `admit_session_organizer`.
+Typed passcode: `joinAsCoOrganizer` (`src/components/organizer/organizer-entry.tsx`). Exact match on active `organizer_passcode` (already uppercased; never `ILIKE`). Generic `"Invalid passcode. No active session found."` on miss. Rate limit: RPC `cojoin_record_and_check` (10 / user / 15 min, 60 / IP / 15 min, fail-closed). Success flips `co_organizer_join_attempts.succeeded`. Primary organizer typing their own code is not a limiter hit. Then `ensureClubMembershipById` (using the `club_id` embedded in the session read) + RPC `admit_session_organizer`.
 
 QR token: `redeemCoOrganizerInvite` from `/o/[token]` (`sessionCoOrgShare`, `src/components/join/co-organizer-join-finalizer.tsx`). Token is **not** the session UUID (that URL is the player join). Lookup is exact on `co_organizer_invite_token`; refuse inactive / ended / hidden. Then the same enroll + `admit_session_organizer` path (no passcode limiter — the secret is high-entropy). Rename-pending callers get `requiresRename` instead of admit. Column is revoked from anon/authenticated (`PUBLIC_SESSION_COLUMNS` omits it). Lazy-minted if null when an organizer opens the QR. Resolve: `src/lib/resolve-co-organizer-invite.ts`.
 
@@ -203,7 +204,7 @@ QR token: `redeemCoOrganizerInvite` from `/o/[token]` (`sessionCoOrgShare`, `src
 
 `getPlayerPin` / `resetPlayerPin` / `updatePlayerPin` (`src/app/actions/profile.ts`): caller must be `isSessionOrganizer` **and** `isPlayerInSessionScope(target, sessionId)`. Scope is a `queue_entries` row for **this** session (any status, pause included). Deliberately **not** “active club member” — CHILLAX holds essentially every profile, so a club arm would make the guard a no-op. Queue insert RLS is `player_id = auth.uid()`, so an attacker cannot plant a victim. UI: Reveal PIN on `queue-control.tsx`.
 
-`resetPlayerPin` mints 1000–9999 inline (same range as `generatePin`). `updatePlayerPin` rejects `0000`.
+`resetPlayerPin` uses `generatePin` (`src/lib/pin.ts`, rejection-sampled uniform 1000–9999). `updatePlayerPin` rejects `0000`.
 
 The header comment on `profile.ts` that says scope is “queue **or club**” is stale; the function is queue-only.
 
@@ -289,7 +290,7 @@ rg --files src/app/c src/app/j src/app/o src/app/clubs src/app/auth src/lib/club
 |---|---|---|
 | `isSessionOrganizer` | Definition | Almost every mutation in queue / courts / scoring / drafts |
 | `isPlayerInSessionScope` | PIN/skill IDOR guard | Only profile actions today |
-| `ensureClubMembership` | Definition | `joinAsCoOrganizer`, `redeemCoOrganizerInvite`, join action, OAuth callback, legacy shims |
+| `ensureClubMembership` / `ensureClubMembershipById` | Definition (slug wrapper / already-read club id) | join action, OAuth callback, legacy shims; co-organizer join/redeem use the by-id helper |
 | `isClubAdmin` | Tenant | `createSession` (slice 2) |
 | `PUBLIC_PROFILE_COLUMNS` | PIN lockdown | Every hook that embeds `profiles` (queue, matches, history) |
 | Queue `status` after reconnect | May reset `left` / stuck match statuses | Slice 3 owns ordinary transitions; engine (slice 4) reads the result |
