@@ -100,11 +100,7 @@ async function capture(): Promise<void> {
     const tables: Record<string, [string, string, boolean][]> = {};
     for (const row of cols.rows) {
       if (!tables[row.table_name]) tables[row.table_name] = [];
-      tables[row.table_name]!.push([
-        row.column_name,
-        row.udt_name,
-        row.is_nullable === "YES",
-      ]);
+      tables[row.table_name]!.push([row.column_name, row.udt_name, row.is_nullable === "YES"]);
     }
 
     const views = [

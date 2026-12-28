@@ -3,1233 +3,293 @@
   "capturedAt": "2026-12-26",
   "tables": {
     "club_invites": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ],
-      [
-        "token",
-        "text",
-        false
-      ],
-      [
-        "role",
-        "text",
-        false
-      ],
-      [
-        "created_by",
-        "uuid",
-        true
-      ],
-      [
-        "consumed_by",
-        "uuid",
-        true
-      ],
-      [
-        "consumed_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "expires_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["club_id", "uuid", false],
+      ["token", "text", false],
+      ["role", "text", false],
+      ["created_by", "uuid", true],
+      ["consumed_by", "uuid", true],
+      ["consumed_at", "timestamptz", true],
+      ["expires_at", "timestamptz", true],
+      ["created_at", "timestamptz", false]
     ],
     "club_members": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "role",
-        "text",
-        false
-      ],
-      [
-        "is_active",
-        "bool",
-        false
-      ],
-      [
-        "invited_by",
-        "uuid",
-        true
-      ],
-      [
-        "joined_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "deactivation_kind",
-        "text",
-        true
-      ]
+      ["id", "uuid", false],
+      ["club_id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["role", "text", false],
+      ["is_active", "bool", false],
+      ["invited_by", "uuid", true],
+      ["joined_at", "timestamptz", false],
+      ["deactivation_kind", "text", true]
     ],
     "club_milestones": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ],
-      [
-        "milestone",
-        "text",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        true
-      ],
-      [
-        "achieved_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["club_id", "uuid", false],
+      ["milestone", "text", false],
+      ["player_id", "uuid", false],
+      ["session_id", "uuid", true],
+      ["achieved_at", "timestamptz", false]
     ],
     "club_pin_lookups": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ],
-      [
-        "actor_user_id",
-        "uuid",
-        false
-      ],
-      [
-        "target_player_id",
-        "uuid",
-        false
-      ],
-      [
-        "kind",
-        "text",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["club_id", "uuid", false],
+      ["actor_user_id", "uuid", false],
+      ["target_player_id", "uuid", false],
+      ["kind", "text", false],
+      ["created_at", "timestamptz", false]
     ],
     "clubs": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "name",
-        "text",
-        false
-      ],
-      [
-        "slug",
-        "text",
-        false
-      ],
-      [
-        "created_by",
-        "uuid",
-        false
-      ],
-      [
-        "is_active",
-        "bool",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["name", "text", false],
+      ["slug", "text", false],
+      ["created_by", "uuid", false],
+      ["is_active", "bool", false],
+      ["created_at", "timestamptz", false]
     ],
     "co_organizer_join_attempts": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "user_id",
-        "uuid",
-        true
-      ],
-      [
-        "ip",
-        "text",
-        true
-      ],
-      [
-        "succeeded",
-        "bool",
-        false
-      ],
-      [
-        "attempted_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "scope",
-        "text",
-        false
-      ],
-      [
-        "subject",
-        "text",
-        true
-      ]
+      ["id", "uuid", false],
+      ["user_id", "uuid", true],
+      ["ip", "text", true],
+      ["succeeded", "bool", false],
+      ["attempted_at", "timestamptz", false],
+      ["scope", "text", false],
+      ["subject", "text", true]
     ],
     "courts": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "name",
-        "text",
-        false
-      ],
-      [
-        "status",
-        "court_status",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["name", "text", false],
+      ["status", "court_status", false],
+      ["created_at", "timestamptz", false]
     ],
     "engine_events": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "kind",
-        "text",
-        false
-      ],
-      [
-        "match_id",
-        "uuid",
-        true
-      ],
-      [
-        "payload",
-        "jsonb",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["kind", "text", false],
+      ["match_id", "uuid", true],
+      ["payload", "jsonb", false],
+      ["created_at", "timestamptz", false]
     ],
     "identity_migrations": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "old_id",
-        "uuid",
-        false
-      ],
-      [
-        "new_id",
-        "uuid",
-        false
-      ],
-      [
-        "display_name",
-        "text",
-        false
-      ],
-      [
-        "migrated_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["old_id", "uuid", false],
+      ["new_id", "uuid", false],
+      ["display_name", "text", false],
+      ["migrated_at", "timestamptz", false]
     ],
     "leaderboard_refresh_state": [
-      [
-        "id",
-        "bool",
-        false
-      ],
-      [
-        "last_refreshed_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "bool", false],
+      ["last_refreshed_at", "timestamptz", false]
     ],
     "match_events": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "match_id",
-        "uuid",
-        true
-      ],
-      [
-        "session_id",
-        "uuid",
-        true
-      ],
-      [
-        "match_id_snapshot",
-        "uuid",
-        false
-      ],
-      [
-        "session_id_snapshot",
-        "uuid",
-        false
-      ],
-      [
-        "seq",
-        "int4",
-        false
-      ],
-      [
-        "event_type",
-        "text",
-        false
-      ],
-      [
-        "phase",
-        "text",
-        false
-      ],
-      [
-        "actor_type",
-        "text",
-        false
-      ],
-      [
-        "actor_id",
-        "uuid",
-        true
-      ],
-      [
-        "actor_name",
-        "text",
-        true
-      ],
-      [
-        "correlation_id",
-        "uuid",
-        true
-      ],
-      [
-        "reverses_event_id",
-        "uuid",
-        true
-      ],
-      [
-        "movements",
-        "jsonb",
-        false
-      ],
-      [
-        "payload",
-        "jsonb",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["match_id", "uuid", true],
+      ["session_id", "uuid", true],
+      ["match_id_snapshot", "uuid", false],
+      ["session_id_snapshot", "uuid", false],
+      ["seq", "int4", false],
+      ["event_type", "text", false],
+      ["phase", "text", false],
+      ["actor_type", "text", false],
+      ["actor_id", "uuid", true],
+      ["actor_name", "text", true],
+      ["correlation_id", "uuid", true],
+      ["reverses_event_id", "uuid", true],
+      ["movements", "jsonb", false],
+      ["payload", "jsonb", true],
+      ["created_at", "timestamptz", false]
     ],
     "match_games": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "match_id",
-        "uuid",
-        false
-      ],
-      [
-        "game_number",
-        "int4",
-        false
-      ],
-      [
-        "team_a_score",
-        "int4",
-        false
-      ],
-      [
-        "team_b_score",
-        "int4",
-        false
-      ],
-      [
-        "completed_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["match_id", "uuid", false],
+      ["game_number", "int4", false],
+      ["team_a_score", "int4", false],
+      ["team_b_score", "int4", false],
+      ["completed_at", "timestamptz", false]
     ],
     "match_players": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "match_id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "team",
-        "bpchar",
-        false
-      ]
+      ["id", "uuid", false],
+      ["match_id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["team", "bpchar", false]
     ],
     "matches": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "court_id",
-        "uuid",
-        true
-      ],
-      [
-        "status",
-        "match_status",
-        false
-      ],
-      [
-        "team_a_score",
-        "int4",
-        true
-      ],
-      [
-        "team_b_score",
-        "int4",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "started_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "completed_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "is_mixed_level",
-        "bool",
-        false
-      ],
-      [
-        "sort_order",
-        "int4",
-        true
-      ],
-      [
-        "is_published",
-        "bool",
-        false
-      ],
-      [
-        "pulled_player_ids",
-        "_uuid",
-        false
-      ],
-      [
-        "pulled_from_match_id",
-        "uuid",
-        true
-      ],
-      [
-        "held_ready_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "is_held",
-        "bool",
-        true
-      ],
-      [
-        "created_method",
-        "text",
-        false
-      ],
-      [
-        "modification_count",
-        "int4",
-        false
-      ],
-      [
-        "provenance_backfilled",
-        "bool",
-        false
-      ],
-      [
-        "final_classification",
-        "text",
-        true
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["court_id", "uuid", true],
+      ["status", "match_status", false],
+      ["team_a_score", "int4", true],
+      ["team_b_score", "int4", true],
+      ["created_at", "timestamptz", false],
+      ["started_at", "timestamptz", true],
+      ["completed_at", "timestamptz", true],
+      ["is_mixed_level", "bool", false],
+      ["sort_order", "int4", true],
+      ["is_published", "bool", false],
+      ["pulled_player_ids", "_uuid", false],
+      ["pulled_from_match_id", "uuid", true],
+      ["held_ready_at", "timestamptz", true],
+      ["is_held", "bool", true],
+      ["created_method", "text", false],
+      ["modification_count", "int4", false],
+      ["provenance_backfilled", "bool", false],
+      ["final_classification", "text", true]
     ],
     "player_partnerships": [
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "partner_id",
-        "uuid",
-        false
-      ],
-      [
-        "games_together",
-        "int4",
-        false
-      ],
-      [
-        "wins_together",
-        "int4",
-        false
-      ],
-      [
-        "losses_together",
-        "int4",
-        false
-      ],
-      [
-        "sessions_together",
-        "int4",
-        false
-      ],
-      [
-        "last_session_id",
-        "uuid",
-        true
-      ],
-      [
-        "last_played_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ]
+      ["player_id", "uuid", false],
+      ["partner_id", "uuid", false],
+      ["games_together", "int4", false],
+      ["wins_together", "int4", false],
+      ["losses_together", "int4", false],
+      ["sessions_together", "int4", false],
+      ["last_session_id", "uuid", true],
+      ["last_played_at", "timestamptz", true],
+      ["updated_at", "timestamptz", false],
+      ["club_id", "uuid", false]
     ],
     "player_partnerships_prerebuild_20260812": [
-      [
-        "player_id",
-        "uuid",
-        true
-      ],
-      [
-        "partner_id",
-        "uuid",
-        true
-      ],
-      [
-        "games_together",
-        "int4",
-        true
-      ],
-      [
-        "wins_together",
-        "int4",
-        true
-      ],
-      [
-        "losses_together",
-        "int4",
-        true
-      ],
-      [
-        "sessions_together",
-        "int4",
-        true
-      ],
-      [
-        "last_session_id",
-        "uuid",
-        true
-      ],
-      [
-        "last_played_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "club_id",
-        "uuid",
-        true
-      ]
+      ["player_id", "uuid", true],
+      ["partner_id", "uuid", true],
+      ["games_together", "int4", true],
+      ["wins_together", "int4", true],
+      ["losses_together", "int4", true],
+      ["sessions_together", "int4", true],
+      ["last_session_id", "uuid", true],
+      ["last_played_at", "timestamptz", true],
+      ["updated_at", "timestamptz", true],
+      ["club_id", "uuid", true]
     ],
     "player_renames": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "old_name",
-        "text",
-        true
-      ],
-      [
-        "new_name",
-        "text",
-        false
-      ],
-      [
-        "reason",
-        "text",
-        false
-      ],
-      [
-        "actor_user_id",
-        "uuid",
-        true
-      ],
-      [
-        "session_id",
-        "uuid",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["old_name", "text", true],
+      ["new_name", "text", false],
+      ["reason", "text", false],
+      ["actor_user_id", "uuid", true],
+      ["session_id", "uuid", true],
+      ["created_at", "timestamptz", false]
     ],
     "player_rivalries": [
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "rival_id",
-        "uuid",
-        false
-      ],
-      [
-        "wins_vs",
-        "int4",
-        false
-      ],
-      [
-        "losses_vs",
-        "int4",
-        false
-      ],
-      [
-        "sessions_faced",
-        "int4",
-        false
-      ],
-      [
-        "last_session_id",
-        "uuid",
-        true
-      ],
-      [
-        "last_faced_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ]
+      ["player_id", "uuid", false],
+      ["rival_id", "uuid", false],
+      ["wins_vs", "int4", false],
+      ["losses_vs", "int4", false],
+      ["sessions_faced", "int4", false],
+      ["last_session_id", "uuid", true],
+      ["last_faced_at", "timestamptz", true],
+      ["updated_at", "timestamptz", false],
+      ["club_id", "uuid", false]
     ],
     "player_rivalries_prerebuild_20260812": [
-      [
-        "player_id",
-        "uuid",
-        true
-      ],
-      [
-        "rival_id",
-        "uuid",
-        true
-      ],
-      [
-        "wins_vs",
-        "int4",
-        true
-      ],
-      [
-        "losses_vs",
-        "int4",
-        true
-      ],
-      [
-        "sessions_faced",
-        "int4",
-        true
-      ],
-      [
-        "last_session_id",
-        "uuid",
-        true
-      ],
-      [
-        "last_faced_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "club_id",
-        "uuid",
-        true
-      ]
+      ["player_id", "uuid", true],
+      ["rival_id", "uuid", true],
+      ["wins_vs", "int4", true],
+      ["losses_vs", "int4", true],
+      ["sessions_faced", "int4", true],
+      ["last_session_id", "uuid", true],
+      ["last_faced_at", "timestamptz", true],
+      ["updated_at", "timestamptz", true],
+      ["club_id", "uuid", true]
     ],
     "profiles": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "display_name",
-        "text",
-        false
-      ],
-      [
-        "skill_level",
-        "skill_level",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "pin",
-        "text",
-        true
-      ],
-      [
-        "vip_tag",
-        "text",
-        true
-      ],
-      [
-        "vip_theme",
-        "text",
-        true
-      ],
-      [
-        "needs_rename",
-        "bool",
-        false
-      ],
-      [
-        "collided_name",
-        "text",
-        true
-      ],
-      [
-        "flagged_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "needs_name_confirm",
-        "bool",
-        false
-      ]
+      ["id", "uuid", false],
+      ["display_name", "text", false],
+      ["skill_level", "skill_level", false],
+      ["created_at", "timestamptz", false],
+      ["updated_at", "timestamptz", false],
+      ["pin", "text", true],
+      ["vip_tag", "text", true],
+      ["vip_theme", "text", true],
+      ["needs_rename", "bool", false],
+      ["collided_name", "text", true],
+      ["flagged_at", "timestamptz", true],
+      ["needs_name_confirm", "bool", false]
     ],
     "push_subscriptions": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "user_id",
-        "uuid",
-        false
-      ],
-      [
-        "endpoint",
-        "text",
-        false
-      ],
-      [
-        "p256dh",
-        "text",
-        false
-      ],
-      [
-        "auth_key",
-        "text",
-        false
-      ],
-      [
-        "user_agent",
-        "text",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "updated_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["user_id", "uuid", false],
+      ["endpoint", "text", false],
+      ["p256dh", "text", false],
+      ["auth_key", "text", false],
+      ["user_agent", "text", true],
+      ["created_at", "timestamptz", false],
+      ["updated_at", "timestamptz", false]
     ],
     "queue_entries": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "joined_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "games_played",
-        "int4",
-        false
-      ],
-      [
-        "status",
-        "queue_status",
-        false
-      ],
-      [
-        "position",
-        "int4",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "is_paused",
-        "bool",
-        false
-      ],
-      [
-        "paused_at",
-        "timestamptz",
-        true
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["joined_at", "timestamptz", false],
+      ["games_played", "int4", false],
+      ["status", "queue_status", false],
+      ["position", "int4", true],
+      ["created_at", "timestamptz", false],
+      ["is_paused", "bool", false],
+      ["paused_at", "timestamptz", true]
     ],
     "queue_status_events": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "old_status",
-        "text",
-        true
-      ],
-      [
-        "new_status",
-        "text",
-        false
-      ],
-      [
-        "actor_uid",
-        "uuid",
-        true
-      ],
-      [
-        "changed_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["old_status", "text", true],
+      ["new_status", "text", false],
+      ["actor_uid", "uuid", true],
+      ["changed_at", "timestamptz", false]
     ],
     "session_notifications": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "kind",
-        "text",
-        false
-      ],
-      [
-        "status",
-        "text",
-        false
-      ],
-      [
-        "subject_player_id",
-        "uuid",
-        false
-      ],
-      [
-        "match_id",
-        "uuid",
-        true
-      ],
-      [
-        "payload",
-        "jsonb",
-        false
-      ],
-      [
-        "resolved_by",
-        "uuid",
-        true
-      ],
-      [
-        "resolved_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["kind", "text", false],
+      ["status", "text", false],
+      ["subject_player_id", "uuid", false],
+      ["match_id", "uuid", true],
+      ["payload", "jsonb", false],
+      ["resolved_by", "uuid", true],
+      ["resolved_at", "timestamptz", true],
+      ["created_at", "timestamptz", false]
     ],
     "session_organizers": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "user_id",
-        "uuid",
-        false
-      ],
-      [
-        "granted_at",
-        "timestamptz",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["user_id", "uuid", false],
+      ["granted_at", "timestamptz", false]
     ],
     "session_wrapped_stats": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "session_id",
-        "uuid",
-        false
-      ],
-      [
-        "player_id",
-        "uuid",
-        false
-      ],
-      [
-        "computed_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "games_played",
-        "int4",
-        false
-      ],
-      [
-        "wins",
-        "int4",
-        false
-      ],
-      [
-        "losses",
-        "int4",
-        false
-      ],
-      [
-        "points_for",
-        "int4",
-        false
-      ],
-      [
-        "points_against",
-        "int4",
-        false
-      ],
-      [
-        "point_diff",
-        "int4",
-        true
-      ],
-      [
-        "win_pct",
-        "numeric",
-        false
-      ],
-      [
-        "win_streak",
-        "int4",
-        false
-      ],
-      [
-        "session_rank",
-        "int4",
-        true
-      ],
-      [
-        "earned_awards",
-        "_text",
-        false
-      ],
-      [
-        "award_data",
-        "jsonb",
-        false
-      ],
-      [
-        "intro_dismissed_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "carry_forward",
-        "jsonb",
-        false
-      ]
+      ["id", "uuid", false],
+      ["session_id", "uuid", false],
+      ["player_id", "uuid", false],
+      ["computed_at", "timestamptz", false],
+      ["games_played", "int4", false],
+      ["wins", "int4", false],
+      ["losses", "int4", false],
+      ["points_for", "int4", false],
+      ["points_against", "int4", false],
+      ["point_diff", "int4", true],
+      ["win_pct", "numeric", false],
+      ["win_streak", "int4", false],
+      ["session_rank", "int4", true],
+      ["earned_awards", "_text", false],
+      ["award_data", "jsonb", false],
+      ["intro_dismissed_at", "timestamptz", true],
+      ["carry_forward", "jsonb", false]
     ],
     "sessions": [
-      [
-        "id",
-        "uuid",
-        false
-      ],
-      [
-        "name",
-        "text",
-        false
-      ],
-      [
-        "created_by",
-        "uuid",
-        false
-      ],
-      [
-        "organizer_passcode",
-        "text",
-        true
-      ],
-      [
-        "scoring",
-        "scoring_format",
-        false
-      ],
-      [
-        "is_active",
-        "bool",
-        false
-      ],
-      [
-        "created_at",
-        "timestamptz",
-        false
-      ],
-      [
-        "ended_at",
-        "timestamptz",
-        true
-      ],
-      [
-        "is_auto_matchmaking_on",
-        "bool",
-        false
-      ],
-      [
-        "court_time_limit_minutes",
-        "int4",
-        true
-      ],
-      [
-        "max_auto_drafts_override",
-        "int4",
-        true
-      ],
-      [
-        "auto_publish",
-        "bool",
-        false
-      ],
-      [
-        "club_id",
-        "uuid",
-        false
-      ],
-      [
-        "is_hidden",
-        "bool",
-        false
-      ],
-      [
-        "co_organizer_invite_token",
-        "text",
-        true
-      ]
+      ["id", "uuid", false],
+      ["name", "text", false],
+      ["created_by", "uuid", false],
+      ["organizer_passcode", "text", true],
+      ["scoring", "scoring_format", false],
+      ["is_active", "bool", false],
+      ["created_at", "timestamptz", false],
+      ["ended_at", "timestamptz", true],
+      ["is_auto_matchmaking_on", "bool", false],
+      ["court_time_limit_minutes", "int4", true],
+      ["max_auto_drafts_override", "int4", true],
+      ["auto_publish", "bool", false],
+      ["club_id", "uuid", false],
+      ["is_hidden", "bool", false],
+      ["co_organizer_invite_token", "text", true]
     ]
   },
   "views": [
