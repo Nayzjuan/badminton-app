@@ -560,7 +560,7 @@ export async function removePlayerFromQueue(
     if (matchIds.length > 0) {
       const otherPlayerIds = (matchPlayersRes.data ?? []).map((mp) => mp.player_id);
       if (otherPlayerIds.length > 0) {
-        await broadcastOrganizerIntervention(sessionId, "match_cancelled", otherPlayerIds);
+        after(() => broadcastOrganizerIntervention(sessionId, "match_cancelled", otherPlayerIds));
       }
 
       // Audit: log a 'cancelled' event for each match the removal actually

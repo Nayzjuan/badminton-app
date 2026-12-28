@@ -106,6 +106,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/app/actions/_shared", () => ({ getActorContext: vi.fn() }));
 vi.mock("@/lib/broadcast", () => ({ broadcastQueueNotice: vi.fn() }));
+vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
 
 import { createServiceClient } from "@/utils/supabase/service";
 import { getActorContext } from "@/app/actions/_shared";

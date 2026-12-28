@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trophy, History } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/utils/supabase/client";
 import { subscribeToMatches } from "@/lib/realtime";
+import { trailingDebounce } from "@/lib/trailing-debounce";
+import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import { getMatchHistory } from "@/app/actions/history";
 import { listMyScoreCorrections } from "@/app/actions/notifications";
 import { ScoreCorrectionRequest } from "./score-correction-request";
@@ -40,28 +42,39 @@ export function MatchHistory({
   const [corrections, setCorrections] = useState<SessionNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  // Monotonic sequence guards (CLAUDE.md: concurrent fetches MUST have one).
+  // History and corrections are fetched on mount, on debounced realtime
+  // refetches, and when a correction is submitted — so chains can overlap and
+  // land out of order.
+  const fetchSeq = useRef(0);
+  const correctionsSeq = useRef(0);
   // Browser client kept only for the realtime subscription — data fetching
   // goes through the getMatchHistory server action instead.
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
 
   const fetchCorrections = useCallback(async () => {
+    const mySeq = ++correctionsSeq.current;
     if (!sessionId) {
       setCorrections([]);
       return;
     }
     const result = await listMyScoreCorrections(sessionId);
+    if (mySeq !== correctionsSeq.current) return;
     if (result.success) setCorrections(result.notifications);
   }, [sessionId]);
 
   const fetchHistory = useCallback(async () => {
+    const mySeq = ++fetchSeq.current;
     setFetchError(null);
     const result = await getMatchHistory(playerId, sessionId, limit);
+    if (mySeq !== fetchSeq.current) return;
     if (!result.success) {
       setFetchError("Failed to load match history. Please refresh.");
     } else {
       setHistory(result.matches);
     }
     await fetchCorrections();
+    if (mySeq !== fetchSeq.current) return;
     setLoading(false);
   }, [sessionId, playerId, limit, fetchCorrections]);
 
@@ -83,13 +96,38 @@ export function MatchHistory({
 
   useEffect(() => {
     if (!sessionId) return; // No real-time for all-time view.
+    // Trailing debounce collapses a burst of match events (e.g. several games
+    // completing at once) into one history refetch. fetchSeq guard stays.
+    const deb = trailingDebounce(() => void fetchRef.current(), REALTIME_REFETCH_DEBOUNCE_MS);
     const unsub = subscribeToMatches(
       supabase,
       sessionId,
-      () => fetchRef.current(),
+      (payload) => {
+        // History shows completed/cancelled matches, so skip the far more
+        // frequent draft churn: draft INSERTs (status 'pending') and
+        // pending→pending UPDATEs (publish, reorder). Refetch when a row enters
+        // that set (completed/cancelled) OR transitions to in_progress — the
+        // latter covers "revert to active" (completed→in_progress), which we
+        // cannot distinguish from a normal draft promotion because `matches` is
+        // REPLICA IDENTITY DEFAULT (payload.old holds only the PK, so
+        // old.status is unavailable). Refetching on a plain promotion is a
+        // harmless no-op (the completed/cancelled set is unchanged), and every
+        // refetch is debounced. DELETE is always relevant (a match may leave
+        // history).
+        const newStatus = (payload.new as { status?: string })?.status;
+        const relevant =
+          payload.eventType === "DELETE" ||
+          newStatus === "completed" ||
+          newStatus === "cancelled" ||
+          newStatus === "in_progress";
+        if (relevant) deb.run();
+      },
       "player-history"
     );
-    return unsub;
+    return () => {
+      deb.cancel();
+      unsub();
+    };
   }, [supabase, sessionId]);
 
   // Stats summary — must be unconditionally before any early return (Rules of Hooks).

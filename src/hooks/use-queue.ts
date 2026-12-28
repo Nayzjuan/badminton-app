@@ -12,6 +12,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createBrowserSupabaseClient, hasAuthSession } from "@/utils/supabase/client";
 import { subscribeToQueue } from "@/lib/realtime";
+import { trailingDebounce } from "@/lib/trailing-debounce";
+import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import { useAuthRecoveryRefetch } from "@/hooks/use-auth-recovery-refetch";
 import { joinQueueAction, checkoutPlayer } from "@/app/actions/queue";
 import type { QueueEntry } from "@/types/database";
@@ -93,17 +95,26 @@ export function useQueue(sessionId: string, playerId: string): UseQueueResult {
   // their live queue back the moment the session refreshes.
   useAuthRecoveryRefetch(supabase, fetchQueue);
 
+  const fetchQueueRef = useRef(fetchQueue);
+  useEffect(() => {
+    fetchQueueRef.current = fetchQueue;
+  }, [fetchQueue]);
+
   // Initial fetch + real-time subscription.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchQueue();
 
-    const unsub = subscribeToQueue(supabase, sessionId, () => {
-      // Re-fetch the full queue on any change for consistent ordering.
-      fetchQueue();
-    });
+    // Collapse queue bursts into one refetch. Direct refresh()/auth recovery
+    // and action-success refetches stay immediate.
+    const queueDeb = trailingDebounce(
+      () => void fetchQueueRef.current(),
+      REALTIME_REFETCH_DEBOUNCE_MS
+    );
+    const unsub = subscribeToQueue(supabase, sessionId, queueDeb.run);
 
     return () => {
+      queueDeb.cancel();
       unsub();
     };
   }, [supabase, sessionId, fetchQueue]);

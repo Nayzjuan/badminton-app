@@ -167,6 +167,7 @@ export function useLeaderboard({
   const fetchSessionSeq = useRef(0);
   const fetchMonthlySeq = useRef(0);
   const fetchAllTimeSeq = useRef(0);
+  const myStatsSeq = useRef(0);
 
   // Track previous row IDs to detect new entrants for flash effect.
   const prevIdsRef = useRef<Set<string>>(new Set());
@@ -192,10 +193,10 @@ export function useLeaderboard({
   }, []);
 
   // ── Fetch: session leaderboard ────────────────────────────
-  const fetchSession = useCallback(async () => {
+  const fetchSession = useCallback(async (background = false) => {
     if (!activeSessionId) return;
     const seq = ++fetchSessionSeq.current;
-    setSessionLoading(true);
+    if (!background) setSessionLoading(true);
     setError(null);
     const result = await getSessionLeaderboard(activeSessionId);
     // Stale-response guard: drop if a newer fetch has started.
@@ -210,9 +211,9 @@ export function useLeaderboard({
   }, [activeSessionId, flashNewEntrants]);
 
   // ── Fetch: all-time leaderboard ───────────────────────────
-  const fetchAllTime = useCallback(async () => {
+  const fetchAllTime = useCallback(async (background = false) => {
     const seq = ++fetchAllTimeSeq.current;
-    setAlltimeLoading(true);
+    if (!background) setAlltimeLoading(true);
     setError(null);
     const result = await getAllTimeLeaderboard(clubSlug);
     if (seq !== fetchAllTimeSeq.current) return;
@@ -228,9 +229,9 @@ export function useLeaderboard({
   // ── Fetch: monthly leaderboard ────────────────────────────
   // Re-memoizes on activeMonth, so switching months refetches; the seq guard
   // discards a slow prior-month result that returns after a newer pick.
-  const fetchMonthly = useCallback(async () => {
+  const fetchMonthly = useCallback(async (background = false) => {
     const seq = ++fetchMonthlySeq.current;
-    setMonthlyLoading(true);
+    if (!background) setMonthlyLoading(true);
     setError(null);
     const result = await getMonthlyLeaderboard(activeMonth.year, activeMonth.month, clubSlug);
     if (seq !== fetchMonthlySeq.current) return;
@@ -299,7 +300,8 @@ export function useLeaderboard({
   // also trigger it. Without this, a match completing while the player
   // is on the leaderboard tab would update the session rows (fetchSession)
   // but leave myStats stale until the user navigates away and back.
-  const fetchMyStats = useCallback(async () => {
+  const fetchMyStats = useCallback(async (background = false) => {
+    const seq = ++myStatsSeq.current;
     if (!currentUserId) return;
     if (scopeTab === "session" && !activeSessionId) {
       setMyStats(null);
@@ -327,7 +329,7 @@ export function useLeaderboard({
       return;
     }
 
-    setMyStatsLoading(true);
+    if (!background) setMyStatsLoading(true);
     const result =
       scopeTab === "monthly"
         ? await getPlayerMonthlyStats(currentUserId, activeMonth.year, activeMonth.month, clubSlug)
@@ -336,6 +338,10 @@ export function useLeaderboard({
             scopeTab === "session" ? activeSessionId! : null,
             clubSlug
           );
+    // Stale-response guard: drop if a newer fetch (e.g. after a scope switch)
+    // has started. Runs before loading/result so a late response can't clear a
+    // loading flag or overwrite rows owned by the newer fetch.
+    if (seq !== myStatsSeq.current) return;
     setMyStatsLoading(false);
     if (result.success) setMyStats(result.row);
   }, [currentUserId, scopeTab, activeSessionId, activeMonth, clubSlug]);
@@ -392,9 +398,9 @@ export function useLeaderboard({
     const refetch = () => {
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
-        if (liveSession) fetchSessionRef.current();
-        else fetchMonthlyRef.current();
-        fetchMyStatsRef.current(); // keep hero card in sync with updated stats
+        if (liveSession) fetchSessionRef.current(true);
+        else fetchMonthlyRef.current(true);
+        fetchMyStatsRef.current(true); // keep hero card in sync with updated stats
       }, 500);
     };
     const unsubscribe = subscribeToMatches(supabase, activeSessionId!, refetch, "leaderboard");
@@ -402,7 +408,12 @@ export function useLeaderboard({
     // when anon/non-member viewers have RLS policies that filter realtime
     // `matches` events before they reach the client (mirrors the same
     // fallback in use-tv-board.ts).
-    const poll = setInterval(refetch, 15_000);
+    // Skip ticks while the tab is hidden — the visibility refresh below
+    // reconverges the board the moment the tab comes back.
+    const poll = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      refetch();
+    }, 15_000);
     return () => {
       if (debounce) clearTimeout(debounce);
       clearInterval(poll);
@@ -431,11 +442,20 @@ export function useLeaderboard({
     setMyStats(null); // clear stale hero card data
   }, []);
 
+  // Fetches only the active board; `background` suppresses the loading
+  // skeleton for silent re-syncs (poll, visibility, auth recovery).
+  const refreshActive = useCallback(
+    (background: boolean) => {
+      if (scopeTab === "session" && activeSessionId) fetchSession(background);
+      else if (scopeTab === "monthly") fetchMonthly(background);
+      else if (scopeTab === "alltime") fetchAllTime(background);
+    },
+    [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAllTime]
+  );
+
   const handleRefresh = useCallback(() => {
-    if (scopeTab === "session" && activeSessionId) fetchSession();
-    else if (scopeTab === "monthly") fetchMonthly();
-    else if (scopeTab === "alltime") fetchAllTime();
-  }, [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAllTime]);
+    refreshActive(false);
+  }, [refreshActive]);
 
   // Re-fetch the active board + hero stats the instant the tab returns to the
   // foreground (phone unlock / tab restore). The realtime + 15 s poll above
@@ -443,8 +463,8 @@ export function useLeaderboard({
   // unlock; this covers every board (incl. all-time / past months) at once.
   // Each fetch is seq-guarded, so overlapping with the poll is safe.
   useVisibilityRefresh(() => {
-    handleRefresh();
-    fetchMyStatsRef.current();
+    refreshActive(true);
+    fetchMyStatsRef.current(true);
   });
 
   // Auth recovery → refetch the active board + hero card. The 15 s poll above
@@ -453,8 +473,8 @@ export function useLeaderboard({
   // comes back, instead of waiting for the next tab-refocus.
   const authRecoveryClient = useMemo(() => createBrowserSupabaseClient(), []);
   useAuthRecoveryRefetch(authRecoveryClient, () => {
-    handleRefresh();
-    fetchMyStatsRef.current();
+    refreshActive(true);
+    fetchMyStatsRef.current(true);
   });
 
   // ── Derived state ─────────────────────────────────────────

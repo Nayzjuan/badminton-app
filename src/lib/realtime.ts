@@ -36,6 +36,9 @@ type ChangeHandler<T extends Record<string, unknown>> = (
   payload: RealtimePostgresChangesPayload<T>
 ) => void;
 type StatusHandler = (channelId: string, connected: boolean) => void;
+type DeferredChannelBuilder = (
+  statusHandler: (status: string, err?: Error) => void
+) => RealtimeChannel;
 
 /**
  * Narrows an untyped Realtime payload to a typed one.
@@ -65,9 +68,14 @@ function castPayload<T extends Record<string, unknown>>(
  */
 function createStatusHandler(
   channelName: string,
-  onStatus?: StatusHandler
+  onStatus?: StatusHandler,
+  isActive: () => boolean = () => true
 ): (status: string, err?: Error) => void {
   return (status, err) => {
+    // Cleanup is deliberately silent: removeChannel() can emit CLOSED after the
+    // effect has torn down. The same guard prevents a late CLOSED from an old
+    // subscription instance from clearing a newer same-named channel's status.
+    if (!isActive()) return;
     if (err) {
       console.error(`[realtime] ${channelName} subscription error:`, err);
       onStatus?.(channelName, false);
@@ -77,11 +85,47 @@ function createStatusHandler(
       // status transition creates 10+ log lines per session load in prod.
       if (status === "SUBSCRIBED") {
         onStatus?.(channelName, true);
+      } else if (status === "CLOSED") {
+        // A bare CLOSED while still active is a real disconnect (server/close),
+        // not our own cleanup. Report it without logging noise; the previous
+        // code ignored this entirely and could leave the live pill green.
+        onStatus?.(channelName, false);
       } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
         console.error(`[realtime] ${channelName} → ${status}`);
         onStatus?.(channelName, false);
       }
     }
+  };
+}
+
+/**
+ * Single deferred-join lifecycle used by every subscription helper.
+ *
+ * The channel is only built/subscribed after `whenRealtimeAuthReady()` settles.
+ * Cleanup marks the instance inactive before removing the channel so a late
+ * status callback from a torn-down channel cannot clobber a newer subscription
+ * using the same Phoenix topic.
+ */
+function subscribeDeferredChannel(
+  supabase: TypedClient,
+  channelName: string,
+  build: DeferredChannelBuilder,
+  onStatus?: StatusHandler
+): () => void {
+  let channel: RealtimeChannel | null = null;
+  let cancelled = false;
+  const statusHandler = createStatusHandler(channelName, onStatus, () => !cancelled);
+
+  void whenRealtimeAuthReady().then(() => {
+    if (cancelled) return;
+    channel = build(statusHandler);
+  });
+
+  return () => {
+    cancelled = true;
+    const active = channel;
+    channel = null;
+    if (active) supabase.removeChannel(active);
   };
 }
 
@@ -109,36 +153,27 @@ function subscribeToTable<T extends Record<string, unknown>>(
     ? `${channelPrefix}:${table}:${sessionId}`
     : `${table}:${sessionId}`;
 
-  // Defer the join until the Realtime JWT is set (see whenRealtimeAuthReady):
-  // postgres_changes RLS binds to the socket's role at join time, so joining
-  // before the user's JWT propagates would evaluate club-scoped policies as
-  // `anon` and silently deliver zero rows.
-  let channel: RealtimeChannel | null = null;
-  let cancelled = false;
-
-  void whenRealtimeAuthReady().then(() => {
-    if (cancelled) return;
-    channel = supabase
-      .channel(channelName)
-      .on<T>(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table,
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          onChange(payload);
-        }
-      )
-      .subscribe(createStatusHandler(channelName, onStatus));
-  });
-
-  return () => {
-    cancelled = true;
-    if (channel) supabase.removeChannel(channel);
-  };
+  return subscribeDeferredChannel(
+    supabase,
+    channelName,
+    (statusHandler) =>
+      supabase
+        .channel(channelName)
+        .on<T>(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table,
+            filter: `session_id=eq.${sessionId}`,
+          },
+          (payload) => {
+            onChange(payload);
+          }
+        )
+        .subscribe(statusHandler),
+    onStatus
+  );
 }
 
 // ---- Table-specific exports ----
@@ -218,28 +253,22 @@ export function subscribeToMatchPlayers(
     ? `${channelPrefix}:match_players:${sessionId}`
     : `match_players:${sessionId}`;
 
-  // Defer the join until the Realtime JWT is set (see whenRealtimeAuthReady).
-  let channel: RealtimeChannel | null = null;
-  let cancelled = false;
-
-  void whenRealtimeAuthReady().then(() => {
-    if (cancelled) return;
-    channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "match_players" },
-        (payload) => {
-          onChange(castPayload<Database["public"]["Tables"]["match_players"]["Row"]>(payload));
-        }
-      )
-      .subscribe(createStatusHandler(channelName, onStatus));
-  });
-
-  return () => {
-    cancelled = true;
-    if (channel) supabase.removeChannel(channel);
-  };
+  return subscribeDeferredChannel(
+    supabase,
+    channelName,
+    (statusHandler) =>
+      supabase
+        .channel(channelName)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "match_players" },
+          (payload) => {
+            onChange(castPayload<Database["public"]["Tables"]["match_players"]["Row"]>(payload));
+          }
+        )
+        .subscribe(statusHandler),
+    onStatus
+  );
 }
 
 /**
@@ -278,14 +307,45 @@ export function subscribeToSessionRow(
     ? `${channelPrefix}:session-row:${sessionId}`
     : `session-row:${sessionId}`;
 
-  // Defer the join until the Realtime JWT is set (see whenRealtimeAuthReady):
-  // `sessions_select` is club-scoped, so an `anon`-bound join delivers nothing.
-  let channel: RealtimeChannel | null = null;
-  let cancelled = false;
+  return subscribeDeferredChannel(
+    supabase,
+    channelName,
+    (statusHandler) =>
+      supabase
+        .channel(channelName)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "sessions",
+            filter: `id=eq.${sessionId}`,
+          },
+          (payload) => {
+            onChange(castPayload<Database["public"]["Tables"]["sessions"]["Row"]>(payload));
+          }
+        )
+        .subscribe(statusHandler),
+    onStatus
+  );
+}
 
-  void whenRealtimeAuthReady().then(() => {
-    if (cancelled) return;
-    channel = supabase
+/**
+ * Subscribe to the session's mutable settings row (`sessions.id = sessionId`).
+ *
+ * This channel (topic `session-settings:{sessionId}`) is intentionally NOT
+ * wired into useOrganizerSession's `handleChannelStatus` / the five-channel
+ * "live" counter. It is a metadata channel, not a player-data channel.
+ */
+export function subscribeToSessionSettings(
+  supabase: TypedClient,
+  sessionId: string,
+  onChange: ChangeHandler<Database["public"]["Tables"]["sessions"]["Row"]>
+): () => void {
+  const channelName = `session-settings:${sessionId}`;
+
+  return subscribeDeferredChannel(supabase, channelName, (statusHandler) =>
+    supabase
       .channel(channelName)
       .on(
         "postgres_changes",
@@ -299,13 +359,8 @@ export function subscribeToSessionRow(
           onChange(castPayload<Database["public"]["Tables"]["sessions"]["Row"]>(payload));
         }
       )
-      .subscribe(createStatusHandler(channelName, onStatus));
-  });
-
-  return () => {
-    cancelled = true;
-    if (channel) supabase.removeChannel(channel);
-  };
+      .subscribe(statusHandler)
+  );
 }
 
 /**
@@ -396,71 +451,66 @@ export function subscribeToOrganizerBroadcast(
   } = handlers;
   const channelName = `session-events:${sessionId}`;
 
-  // Defer the join until the Realtime JWT is set (see whenRealtimeAuthReady).
-  // For a private channel this is not an optimisation: joining as `anon` fails
-  // the policy and the channel errors out instead of quietly delivering
-  // nothing, so every session event would be lost for the tab's lifetime.
-  let channel: RealtimeChannel | null = null;
-  let cancelled = false;
-
-  void whenRealtimeAuthReady().then(() => {
-    if (cancelled) return;
-    channel = supabase
-      .channel(channelName, { config: { private: true } })
-      .on(
-        "broadcast",
-        { event: "organizer_intervention" },
-        (msg: { payload: OrganizerInterventionPayload }) => {
-          onIntervention(msg.payload);
-        }
-      )
-      .on("broadcast", { event: "session_closed" }, (msg: { payload: SessionClosedPayload }) => {
-        onSessionClosed?.(msg.payload);
-      })
-      .on(
-        "broadcast",
-        { event: "auto_matchmaking_toggled" },
-        (msg: { payload: AutoMatchmakingToggledPayload }) => {
-          onAutoMatchmakingToggled?.(msg.payload);
-        }
-      )
-      .on(
-        "broadcast",
-        { event: "auto_publish_toggled" },
-        (msg: { payload: AutoPublishToggledPayload }) => {
-          onAutoPublishToggled?.(msg.payload);
-        }
-      )
-      .on("broadcast", { event: "cap_saturation" }, (msg: { payload: CapSaturationPayload }) => {
-        onCapSaturation?.(msg.payload);
-      })
-      .on(
-        "broadcast",
-        { event: "rematch_deferred" },
-        (msg: { payload: RematchDeferredPayload }) => {
-          onRematchDeferred?.(msg.payload);
-        }
-      )
-      .on("broadcast", { event: "draft_cap_phase" }, (msg: { payload: DraftCapPhasePayload }) => {
-        onDraftCapPhaseChanged?.(msg.payload);
-      })
-      .on("broadcast", { event: "queue_notice" }, (msg: { payload: QueueNoticePayload }) => {
-        onQueueNotice?.(msg.payload);
-      })
-      .on(
-        "broadcast",
-        { event: "drafts_published" },
-        (msg: { payload: DraftsPublishedPayload }) => {
-          onDraftsPublished?.(msg.payload);
-        }
-      )
-      .subscribe(createStatusHandler(channelName, onStatus));
-  });
-
-  return () => {
-    cancelled = true;
-    if (channel) supabase.removeChannel(channel);
-  };
+  // For a private channel, auth-before-join is not an optimisation: joining as
+  // `anon` fails the policy and the channel errors out instead of quietly
+  // delivering nothing, so every session event would be lost for the tab's
+  // lifetime. subscribeDeferredChannel enforces that ordering for every helper.
+  return subscribeDeferredChannel(
+    supabase,
+    channelName,
+    (statusHandler) =>
+      supabase
+        .channel(channelName, { config: { private: true } })
+        .on(
+          "broadcast",
+          { event: "organizer_intervention" },
+          (msg: { payload: OrganizerInterventionPayload }) => {
+            onIntervention(msg.payload);
+          }
+        )
+        .on("broadcast", { event: "session_closed" }, (msg: { payload: SessionClosedPayload }) => {
+          onSessionClosed?.(msg.payload);
+        })
+        .on(
+          "broadcast",
+          { event: "auto_matchmaking_toggled" },
+          (msg: { payload: AutoMatchmakingToggledPayload }) => {
+            onAutoMatchmakingToggled?.(msg.payload);
+          }
+        )
+        .on(
+          "broadcast",
+          { event: "auto_publish_toggled" },
+          (msg: { payload: AutoPublishToggledPayload }) => {
+            onAutoPublishToggled?.(msg.payload);
+          }
+        )
+        .on("broadcast", { event: "cap_saturation" }, (msg: { payload: CapSaturationPayload }) => {
+          onCapSaturation?.(msg.payload);
+        })
+        .on(
+          "broadcast",
+          { event: "rematch_deferred" },
+          (msg: { payload: RematchDeferredPayload }) => {
+            onRematchDeferred?.(msg.payload);
+          }
+        )
+        .on("broadcast", { event: "draft_cap_phase" }, (msg: { payload: DraftCapPhasePayload }) => {
+          onDraftCapPhaseChanged?.(msg.payload);
+        })
+        .on("broadcast", { event: "queue_notice" }, (msg: { payload: QueueNoticePayload }) => {
+          onQueueNotice?.(msg.payload);
+        })
+        .on(
+          "broadcast",
+          { event: "drafts_published" },
+          (msg: { payload: DraftsPublishedPayload }) => {
+            onDraftsPublished?.(msg.payload);
+          }
+        )
+        .subscribe(statusHandler),
+    onStatus
+  );
 }
 
 /**
@@ -497,22 +547,16 @@ export function subscribeToProfiles(
     ? `${channelPrefix}:profiles:${sessionId}`
     : `profiles:${sessionId}`;
 
-  // Defer the join until the Realtime JWT is set (see whenRealtimeAuthReady).
-  let channel: RealtimeChannel | null = null;
-  let cancelled = false;
-
-  void whenRealtimeAuthReady().then(() => {
-    if (cancelled) return;
-    channel = supabase
-      .channel(channelName)
-      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (payload) => {
-        onChange(castPayload<Database["public"]["Tables"]["profiles"]["Row"]>(payload));
-      })
-      .subscribe(createStatusHandler(channelName, onStatus));
-  });
-
-  return () => {
-    cancelled = true;
-    if (channel) supabase.removeChannel(channel);
-  };
+  return subscribeDeferredChannel(
+    supabase,
+    channelName,
+    (statusHandler) =>
+      supabase
+        .channel(channelName)
+        .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (payload) => {
+          onChange(castPayload<Database["public"]["Tables"]["profiles"]["Row"]>(payload));
+        })
+        .subscribe(statusHandler),
+    onStatus
+  );
 }

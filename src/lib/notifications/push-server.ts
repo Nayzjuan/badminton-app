@@ -51,15 +51,24 @@ const PAYLOADS: Record<NotificationType, { title: string; body: string }> = {
 //                court call is worse than none).
 // topic        → a newer message with the same topic REPLACES an older
 //                still-undelivered one for that device (no stale stacking).
+// timeout      → web-push socket timeout (ms), not a full-response deadline.
+const PUSH_SEND_TIMEOUT_MS = 8_000;
+
 type SendOpts = {
   urgency: "very-low" | "low" | "normal" | "high";
   TTL: number;
   topic: string;
+  timeout: number;
 };
 
 const SEND_OPTIONS: Record<NotificationType, SendOpts> = {
-  COURT_CALL: { urgency: "high", TTL: 600, topic: "court-call" },
-  ON_DECK_WARNING: { urgency: "high", TTL: 300, topic: "on-deck" },
+  COURT_CALL: { urgency: "high", TTL: 600, topic: "court-call", timeout: PUSH_SEND_TIMEOUT_MS },
+  ON_DECK_WARNING: {
+    urgency: "high",
+    TTL: 300,
+    topic: "on-deck",
+    timeout: PUSH_SEND_TIMEOUT_MS,
+  },
 };
 
 // ── VAPID setup (lazy, so a missing key doesn't crash at import) ──
@@ -220,7 +229,15 @@ export async function pushToPlayers(
 
   // Prune stale subscriptions (endpoints are globally unique).
   if (staleEndpoints.length > 0) {
-    await supabase.from("push_subscriptions").delete().in("endpoint", staleEndpoints);
+    const { error: pruneError } = await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("endpoint", staleEndpoints);
+    if (pruneError) {
+      // Never let a prune failure break the never-throws contract; log the
+      // error only (no endpoints/PII).
+      console.warn("[pushToPlayers] failed to prune stale subscriptions:", pruneError);
+    }
   }
 
   return { sent, errors };

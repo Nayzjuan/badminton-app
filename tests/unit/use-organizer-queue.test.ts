@@ -248,6 +248,8 @@ let authSession: { access_token: string } | null = { access_token: "test-jwt" };
  *  way to force the out-of-order completion OQ-8 needs. */
 let queueDeferred = false;
 const pendingQueueResolvers: Array<(r: QueueResponse) => void> = [];
+let profilesDeferred = false;
+const pendingProfilesResolvers: Array<(r: ProfilesResponse) => void> = [];
 
 /** Same trick for the auth probe. The hook re-checks the sequence AFTER
  *  awaiting hasAuthSession, and that second check is only reachable by a fetch
@@ -281,7 +283,14 @@ function buildSupabase(): SupabaseClient<Database> {
           return chain;
         },
         then: (onFulfilled: (v: QueueResponse | ProfilesResponse) => unknown) => {
-          if (table !== QUEUE_VIEW) return Promise.resolve(profilesResponse).then(onFulfilled);
+          if (table !== QUEUE_VIEW) {
+            if (profilesDeferred) {
+              return new Promise<ProfilesResponse>((resolve) =>
+                pendingProfilesResolvers.push(resolve)
+              ).then(onFulfilled);
+            }
+            return Promise.resolve(profilesResponse).then(onFulfilled);
+          }
           if (queueDeferred) {
             return new Promise<QueueResponse>((resolve) =>
               pendingQueueResolvers.push(resolve)
@@ -356,6 +365,8 @@ beforeEach(() => {
   authSession = { access_token: "test-jwt" };
   queueDeferred = false;
   pendingQueueResolvers.length = 0;
+  profilesDeferred = false;
+  pendingProfilesResolvers.length = 0;
   authDeferred = false;
   pendingAuthResolvers.length = 0;
   // The hook logs on a failed read (OQ-4) and on the auth-loss hold (OQ-6).
@@ -612,14 +623,18 @@ describe("useOrganizerQueue — Suite OQ", () => {
       profileSubs[0].handler();
     });
 
-    expect(
-      queueReads().length,
-      "a profile change did not refetch the queue — the view carries skill_level, so an organizer's skill correction would not show on the queue card until an unrelated queue event happened to fire"
-    ).toBe(queueBefore + 1);
-    expect(
-      profileReads().length,
-      "a profile change did not refetch the profile map — vip_tag/vip_theme live only there, and the membership-keyed effect cannot fire for a field edit because the player's id never left the set"
-    ).toBe(profilesBefore + 1);
+    await waitFor(() =>
+      expect(
+        queueReads().length,
+        "a profile change did not refetch the queue — the view carries skill_level, so an organizer's skill correction would not show on the queue card until an unrelated queue event happened to fire"
+      ).toBe(queueBefore + 1)
+    );
+    await waitFor(() =>
+      expect(
+        profileReads().length,
+        "a profile change did not refetch the profile map — vip_tag/vip_theme live only there, and the membership-keyed effect cannot fire for a field edit because the player's id never left the set"
+      ).toBe(profilesBefore + 1)
+    );
     expect(
       onProfileChange,
       "the composer bridge was not called — active match cards keep rendering the pre-edit skill level until the next match event"
@@ -644,14 +659,18 @@ describe("useOrganizerQueue — Suite OQ", () => {
       ).not.toThrow();
     });
 
-    expect(
-      queueReads().length,
-      "the queue refresh was skipped when the optional callback was absent"
-    ).toBe(queueBefore + 1);
-    expect(
-      profileReads().length,
-      "the profile refresh was skipped when the optional callback was absent"
-    ).toBe(profilesBefore + 1);
+    await waitFor(() =>
+      expect(
+        queueReads().length,
+        "the queue refresh was skipped when the optional callback was absent"
+      ).toBe(queueBefore + 1)
+    );
+    await waitFor(() =>
+      expect(
+        profileReads().length,
+        "the profile refresh was skipped when the optional callback was absent"
+      ).toBe(profilesBefore + 1)
+    );
   });
 
   // ── OQ-12 ───────────────────────────────────────────────────
@@ -733,10 +752,12 @@ describe("useOrganizerQueue — Suite OQ", () => {
     await act(async () => {
       queueSubs[0].handler();
     });
-    expect(
-      queueReads().length,
-      "the channel handler no longer triggers a read — the indirection exists to keep the channel stable, not to disconnect it from the fetcher"
-    ).toBe(before + 1);
+    await waitFor(() =>
+      expect(
+        queueReads().length,
+        "the channel handler no longer triggers a read — the indirection exists to keep the channel stable, not to disconnect it from the fetcher"
+      ).toBe(before + 1)
+    );
   });
 
   // ── OQ-15 ───────────────────────────────────────────────────
@@ -866,12 +887,13 @@ describe("useOrganizerQueue — Suite OQ", () => {
       queueSubs[queueSubs.length - 1].handler();
       await flush();
     });
+    await waitFor(() =>
+      expect(
+        queueReads().length,
+        "the newest channel's handler fired no read at all — this test must exercise a live refetch, or the binding assertions below are vacuous"
+      ).toBeGreaterThan(before)
+    );
     const fresh = JSON.stringify(queueReads().slice(before));
-
-    expect(
-      queueReads().length,
-      "the newest channel's handler fired no read at all — this test must exercise a live refetch, or the binding assertions below are vacuous"
-    ).toBeGreaterThan(before);
     expect(
       fresh,
       "a realtime event on the NEW session refetched nothing bound to it — the ref still holds the fetcher captured for the old sessionId"
@@ -1161,5 +1183,114 @@ describe("useOrganizerQueue — Suite OQ", () => {
         "auth recovery did not refetch — an organizer whose token died mid-session holds a stale panel (OQ-6) forever, because the hold is only correct if something reconverges when auth comes back"
       ).toHaveLength(2)
     );
+  });
+
+  // ── OQ-29 ───────────────────────────────────────────────────
+  it("OQ-29: a queue burst collapses to one trailing refetch", async () => {
+    queueResponse = { data: [makeRow(P1)], error: null };
+    profilesResponse = { data: [makeProfileRow(P1)], error: null };
+    const { result } = renderQueue();
+    await waitFor(() => expect(result.current.queue).toHaveLength(1));
+    const before = queueReads().length;
+
+    act(() => {
+      queueSubs[0].handler();
+      queueSubs[0].handler();
+      queueSubs[0].handler();
+    });
+
+    expect(queueReads().length).toBe(before);
+    await waitFor(() => expect(queueReads().length).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(queueReads().length).toBe(before + 1);
+  });
+
+  // ── OQ-30 ───────────────────────────────────────────────────
+  it("OQ-30: a profile-event burst collapses queue, profiles and composer to one refresh", async () => {
+    queueResponse = { data: [makeRow(P1)], error: null };
+    profilesResponse = { data: [makeProfileRow(P1)], error: null };
+    const { result } = renderQueue();
+    await waitFor(() => expect(result.current.queue).toHaveLength(1));
+    await waitFor(() => expect(profileReads().length).toBeGreaterThan(0));
+    const queueBefore = queueReads().length;
+    const profilesBefore = profileReads().length;
+    onProfileChange.mockClear();
+
+    act(() => {
+      profileSubs[0].handler();
+      profileSubs[0].handler();
+      profileSubs[0].handler();
+    });
+
+    expect(queueReads().length).toBe(queueBefore);
+    expect(profileReads().length).toBe(profilesBefore);
+    expect(onProfileChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(queueReads().length).toBe(queueBefore + 1));
+    await waitFor(() => expect(profileReads().length).toBe(profilesBefore + 1));
+    expect(onProfileChange).toHaveBeenCalledTimes(1);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(queueReads().length).toBe(queueBefore + 1);
+    expect(profileReads().length).toBe(profilesBefore + 1);
+    expect(onProfileChange).toHaveBeenCalledTimes(1);
+  });
+
+  // ── OQ-31 ───────────────────────────────────────────────────
+  it("OQ-31: a stale profiles response cannot overwrite a newer one", async () => {
+    queueResponse = { data: [makeRow(P1)], error: null };
+    profilesResponse = { data: [makeProfileRow(P1)], error: null };
+    const { result } = renderQueue();
+    await waitFor(() => expect(result.current.queue).toHaveLength(1));
+    await waitFor(() => expect(profileReads().length).toBeGreaterThan(0));
+    profilesDeferred = true;
+
+    act(() => {
+      profileSubs[0].handler();
+    });
+    await waitFor(() => expect(pendingProfilesResolvers.length).toBe(1));
+    act(() => {
+      profileSubs[0].handler();
+    });
+    await waitFor(() => expect(pendingProfilesResolvers.length).toBe(2));
+
+    await act(async () => {
+      pendingProfilesResolvers[1]({
+        data: [{ ...makeProfileRow(P1), display_name: "Newer" }],
+        error: null,
+      });
+      await flush();
+    });
+    await waitFor(() => expect(result.current.profiles.get(P1)?.display_name).toBe("Newer"));
+
+    await act(async () => {
+      pendingProfilesResolvers[0]({
+        data: [{ ...makeProfileRow(P1), display_name: "Older" }],
+        error: null,
+      });
+      await flush();
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.profiles.get(P1)?.display_name).toBe("Newer");
+  });
+
+  // ── OQ-32 ───────────────────────────────────────────────────
+  it("OQ-32: unmount cancels both pending debouncers", async () => {
+    queueResponse = { data: [makeRow(P1)], error: null };
+    profilesResponse = { data: [makeProfileRow(P1)], error: null };
+    const { result, unmount } = renderQueue();
+    await waitFor(() => expect(result.current.queue).toHaveLength(1));
+    await waitFor(() => expect(profileReads().length).toBeGreaterThan(0));
+    const queueBefore = queueReads().length;
+    const profilesBefore = profileReads().length;
+    onProfileChange.mockClear();
+
+    act(() => {
+      queueSubs[0].handler();
+      profileSubs[0].handler();
+    });
+    unmount();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(queueReads().length).toBe(queueBefore);
+    expect(profileReads().length).toBe(profilesBefore);
+    expect(onProfileChange).not.toHaveBeenCalled();
   });
 });

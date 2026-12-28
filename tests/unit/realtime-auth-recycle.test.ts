@@ -14,7 +14,7 @@
 // IDs: RAR-1 … RAR-4
 // ============================================================
 
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 // disconnect() is async in the real RealtimeClient and the recycle AWAITS it
 // before connect() — that ordering is the whole point of the fix, so the mock
@@ -31,10 +31,13 @@ const mockRealtime = {
 let authCallback: ((event: string, session: { access_token: string } | null) => void) | null = null;
 let mockSession: { access_token: string } | null = null;
 let mockChannels: unknown[] = [{}];
+type SessionResult = { data: { session: { access_token: string } | null } };
+let getSessionImpl: () => Promise<SessionResult> = () =>
+  Promise.resolve({ data: { session: mockSession } });
 
 const mockClient = {
   auth: {
-    getSession: () => Promise.resolve({ data: { session: mockSession } }),
+    getSession: () => getSessionImpl(),
     onAuthStateChange: (cb: typeof authCallback) => {
       authCallback = cb;
       return { data: { subscription: { unsubscribe: vi.fn() } } };
@@ -53,6 +56,13 @@ async function wireFreshClient() {
   await mod.whenRealtimeAuthReady();
 }
 
+/** Fresh module copy without awaiting the bounded auth wait. */
+async function wireFreshClientRaw() {
+  const mod = await import("@/utils/supabase/client");
+  mod.createBrowserSupabaseClient();
+  return mod;
+}
+
 /**
  * Drain the microtask queue. The auth callback fires the recycle with `void`,
  * and the recycle awaits disconnect() before calling connect(), so connect()
@@ -64,6 +74,10 @@ function settle() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+async function flushMicrotasks() {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+}
+
 describe("realtime auth recycle — Unit Suite", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -71,6 +85,11 @@ describe("realtime auth recycle — Unit Suite", () => {
     authCallback = null;
     mockSession = null;
     mockChannels = [{}];
+    getSessionImpl = () => Promise.resolve({ data: { session: mockSession } });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("RAR-1: cold start without a session → first recovery recycles the socket", async () => {
@@ -122,5 +141,83 @@ describe("realtime auth recycle — Unit Suite", () => {
 
     expect(mockRealtime.setAuth).toHaveBeenCalledWith("t1");
     expect(mockRealtime.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("RAR-5: late token after the 3s timeout recycles once", async () => {
+    vi.useFakeTimers();
+    let resolveSession!: (value: SessionResult) => void;
+    getSessionImpl = () =>
+      new Promise<SessionResult>((resolve) => {
+        resolveSession = resolve;
+      });
+
+    const mod = await wireFreshClientRaw();
+    const ready = mod.whenRealtimeAuthReady();
+    await vi.advanceTimersByTimeAsync(3000);
+    await ready;
+
+    resolveSession({ data: { session: { access_token: "t1" } } });
+    await flushMicrotasks();
+
+    expect(mockRealtime.setAuth).toHaveBeenCalledWith("t1");
+    expect(mockRealtime.disconnect).toHaveBeenCalledTimes(1);
+    expect(mockRealtime.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("RAR-6: a token delivered before timeout does not trigger a late recycle", async () => {
+    vi.useFakeTimers();
+    let resolveSession!: (value: SessionResult) => void;
+    getSessionImpl = () =>
+      new Promise<SessionResult>((resolve) => {
+        resolveSession = resolve;
+      });
+
+    const mod = await wireFreshClientRaw();
+    const ready = mod.whenRealtimeAuthReady();
+    authCallback?.("SIGNED_IN", { access_token: "t1" });
+    await vi.advanceTimersByTimeAsync(3000);
+    await ready;
+    resolveSession({ data: { session: { access_token: "t1" } } });
+    await flushMicrotasks();
+
+    expect(mockRealtime.setAuth).toHaveBeenCalledWith("t1");
+    expect(mockRealtime.disconnect).not.toHaveBeenCalled();
+    expect(mockRealtime.connect).not.toHaveBeenCalled();
+  });
+
+  it("RAR-7: eager token before timeout clears the timer with no recycle", async () => {
+    vi.useFakeTimers();
+    mockSession = { access_token: "t0" };
+    await wireFreshClient();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mockRealtime.disconnect).not.toHaveBeenCalled();
+    expect(mockRealtime.connect).not.toHaveBeenCalled();
+  });
+
+  it("RAR-8: late no-channel token clears timeout so a later refresh does not recycle", async () => {
+    vi.useFakeTimers();
+    mockChannels = [];
+    let resolveSession!: (value: SessionResult) => void;
+    getSessionImpl = () =>
+      new Promise<SessionResult>((resolve) => {
+        resolveSession = resolve;
+      });
+
+    const mod = await wireFreshClientRaw();
+    const ready = mod.whenRealtimeAuthReady();
+    await vi.advanceTimersByTimeAsync(3000);
+    await ready;
+    resolveSession({ data: { session: { access_token: "t1" } } });
+    await flushMicrotasks();
+    expect(mockRealtime.setAuth).toHaveBeenCalledWith("t1");
+    expect(mockRealtime.disconnect).not.toHaveBeenCalled();
+
+    mockChannels = [{}];
+    authCallback?.("TOKEN_REFRESHED", { access_token: "t2" });
+    await flushMicrotasks();
+    expect(mockRealtime.disconnect).not.toHaveBeenCalled();
+    expect(mockRealtime.connect).not.toHaveBeenCalled();
   });
 });

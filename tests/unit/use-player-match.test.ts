@@ -11,6 +11,7 @@
 //   U-4  Assigned to pending match → onDeckPosition computed
 //   U-5  Realtime event triggers re-fetch
 //   U-6  refresh() callable from outside
+//   U-HELD-1..5  Queue events refresh only the badge; burst/stale guards
 //
 // Strategy: mock @/utils/supabase/client and @/lib/realtime so
 // the hook runs against an in-memory client that returns fixtures.
@@ -19,6 +20,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { usePlayerMatch } from "@/hooks/use-player-match";
+import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 
 // ── Fixtures ──────────────────────────────────────────────────
 
@@ -75,6 +77,7 @@ const mockProfiles = [
 
 let mockResponses: Record<string, unknown[]> = {};
 let mockResponseQueue: Record<string, unknown[][]> = {};
+let mockQueryCounts: Record<string, number> = {};
 // Tables listed here answer the NEXT query with an error instead of rows —
 // exercises the preserve-stale-on-error paths.
 let mockErrorTables = new Set<string>();
@@ -93,36 +96,41 @@ function nextResponse(table: string): unknown[] {
 
 function buildMockClient() {
   return {
-    from: (table: string) => ({
-      select: (_cols: string) => {
-        const chain: Record<string, unknown> = {
-          eq: () => chain,
-          in: () => chain,
-          or: () => chain,
-          order: () => chain,
-          limit: () => chain,
-          maybeSingle: async () => {
-            const rows = nextResponse(table);
-            return { data: rows[0] ?? null, error: null };
-          },
-          single: async () => {
-            const rows = nextResponse(table);
-            return { data: rows[0] ?? null, error: null };
-          },
-          then: (onFulfilled: (value: unknown) => unknown) => {
-            if (mockErrorTables.has(table)) {
-              mockErrorTables.delete(table);
-              return Promise.resolve({ data: null, error: { message: "boom" } }).then(onFulfilled);
-            }
-            return Promise.resolve({
-              data: nextResponse(table),
-              error: null,
-            }).then(onFulfilled);
-          },
-        };
-        return chain;
-      },
-    }),
+    from: (table: string) => {
+      mockQueryCounts[table] = (mockQueryCounts[table] ?? 0) + 1;
+      return {
+        select: (_cols: string) => {
+          const chain: Record<string, unknown> = {
+            eq: () => chain,
+            in: () => chain,
+            or: () => chain,
+            order: () => chain,
+            limit: () => chain,
+            maybeSingle: async () => {
+              const rows = nextResponse(table);
+              return { data: rows[0] ?? null, error: null };
+            },
+            single: async () => {
+              const rows = nextResponse(table);
+              return { data: rows[0] ?? null, error: null };
+            },
+            then: (onFulfilled: (value: unknown) => unknown) => {
+              if (mockErrorTables.has(table)) {
+                mockErrorTables.delete(table);
+                return Promise.resolve({ data: null, error: { message: "boom" } }).then(
+                  onFulfilled
+                );
+              }
+              return Promise.resolve({
+                data: nextResponse(table),
+                error: null,
+              }).then(onFulfilled);
+            },
+          };
+          return chain;
+        },
+      };
+    },
     auth: {
       getSession: () => Promise.resolve({ data: { session: mockAuthSession } }),
       onAuthStateChange: (cb: (event: string) => void) => {
@@ -142,6 +150,15 @@ function buildMockClient() {
 }
 
 // ── Mock Modules ──────────────────────────────────────────────
+
+const upcomingHeldAction = vi.hoisted(() => ({
+  getUpcomingHeldDraft: vi.fn(),
+}));
+const getUpcomingHeldMock = upcomingHeldAction.getUpcomingHeldDraft;
+
+vi.mock("@/app/actions/upcoming-match", () => ({
+  getUpcomingHeldDraft: upcomingHeldAction.getUpcomingHeldDraft,
+}));
 
 // importOriginal keeps the real hasAuthSession (the hook imports it from this
 // module) running against the mock client's auth stub.
@@ -186,12 +203,66 @@ vi.mock("@/lib/realtime", () => ({
   },
 }));
 
+// ── Helpers ──────────────────────────────────────────────────
+
+/** Let queued microtasks (the hook's sequential awaits) settle. */
+const flush = async (ticks = 50) => {
+  await act(async () => {
+    for (let i = 0; i < ticks; i++) await Promise.resolve();
+  });
+};
+
+/** Advance the fake clock past the trailing debounce and flush the follow-up. */
+const tick = async (ms = REALTIME_REFETCH_DEBOUNCE_MS) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await flush();
+};
+
+type HeldSuccess = {
+  success: true;
+  upcoming: { reserved: boolean; ready: boolean };
+};
+
+function deferredHeld() {
+  let resolve!: (value: HeldSuccess) => void;
+  const promise = new Promise<HeldSuccess>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function setupInProgressMatch() {
+  mockResponseQueue.match_players = [
+    [{ match_id: MATCH_ID, team: "a", matches: { session_id: SESSION_ID } }],
+    [
+      { player_id: PLAYER_ID, team: "a" },
+      { player_id: "player-t1", team: "a" },
+      { player_id: "player-o1", team: "b" },
+      { player_id: "player-o2", team: "b" },
+    ],
+  ];
+  mockResponses.matches = [mockMatch];
+  mockResponses.courts = [mockCourt];
+  mockResponses.profiles = mockProfiles;
+}
+
+async function mountInProgress() {
+  setupInProgressMatch();
+  const rendered = renderHook(() => usePlayerMatch(SESSION_ID, PLAYER_ID));
+  await waitFor(() => expect(rendered.result.current.loading).toBe(false));
+  expect(rendered.result.current.currentMatch?.match.status).toBe("in_progress");
+  return rendered;
+}
+
 // ── Tests ─────────────────────────────────────────────────────
 
 describe("usePlayerMatch — Unit Suite", () => {
   beforeEach(() => {
     mockResponses = {};
     mockResponseQueue = {};
+    mockQueryCounts = {};
     mockErrorTables = new Set();
     mockAuthSession = { access_token: "test-jwt" };
     authChangeCallback = null;
@@ -199,9 +270,15 @@ describe("usePlayerMatch — Unit Suite", () => {
     playerCallback = null;
     queueCallback = null;
     queuePrefix = undefined;
+    getUpcomingHeldMock.mockReset();
+    getUpcomingHeldMock.mockResolvedValue({
+      success: true,
+      upcoming: { reserved: false, ready: false },
+    });
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -310,8 +387,77 @@ describe("usePlayerMatch — Unit Suite", () => {
     await waitFor(() => expect(result.current.currentMatch).toBeNull());
   });
 
-  // ── U-HELD-1 ───────────────────────────────────────────────
-  it("U-HELD-1: a queue_entries event re-fetches (the pulled player's only held-draft signal)", async () => {
+  // ── U-HELD-1 .. U-HELD-5 ───────────────────────────────────
+  it("U-HELD-1: another player's drafted row refreshes only the held badge (the pulled player's only signal)", async () => {
+    const { result } = await mountInProgress();
+    getUpcomingHeldMock.mockClear();
+    getUpcomingHeldMock.mockResolvedValue({
+      success: true,
+      upcoming: { reserved: true, ready: true },
+    });
+
+    // The subscription exists at all, and carries a channelPrefix so it cannot
+    // collide with the other queue subscribers in the same session.
+    expect(queueCallback).toBeTypeOf("function");
+    expect(queuePrefix).toBe("player-match");
+
+    // create_held_cross_court_match flips three OTHER players' queue_entries
+    // rows to 'drafted' in the same transaction as the (firewalled) match
+    // insert. The handler is payload-agnostic; that event alone must refresh
+    // the badge after the trailing debounce.
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
+
+    await tick();
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(1);
+    expect(getUpcomingHeldMock).toHaveBeenCalledWith(SESSION_ID);
+    expect(result.current.upcomingHeld).toEqual({ reserved: true, ready: true });
+  });
+
+  it("U-HELD-2: a queue event does not rerun full assignment/roster queries and calls the badge action once", async () => {
+    await mountInProgress();
+    getUpcomingHeldMock.mockClear();
+    mockQueryCounts = {};
+
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(1);
+    expect(mockQueryCounts).toEqual({});
+  });
+
+  it("U-HELD-3: a queue burst collapses into one badge action", async () => {
+    const { result } = await mountInProgress();
+    getUpcomingHeldMock.mockClear();
+    getUpcomingHeldMock.mockResolvedValue({
+      success: true,
+      upcoming: { reserved: true, ready: false },
+    });
+
+    vi.useFakeTimers();
+    act(() => {
+      for (let i = 0; i < 3; i++) queueCallback?.();
+    });
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
+
+    // Trailing edge: nothing at 20ms before the window closes.
+    await tick(REALTIME_REFETCH_DEBOUNCE_MS - 20);
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
+
+    await tick(20);
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(1);
+    expect(result.current.upcomingHeld).toEqual({ reserved: true, ready: false });
+  });
+
+  it("U-HELD-4: pending or no-match state does not call the badge action", async () => {
+    // Pending (on-deck) match — not on court yet.
+    const pendingMatch = { ...mockMatch, status: "pending" };
     mockResponseQueue.match_players = [
       [{ match_id: MATCH_ID, team: "a", matches: { session_id: SESSION_ID } }],
       [
@@ -321,26 +467,124 @@ describe("usePlayerMatch — Unit Suite", () => {
         { player_id: "player-o2", team: "b" },
       ],
     ];
-    mockResponses.matches = [mockMatch];
+    mockResponses.matches = [pendingMatch];
     mockResponses.courts = [mockCourt];
     mockResponses.profiles = mockProfiles;
 
-    const { result } = renderHook(() => usePlayerMatch(SESSION_ID, PLAYER_ID));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.currentMatch).not.toBeNull();
+    const pending = renderHook(() => usePlayerMatch(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(pending.result.current.loading).toBe(false));
+    expect(pending.result.current.currentMatch?.match.status).toBe("pending");
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
 
-    // The subscription exists at all, and carries a channelPrefix so it cannot
-    // collide with the other queue subscribers in the same session.
-    expect(queueCallback).toBeTypeOf("function");
-    expect(queuePrefix).toBe("player-match");
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
+    pending.unmount();
+    vi.useRealTimers();
 
-    // create_held_cross_court_match flips three queue_entries rows to 'drafted'
-    // in the same transaction as the (firewalled) match insert. That event —
-    // and only that event — must still drive a re-fetch.
-    mockResponseQueue.match_players = [[], []];
-    queueCallback?.();
+    // No assignment at all.
+    mockResponseQueue.match_players = [];
+    mockResponses.matches = [];
+    const empty = renderHook(() => usePlayerMatch(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(empty.result.current.loading).toBe(false));
+    expect(empty.result.current.currentMatch).toBeNull();
 
-    await waitFor(() => expect(result.current.currentMatch).toBeNull());
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+    expect(getUpcomingHeldMock).not.toHaveBeenCalled();
+  });
+
+  it("U-HELD-5: a stale badge response cannot overwrite a newer result", async () => {
+    const { result } = await mountInProgress();
+    getUpcomingHeldMock.mockClear();
+
+    const stale = deferredHeld();
+    const fresh = deferredHeld();
+    getUpcomingHeldMock
+      .mockImplementationOnce(() => stale.promise)
+      .mockImplementationOnce(() => fresh.promise);
+
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(2);
+
+    // The newer request resolves first and sets the current badge.
+    await act(async () => {
+      fresh.resolve({ success: true, upcoming: { reserved: true, ready: true } });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(result.current.upcomingHeld).toEqual({ reserved: true, ready: true });
+
+    // The older request resolves later (not reserved) and must be dropped.
+    await act(async () => {
+      stale.resolve({ success: true, upcoming: { reserved: false, ready: false } });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(result.current.upcomingHeld).toEqual({ reserved: true, ready: true });
+  });
+
+  it("U-HELD-5b: a badge response landing after leaving in-progress cannot resurrect it", async () => {
+    const { result } = await mountInProgress();
+    getUpcomingHeldMock.mockClear();
+
+    const stale = deferredHeld();
+    getUpcomingHeldMock.mockImplementationOnce(() => stale.promise);
+
+    vi.useFakeTimers();
+    act(() => {
+      queueCallback?.();
+    });
+    await tick();
+    expect(getUpcomingHeldMock).toHaveBeenCalledTimes(1);
+
+    // A match event now resolves the player's match back to pending (on-deck),
+    // which leaves in_progress and clears the badge.
+    const pendingMatch = { ...mockMatch, status: "pending" };
+    mockResponseQueue.match_players = [
+      [{ match_id: MATCH_ID, team: "a", matches: { session_id: SESSION_ID } }],
+      [
+        { player_id: PLAYER_ID, team: "a" },
+        { player_id: "player-t1", team: "a" },
+        { player_id: "player-o1", team: "b" },
+        { player_id: "player-o2", team: "b" },
+      ],
+    ];
+    mockResponses.matches = [pendingMatch];
+    mockResponses.courts = [mockCourt];
+    mockResponses.profiles = mockProfiles;
+
+    act(() => {
+      matchCallback?.();
+    });
+    await tick();
+    await flush();
+    expect(result.current.currentMatch?.match.status).toBe("pending");
+    expect(result.current.upcomingHeld).toBeNull();
+
+    // The in-flight badge response from the in_progress era lands now.
+    await act(async () => {
+      stale.resolve({ success: true, upcoming: { reserved: true, ready: true } });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(result.current.upcomingHeld).toBeNull();
   });
 
   // ── U-new-1 ─────────────────────────────────────────────────
