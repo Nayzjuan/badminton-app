@@ -19,9 +19,14 @@ vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() 
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/app/actions/matchmaking", () => ({ scheduleEngineForSession: vi.fn() }));
 vi.mock("@/app/actions/match-drafts", () => ({ clearAllUnpublishedDrafts: vi.fn() }));
-vi.mock("@/app/actions/_shared", () => ({ isSessionOrganizer: vi.fn() }));
+vi.mock("@/app/actions/_shared", () => ({
+  isSessionOrganizer: vi.fn(),
+  isSessionActive: vi.fn().mockResolvedValue(true),
+  getActorContext: vi.fn(),
+}));
 vi.mock("@/lib/broadcast", () => ({
   broadcastAutoPublishToggled: vi.fn().mockResolvedValue(undefined),
+  broadcastAutoMatchmakingToggled: vi.fn().mockResolvedValue(undefined),
 }));
 const afterMock = vi.hoisted(() => vi.fn((cb: () => unknown) => cb()));
 vi.mock("next/server", () => ({ after: afterMock }));
@@ -31,8 +36,8 @@ import { createServiceClient } from "@/utils/supabase/service";
 import { scheduleEngineForSession } from "@/app/actions/matchmaking";
 import { clearAllUnpublishedDrafts } from "@/app/actions/match-drafts";
 import { isSessionOrganizer } from "@/app/actions/_shared";
-import { broadcastAutoPublishToggled } from "@/lib/broadcast";
-import { toggleAutoPublish } from "@/app/actions/sessions";
+import { broadcastAutoPublishToggled, broadcastAutoMatchmakingToggled } from "@/lib/broadcast";
+import { toggleAutoPublish, toggleAutoMatchmaking } from "@/app/actions/sessions";
 
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -235,5 +240,17 @@ describe("toggleAutoPublish — server action orchestration", () => {
     });
     expect(clearAllUnpublishedDrafts).not.toHaveBeenCalled();
     expect(scheduleEngineForSession).not.toHaveBeenCalled();
+  });
+
+  it("TAM-1: toggleAutoMatchmaking schedules its broadcast through after()", async () => {
+    const service = { rpc: vi.fn().mockResolvedValue({ data: false, error: null }) };
+    vi.mocked(createServiceClient).mockReturnValue(service as never);
+
+    const result = await toggleAutoMatchmaking(SESSION_ID);
+
+    expect(result.success).toBe(true);
+    expect(result.isOn).toBe(false);
+    expect(afterMock).toHaveBeenCalledTimes(1);
+    expect(broadcastAutoMatchmakingToggled).toHaveBeenCalledWith(SESSION_ID, false);
   });
 });

@@ -11,7 +11,8 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 // after() (used for fire-and-forget push) runs synchronously in tests.
-vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
+const afterMock = vi.hoisted(() => vi.fn((cb: () => unknown) => cb()));
+vi.mock("next/server", () => ({ after: afterMock }));
 // Push delivery is out of scope here — stub it so the after() callback no-ops.
 vi.mock("@/lib/notifications/push-server", () => ({
   pushToPlayers: vi.fn().mockResolvedValue({ sent: 0, errors: 0 }),
@@ -149,6 +150,7 @@ describe("publishMatchAction — engine trigger", () => {
       actorName: "Org",
       count: 1,
     });
+    expect(afterMock, "drafts_published was not scheduled through after()").toHaveBeenCalled();
   });
 
   // ── PE-2 ───────────────────────────────────────────────────────

@@ -564,8 +564,14 @@ describe("useOrganizerSession — live pill", () => {
     });
     expect(result.current.realtimeConnected).toBe(false);
 
+    expect(capturedHandlers?.onStatus).toBeDefined();
     act(() => {
       capturedHandlers?.onStatus?.(`session-events:${SESSION_ID}`, true);
+    });
+    // Assert before the matching false: if the broadcast status were wired into
+    // handleChannelStatus, this true would add a sixth id and flip the pill on.
+    expect(result.current.realtimeConnected).toBe(false);
+    act(() => {
       capturedHandlers?.onStatus?.(`session-events:${SESSION_ID}`, false);
     });
     expect(result.current.realtimeConnected).toBe(false);
