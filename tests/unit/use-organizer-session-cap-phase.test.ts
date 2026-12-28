@@ -77,6 +77,8 @@ const IDLE = { phase: null, opId: null, actorName: null };
 
 let capturedHandlers: OrganizerBroadcastHandlers | null = null;
 const unsubscribeSpy = vi.fn();
+let sessionSettingsArgs: unknown[] | null = null;
+const sessionSettingsUnsub = vi.fn();
 
 vi.mock("@/lib/realtime", () => ({
   subscribeToOrganizerBroadcast: (
@@ -87,7 +89,10 @@ vi.mock("@/lib/realtime", () => ({
     capturedHandlers = handlers;
     return unsubscribeSpy;
   },
-  subscribeToSessionSettings: () => () => {},
+  subscribeToSessionSettings: (...args: unknown[]) => {
+    sessionSettingsArgs = args;
+    return sessionSettingsUnsub;
+  },
 }));
 
 // The real helper gates the channel join on the Realtime JWT; resolved-now keeps
@@ -179,6 +184,7 @@ let warnSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
   capturedHandlers = null;
+  sessionSettingsArgs = null;
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -538,5 +544,38 @@ describe("useOrganizerSession — draft-cap lease", () => {
       expect(getSessionForOrganizerMock).not.toHaveBeenCalled();
       expect(toast.info).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("useOrganizerSession — live pill", () => {
+  it("keeps the five-channel live pill independent of broadcast and session-settings status", () => {
+    const { result, unmount } = renderSession();
+
+    expect(sessionSettingsArgs).not.toBeNull();
+    expect(sessionSettingsArgs).toHaveLength(3);
+    expect(sessionSettingsArgs![1]).toBe(SESSION_ID);
+    expect(typeof sessionSettingsArgs![2]).toBe("function");
+
+    act(() => {
+      result.current.handleChannelStatus(`courts:${SESSION_ID}`, true);
+      result.current.handleChannelStatus(`queue_entries:${SESSION_ID}`, true);
+      result.current.handleChannelStatus(`matches:${SESSION_ID}`, true);
+      result.current.handleChannelStatus(`match_players:${SESSION_ID}`, true);
+    });
+    expect(result.current.realtimeConnected).toBe(false);
+
+    act(() => {
+      capturedHandlers?.onStatus?.(`session-events:${SESSION_ID}`, true);
+      capturedHandlers?.onStatus?.(`session-events:${SESSION_ID}`, false);
+    });
+    expect(result.current.realtimeConnected).toBe(false);
+
+    act(() => {
+      result.current.handleChannelStatus(`profiles:${SESSION_ID}`, true);
+    });
+    expect(result.current.realtimeConnected).toBe(true);
+
+    unmount();
+    expect(sessionSettingsUnsub).toHaveBeenCalledTimes(1);
   });
 });

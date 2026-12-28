@@ -193,56 +193,65 @@ export function useLeaderboard({
   }, []);
 
   // ── Fetch: session leaderboard ────────────────────────────
-  const fetchSession = useCallback(async (background = false) => {
-    if (!activeSessionId) return;
-    const seq = ++fetchSessionSeq.current;
-    if (!background) setSessionLoading(true);
-    setError(null);
-    const result = await getSessionLeaderboard(activeSessionId);
-    // Stale-response guard: drop if a newer fetch has started.
-    if (seq !== fetchSessionSeq.current) return;
-    setSessionLoading(false);
-    if (result.success) {
-      flashNewEntrants(result.rows);
-      setSessionRows(result.rows);
-    } else {
-      setError(result.error);
-    }
-  }, [activeSessionId, flashNewEntrants]);
+  const fetchSession = useCallback(
+    async (background = false) => {
+      if (!activeSessionId) return;
+      const seq = ++fetchSessionSeq.current;
+      if (!background) setSessionLoading(true);
+      setError(null);
+      const result = await getSessionLeaderboard(activeSessionId);
+      // Stale-response guard: drop if a newer fetch has started.
+      if (seq !== fetchSessionSeq.current) return;
+      setSessionLoading(false);
+      if (result.success) {
+        flashNewEntrants(result.rows);
+        setSessionRows(result.rows);
+      } else {
+        setError(result.error);
+      }
+    },
+    [activeSessionId, flashNewEntrants]
+  );
 
   // ── Fetch: all-time leaderboard ───────────────────────────
-  const fetchAllTime = useCallback(async (background = false) => {
-    const seq = ++fetchAllTimeSeq.current;
-    if (!background) setAlltimeLoading(true);
-    setError(null);
-    const result = await getAllTimeLeaderboard(clubSlug);
-    if (seq !== fetchAllTimeSeq.current) return;
-    setAlltimeLoading(false);
-    setAlltimeFetched(true);
-    if (result.success) {
-      setAlltimeRows(result.rows);
-    } else {
-      setError(result.error);
-    }
-  }, [clubSlug]);
+  const fetchAllTime = useCallback(
+    async (background = false) => {
+      const seq = ++fetchAllTimeSeq.current;
+      if (!background) setAlltimeLoading(true);
+      setError(null);
+      const result = await getAllTimeLeaderboard(clubSlug);
+      if (seq !== fetchAllTimeSeq.current) return;
+      setAlltimeLoading(false);
+      setAlltimeFetched(true);
+      if (result.success) {
+        setAlltimeRows(result.rows);
+      } else {
+        setError(result.error);
+      }
+    },
+    [clubSlug]
+  );
 
   // ── Fetch: monthly leaderboard ────────────────────────────
   // Re-memoizes on activeMonth, so switching months refetches; the seq guard
   // discards a slow prior-month result that returns after a newer pick.
-  const fetchMonthly = useCallback(async (background = false) => {
-    const seq = ++fetchMonthlySeq.current;
-    if (!background) setMonthlyLoading(true);
-    setError(null);
-    const result = await getMonthlyLeaderboard(activeMonth.year, activeMonth.month, clubSlug);
-    if (seq !== fetchMonthlySeq.current) return;
-    setMonthlyLoading(false);
-    if (result.success) {
-      flashNewEntrants(result.rows);
-      setMonthlyRows(result.rows);
-    } else {
-      setError(result.error);
-    }
-  }, [activeMonth, flashNewEntrants, clubSlug]);
+  const fetchMonthly = useCallback(
+    async (background = false) => {
+      const seq = ++fetchMonthlySeq.current;
+      if (!background) setMonthlyLoading(true);
+      setError(null);
+      const result = await getMonthlyLeaderboard(activeMonth.year, activeMonth.month, clubSlug);
+      if (seq !== fetchMonthlySeq.current) return;
+      setMonthlyLoading(false);
+      if (result.success) {
+        flashNewEntrants(result.rows);
+        setMonthlyRows(result.rows);
+      } else {
+        setError(result.error);
+      }
+    },
+    [activeMonth, flashNewEntrants, clubSlug]
+  );
 
   // ── Initial load ──────────────────────────────────────────
   // Re-triggers when activeSessionId changes (fetchSession re-memoizes).
@@ -300,58 +309,78 @@ export function useLeaderboard({
   // also trigger it. Without this, a match completing while the player
   // is on the leaderboard tab would update the session rows (fetchSession)
   // but leave myStats stale until the user navigates away and back.
-  const fetchMyStats = useCallback(async (background = false) => {
-    const seq = ++myStatsSeq.current;
-    if (!currentUserId) return;
-    if (scopeTab === "session" && !activeSessionId) {
-      setMyStats(null);
-      return;
-    }
+  const fetchMyStats = useCallback(
+    async (background = false) => {
+      const seq = ++myStatsSeq.current;
+      if (!currentUserId) {
+        setMyStatsLoading(false);
+        return;
+      }
+      if (scopeTab === "session" && !activeSessionId) {
+        setMyStats(null);
+        setMyStatsLoading(false);
+        return;
+      }
 
-    // Perf (#4 — DB audit): the hero card renders `myRow ?? myStats`, where
-    // myRow is the player's row from the already-fetched board (real rank).
-    // With MIN_SESSION_GP / MIN_MONTH_GP = 1, any player with ≥1 game is
-    // already on that board, so re-running the full-board aggregation RPC
-    // (get_session_leaderboard_public / get_monthly_leaderboard) purely to
-    // pluck one row is wasted work — it doubled the heaviest read per 15 s
-    // tick. Reuse the board row and skip the RPC; only players ABSENT from the
-    // board (0 games → below-threshold hero state) need the fallback lookup.
-    const boardRows =
-      scopeTab === "session"
-        ? sessionRowsRef.current
-        : scopeTab === "monthly"
-          ? monthlyRowsRef.current
-          : alltimeRowsRef.current;
-    const onBoard = boardRows.find((r) => r.player_id === currentUserId);
-    if (onBoard) {
+      // Perf (#4 — DB audit): the hero card renders `myRow ?? myStats`, where
+      // myRow is the player's row from the already-fetched board (real rank).
+      // With MIN_SESSION_GP / MIN_MONTH_GP = 1, any player with ≥1 game is
+      // already on that board, so re-running the full-board aggregation RPC
+      // (get_session_leaderboard_public / get_monthly_leaderboard) purely to
+      // pluck one row is wasted work — it doubled the heaviest read per 15 s
+      // tick. Reuse the board row and skip the RPC; only players ABSENT from the
+      // board (0 games → below-threshold hero state) need the fallback lookup.
+      const boardRows =
+        scopeTab === "session"
+          ? sessionRowsRef.current
+          : scopeTab === "monthly"
+            ? monthlyRowsRef.current
+            : alltimeRowsRef.current;
+      const onBoard = boardRows.find((r) => r.player_id === currentUserId);
+      if (onBoard) {
+        setMyStatsLoading(false);
+        setMyStats(onBoard);
+        return;
+      }
+
+      if (!background) setMyStatsLoading(true);
+      const result =
+        scopeTab === "monthly"
+          ? await getPlayerMonthlyStats(
+              currentUserId,
+              activeMonth.year,
+              activeMonth.month,
+              clubSlug
+            )
+          : await getPlayerStats(
+              currentUserId,
+              scopeTab === "session" ? activeSessionId! : null,
+              clubSlug
+            );
+      // Stale-response guard: drop if a newer fetch (e.g. after a scope switch)
+      // has started. Runs before loading/result so a late response can't clear a
+      // loading flag or overwrite rows owned by the newer fetch.
+      if (seq !== myStatsSeq.current) return;
       setMyStatsLoading(false);
-      setMyStats(onBoard);
-      return;
-    }
-
-    if (!background) setMyStatsLoading(true);
-    const result =
-      scopeTab === "monthly"
-        ? await getPlayerMonthlyStats(currentUserId, activeMonth.year, activeMonth.month, clubSlug)
-        : await getPlayerStats(
-            currentUserId,
-            scopeTab === "session" ? activeSessionId! : null,
-            clubSlug
-          );
-    // Stale-response guard: drop if a newer fetch (e.g. after a scope switch)
-    // has started. Runs before loading/result so a late response can't clear a
-    // loading flag or overwrite rows owned by the newer fetch.
-    if (seq !== myStatsSeq.current) return;
-    setMyStatsLoading(false);
-    if (result.success) setMyStats(result.row);
-  }, [currentUserId, scopeTab, activeSessionId, activeMonth, clubSlug]);
+      if (result.success) setMyStats(result.row);
+    },
+    [currentUserId, scopeTab, activeSessionId, activeMonth, clubSlug]
+  );
 
   // Initial load + reload on scope/session change.
   useEffect(() => {
-    if (!currentUserId) return;
-    if (scopeTab === "session" && !activeSessionId) {
+    if (!currentUserId) {
+      myStatsSeq.current += 1;
       // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMyStatsLoading(false);
+      return;
+    }
+    if (scopeTab === "session" && !activeSessionId) {
+      // Invalidate any in-flight hero fetch for the session being cleared, so
+      // its late response cannot repopulate myStats or latch myStatsLoading.
+      myStatsSeq.current += 1;
       setMyStats(null);
+      setMyStatsLoading(false);
       return;
     }
     setMyStats(null); // clear stale immediately while loading

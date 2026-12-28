@@ -106,7 +106,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/app/actions/_shared", () => ({ getActorContext: vi.fn() }));
 vi.mock("@/lib/broadcast", () => ({ broadcastQueueNotice: vi.fn() }));
-vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
+const afterMock = vi.hoisted(() => vi.fn((cb: () => unknown) => cb()));
+vi.mock("next/server", () => ({ after: afterMock }));
 
 import { createServiceClient } from "@/utils/supabase/service";
 import { getActorContext } from "@/app/actions/_shared";
@@ -450,6 +451,9 @@ describe("NW: emitOrganizerNotice — the insert", () => {
     });
 
     const [, payload] = soleBroadcast("the broadcast did not fire on the default path");
+    expect(afterMock, "the queue notice was not scheduled through after()").toHaveBeenCalledTimes(
+      1
+    );
     expect(
       payload.cancelledDraft,
       "an omitted cancelledDraft no longer defaults to false — an undefined here reaches the client card, where a missing flag reads differently from an explicit false"

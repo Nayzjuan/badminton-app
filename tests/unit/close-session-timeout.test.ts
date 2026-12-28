@@ -75,6 +75,8 @@ function makeServiceClient(opts: {
   stealRows?: { id: string }[] | null;
   /** Rows returned by the is_active flip. Default: this closer wins. */
   flipRows?: { id: string }[] | null;
+  /** Called when a teardown update is issued (matches/queue/courts). */
+  onTeardown?: () => void;
 }) {
   return {
     rpc: vi.fn((name: string) => opts.rpc(name)),
@@ -146,14 +148,20 @@ function makeServiceClient(opts: {
       if (table === "courts") {
         return {
           update: () => ({
-            eq: () => Promise.resolve({ error: null }),
+            eq: () => {
+              opts.onTeardown?.();
+              return Promise.resolve({ error: null });
+            },
           }),
         };
       }
       return {
         update: () => ({
           eq: () => ({
-            in: () => Promise.resolve({ error: null, count: 0 }),
+            in: () => {
+              opts.onTeardown?.();
+              return Promise.resolve({ error: null, count: 0 });
+            },
           }),
         }),
       };
@@ -604,5 +612,44 @@ describe("closeSession — Wrapped hang must not block close", () => {
     expect(result.message).toContain("socket hang up");
     expect(released).toBe(true);
     expect(broadcastSessionClosed).not.toHaveBeenCalled();
+  });
+
+  it("CST-16: teardown starts while the awaited broadcast is still pending, and delivered is returned", async () => {
+    vi.mocked(withTimeout).mockImplementation(async (promise) => promise);
+    let resolveBroadcast!: (value: boolean) => void;
+    vi.mocked(broadcastSessionClosed).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveBroadcast = resolve;
+        })
+    );
+    let teardownStarted = false;
+    vi.mocked(createServiceClient).mockReturnValue(
+      makeServiceClient({
+        rpc: () => Promise.resolve({ error: null }),
+        onTeardown: () => {
+          teardownStarted = true;
+        },
+      }) as never
+    );
+
+    let settled = false;
+    const pending = closeSession(SESSION_ID).then((result) => {
+      settled = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(broadcastSessionClosed).toHaveBeenCalledWith(SESSION_ID, true, {
+      id: ORG_ID,
+      name: "Org",
+    });
+    expect(teardownStarted).toBe(true);
+    expect(settled).toBe(false);
+
+    resolveBroadcast(true);
+    const result = await pending;
+    expect(result.success).toBe(true);
+    expect(result.delivered).toBe(true);
   });
 });
