@@ -368,7 +368,7 @@ To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 |---|---|
 | `src/app/actions/matchmaking.ts` | Engine loop, hold decision, Call Next, late seat, readiness heartbeat, `logEngineEvent` |
 | `src/lib/matchmaking-core.ts` | Pure algorithm, scoring, hold predicates, compose wrapper |
-| `src/lib/matchmaking-db.ts` | Pool, snapshot, pair counts, `executeMatch` / `executeHeldMatch`, `hasFeedableCapacity` |
+| `src/lib/matchmaking-db.ts` | Pool, snapshot, pair counts, `executeMatch` / `executeHeldMatch`, `readPendingHoldCapacity` / `hasFeedableCapacity` |
 | `src/lib/matchmaking-slots.ts` | Draft cap, soft gate, env kill switches; Task 3 flag + deferral / court-need helpers |
 | `src/lib/engine-events.ts` | Fail-open trial log |
 | `src/lib/constants.ts` | Thresholds |
@@ -376,6 +376,7 @@ To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 | `scripts/replay-sessions.ts` | Replay real sessions; compare to what the organizer actually ran |
 | `scripts/analyze-rotation-feasibility.ts` | Read-only draft-moment feasibility analysis |
 | `tests/unit/least-rematch-fallback.test.ts` | Task 1: `countImmediateRematchPairs` / `findLeastRematchFour` / flag |
+| `tests/unit/four-search-equivalence.test.ts` (+ `tests/fixtures/four-search-golden.json`, `scripts/generate-four-search-golden.ts`) | O2: pre-refactor golden master for the three replacement-four searches |
 | `tests/unit/rematch-defer.test.ts` | Task 3: flag, deferral decision, `runEngineForSession` deferral paths |
 | `tests/integration/rematch-defer-realdb.test.ts` | Task 3 real DB: late seat, competing start, draft lifecycle, cancel |
 | `tests/unit/escape-holds.test.ts` | Task 4: escape-hold rules, D3/D4 |
