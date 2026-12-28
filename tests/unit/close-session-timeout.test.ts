@@ -61,6 +61,12 @@ type RpcError = { message: string; code?: string } | null;
 function makeServiceClient(opts: {
   rpc: (name: string) => Promise<{ error: RpcError }>;
   onSessionFlip?: () => void;
+  /** When set, the is_active flip UPDATE resolves with this error. */
+  flipError?: { message: string } | null;
+  /** When true, the is_active flip UPDATE rejects (transport throw). */
+  flipThrows?: boolean;
+  /** Called when our close-claim release UPDATE (ended_at = null) is issued. */
+  onClaimRelease?: () => void;
   /** Rows returned by the ended_at claim UPDATE. Default: this closer wins. */
   claimRows?: { id: string }[] | null;
   /** Re-read after a missed claim. */
@@ -93,6 +99,7 @@ function makeServiceClient(opts: {
             }),
           }),
           update: (payload: Record<string, unknown>) => {
+            if (payload.ended_at === null) opts.onClaimRelease?.();
             let isEndedAtNull = false;
             let eqEndedAt: unknown = undefined;
             const api = {
@@ -107,9 +114,10 @@ function makeServiceClient(opts: {
               select: () => {
                 if (payload.is_active === false) {
                   opts.onSessionFlip?.();
+                  if (opts.flipThrows) return Promise.reject(new Error("socket hang up"));
                   return Promise.resolve({
                     data: opts.flipRows === undefined ? [{ id: SESSION_ID }] : opts.flipRows,
-                    error: null,
+                    error: opts.flipError ?? null,
                   });
                 }
                 if (isEndedAtNull) {
@@ -126,6 +134,10 @@ function makeServiceClient(opts: {
                 }
                 return Promise.resolve({ data: [{ id: SESSION_ID }], error: null });
               },
+              then: (
+                resolve: (value: { data: null; error: null }) => unknown,
+                reject?: (reason: unknown) => unknown
+              ) => Promise.resolve({ data: null, error: null }).then(resolve, reject),
             };
             return api;
           },
@@ -531,6 +543,66 @@ describe("closeSession — Wrapped hang must not block close", () => {
     expect(result.closeInFlight).toBeUndefined();
     expect(rpc).not.toHaveBeenCalled();
     expect(flipped).toBe(false);
+    expect(broadcastSessionClosed).not.toHaveBeenCalled();
+  });
+
+  it("CST-13: a failed is_active flip releases the ended_at claim for an immediate retry", async () => {
+    vi.mocked(withTimeout).mockImplementation(async (promise) => promise);
+    let released = false;
+    vi.mocked(createServiceClient).mockReturnValue(
+      makeServiceClient({
+        rpc: () => Promise.resolve({ error: null }),
+        flipError: { message: "connection lost" },
+        onClaimRelease: () => {
+          released = true;
+        },
+      }) as never
+    );
+
+    const result = await closeSession(SESSION_ID);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain("connection lost");
+    expect(released).toBe(true);
+    expect(broadcastSessionClosed).not.toHaveBeenCalled();
+  });
+
+  it("CST-14: a closer-profile lookup failure does not block the broadcast", async () => {
+    vi.mocked(withTimeout).mockImplementation(async (promise) => promise);
+    vi.mocked(getActorContext).mockRejectedValueOnce(new Error("profile read down"));
+    vi.mocked(createServiceClient).mockReturnValue(
+      makeServiceClient({
+        rpc: () => Promise.resolve({ error: null }),
+      }) as never
+    );
+
+    const result = await closeSession(SESSION_ID);
+
+    expect(result.success).toBe(true);
+    expect(broadcastSessionClosed).toHaveBeenCalledWith(SESSION_ID, true, {
+      id: ORG_ID,
+      name: null,
+    });
+  });
+
+  it("CST-15: a thrown flip UPDATE rejects nowhere and releases the claim", async () => {
+    vi.mocked(withTimeout).mockImplementation(async (promise) => promise);
+    let released = false;
+    vi.mocked(createServiceClient).mockReturnValue(
+      makeServiceClient({
+        rpc: () => Promise.resolve({ error: null }),
+        flipThrows: true,
+        onClaimRelease: () => {
+          released = true;
+        },
+      }) as never
+    );
+
+    const result = await closeSession(SESSION_ID);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain("socket hang up");
+    expect(released).toBe(true);
     expect(broadcastSessionClosed).not.toHaveBeenCalled();
   });
 });

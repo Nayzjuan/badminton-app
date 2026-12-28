@@ -1005,6 +1005,21 @@ const EXPECTED_DB_ONLY_FNS = new Set([
   "touch_push_subscription_updated_at",
   "is_session_organizer",
   "is_any_session_organizer",
+  // RLS / trigger helpers — not PostgREST RPCs
+  "elevate_to_organizer",
+  "has_match_access",
+  "is_club_member",
+  "is_match_club_member",
+  "is_session_club_member",
+  "log_queue_status_change",
+  "realtime_topic_session_id",
+  "session_access_level",
+  "can_read_profile",
+  "apply_queue_status_after_roster_change",
+  "queue_status_after_roster_change",
+  "club_pin_lookup_read",
+  "club_pin_lookup_record_and_check",
+  "club_pin_lookup_reset",
 ]);
 
 /** Known-benign column nullability differences, keyed `table.column`. */
@@ -1013,7 +1028,23 @@ const EXPECTED_NULLABILITY = new Map<string, string>([
     "session_wrapped_stats.point_diff",
     "GENERATED column (points_for − points_against). Postgres marks generated columns nullable, but it is never null in practice, so the TS type is `number`.",
   ],
+  [
+    "matches.is_held",
+    "GENERATED from held_ready_at. Postgres marks it nullable; the app type is non-null boolean.",
+  ],
+  [
+    "matches.final_classification",
+    "GENERATED from created_method + modification_count. Postgres marks it nullable; the app enum is always defined once the row exists.",
+  ],
 ]);
+
+/** Prod evidence / rollback tables not modeled in database.ts — not drift. */
+function isExpectedDbOnlyTable(name: string): boolean {
+  if (/_prerebuild_\d{8}$/.test(name)) return true;
+  // Prod-only audit/rate-limit tables not yet modeled in database.ts (see docs/slices/CLUB_IDENTITY.md).
+  if (name === "club_pin_lookups") return true;
+  return false;
+}
 
 /** Strip Supabase RPC arg conventions so we compare on the bare function name. */
 function computeDrift(
@@ -1073,7 +1104,8 @@ function computeDrift(
 
   const dbTables = new Set(Object.keys(snap.tables));
   const codeTables = new Set(tables.map((t) => t.name));
-  const tblDbOnly = [...dbTables].filter((t) => !codeTables.has(t)).sort();
+  const tblDbOnlyAll = [...dbTables].filter((t) => !codeTables.has(t));
+  const tblDbOnly = tblDbOnlyAll.filter((t) => !isExpectedDbOnlyTable(t)).sort();
   const tblCodeOnly = [...codeTables].filter((t) => !dbTables.has(t)).sort();
 
   const ok =

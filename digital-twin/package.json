@@ -7,7 +7,10 @@
     "build": "astro build && pagefind --site dist",
     "preview": "astro preview",
     "check": "astro check",
+    "capture-schema": "tsx scripts/capture-schema-snapshot.ts",
+    "import-schema": "node scripts/import-schema-payload.mjs",
     "extract": "tsx scripts/extract.ts",
+    "refresh": "npm run capture-schema && npm run extract",
     "sync-tokens": "tsx scripts/sync-design-tokens.ts",
     "sync-tokens:check": "tsx scripts/sync-design-tokens.ts --check",
     "watch:extract": "tsx scripts/watch.ts",
@@ -33,6 +36,8 @@
   "devDependencies": {
     "chokidar": "^4.0.3",
     "concurrently": "^9.0.0",
+    "dotenv": "^16.4.7",
+    "pg": "^8.20.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0"
   }

@@ -443,8 +443,16 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
       tail: [
         { data: [], error: null }, // pending-fresh: no court needs a match
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
-        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
-        { data: [{ is_held: true, held_ready_at: null }], error: null }, // countUnreadyHeldDrafts → 1 → D4
+        // ONE capacity/D4 read: 2 feedable > 1 held (ratio passes), unreadyHeld=1
+        // (< global cap of 2) so capacity passes and D4 sees the existing hold.
+        {
+          data: [
+            { is_held: false, held_ready_at: null },
+            { is_held: false, held_ready_at: null },
+            { is_held: true, held_ready_at: null },
+          ],
+          error: null,
+        },
       ],
     });
     vi.mocked(createServiceClient).mockReturnValue(mock as never);
@@ -458,6 +466,39 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
         payload: expect.objectContaining({ holdSkipReason: "d4" }),
       })
     );
+    // Preamble (2) + pendingFresh + in_progress + capacity/D4 = 5 matches reads
+    // (was 6 with the separate countUnreadyHeldDrafts read).
+    expect(mock.queriedTables.filter((t) => t === "matches")).toHaveLength(5);
+  });
+
+  it("RD-ENG-1e: the feedable>held ratio wins over D4 — feedable=1, held=1 → no_capacity", async () => {
+    const mock = emptyEngineFixture({
+      courts: [{ id: "c1", status: "in_use" }],
+      tail: [
+        { data: [], error: null }, // pending-fresh
+        { data: [{ id: "live-1" }], error: null }, // in_progress: 1
+        // Capacity fails the global ratio even though an unready hold exists;
+        // capacity is checked before D4, so the skip reason is no_capacity.
+        {
+          data: [
+            { is_held: false, held_ready_at: null },
+            { is_held: true, held_ready_at: null },
+          ],
+          error: null,
+        },
+      ],
+    });
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+
+    await runEngineForSession(SESSION_ID);
+
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(engineEvents.recordEngineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "rematch_deferred",
+        payload: expect.objectContaining({ holdSkipReason: "no_capacity" }),
+      })
+    );
   });
 
   it("RD-ENG-1c: no eligible playing body stamps holdSkipReason=no_body", async () => {
@@ -466,8 +507,7 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
       tail: [
         { data: [], error: null }, // pending-fresh
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
-        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
-        { data: [], error: null }, // countUnreadyHeldDrafts → 0
+        { data: [{ is_held: false, held_ready_at: null }], error: null }, // capacity → true, unreadyHeld=0
         { data: [], error: null }, // fetchPullablePlayers: no in_progress rows
       ],
     });
@@ -490,8 +530,7 @@ describe("RD-ENG: runEngineForSession deferral decision", () => {
       tail: [
         { data: [], error: null }, // pending-fresh
         { data: [{ id: "live-1" }], error: null }, // in_progress: 1
-        { data: [{ is_held: false, held_ready_at: null }], error: null }, // hasFeedableCapacity → true
-        { data: [], error: null }, // countUnreadyHeldDrafts → 0
+        { data: [{ is_held: false, held_ready_at: null }], error: null }, // capacity → true, unreadyHeld=0
         { data: [{ id: "mip", started_at: "2026-08-12T11:50:00.000Z" }], error: null },
         { data: [{ match_id: "mip", player_id: "p4" }], error: null },
         {

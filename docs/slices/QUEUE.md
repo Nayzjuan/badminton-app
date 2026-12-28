@@ -33,16 +33,16 @@ There is **no** organizer action that enqueues an arbitrary `playerId`. Organize
 
 | Column | Role |
 |---|---|
-| `joined_at` | Wait-timer and priority anchor. Refreshed on rejoin from `left`. |
-| `games_played` | Join/rejoin floors to `MAX(existing, MIN(active pool))`. Incremented on match end (slice 6). |
+| `joined_at` | Wait-timer and priority anchor. Refreshed on rejoin from `left` (join RPC/fallback), when `reconnectPlayer` restores a `left` row, and at match end in `requeue_finished_players` (slice 6). |
+| `games_played` | Join/rejoin floors to `MAX(existing, MIN(active pool))`. Incremented at match end (`requeue_finished_players`) and decremented when a completed match is reverted to active (`revert_match_to_active`) — slice 6. |
 | `status` | Lifecycle. Audited on change (`queue_status_events`). |
 | `is_paused` | Soft pause: still listed, **excluded** from the engine pool (`fetchActivePoolDetailed`). |
-| `paused_at` | Set on pause; cleared on unpause, join/rejoin, checkout, organizer kick. |
+| `paused_at` | Set on pause; cleared on unpause, join/rejoin, checkout, organizer kick, and reconnect restore from `left`. |
 | `position` | Unused by queue actions. |
 
 Unique `(session_id, player_id)`.
 
-**RLS / grants.** Browser clients SELECT and self-INSERT. `UPDATE` on `queue_entries` is revoked from `anon` / `authenticated` — checkout, fallback join, pause, and kick use `createServiceClient`.
+**RLS / grants.** Table grants give browser roles `SELECT`, `INSERT`, and `DELETE`; `UPDATE` is revoked from `anon` / `authenticated` (20260721190000). RLS allows self-INSERT (`queue_insert`), self-or-organizer DELETE (`queue_delete_own` / `queue_delete_organizer`), and SELECT only through session access (`queue_select`). Checkout, fallback join, pause, and kick all write through `createServiceClient` (or a SECURITY DEFINER RPC).
 
 ---
 
@@ -63,23 +63,23 @@ Engine after a real transition: `after(() => runEngineForSession(sessionId))`.
 
 ### `joinQueueAction(sessionId)`
 
-Self only (`player_id = auth uid`). Gates: UUID, auth, rename/confirm flags → `{ requiresRename: true }`, `isSessionActive` → `"This session has ended."`
+Self only (`player_id = auth uid`). Gates: UUID, auth, profile read + rename/confirm flags → `{ requiresRename: true }` (profile read failure returns an error).
 
-Write: RPC `join_queue`. On RPC miss, `joinQueueFallback` (insert or revive `left`). Inherited games: `GREATEST(existing, MIN(games_played of waiting|drafted|on_deck|playing))`. Rejoin clears pause. RPC actions: `inserted` | `reactivated` | `unchanged`. Already in an active status → `unchanged` (no `joined_at` refresh, no engine). Missing `action` is treated as a transition (engine runs).
+Write: RPC `join_queue`. The RPC locks the session row and checks `is_active` / `ended_at` itself; the action calls `isSessionActive` only before the `joinQueueFallback` fallback. On RPC miss, `joinQueueFallback` (insert or revive `left`). Inherited games: `GREATEST(existing, MIN(games_played of waiting|drafted|on_deck|playing))`. Reactivation from `left` clears pause; already-active statuses return `unchanged` and preserve status, `joined_at`, and pause. RPC actions: `inserted` | `reactivated` | `unchanged`. Already in an active status → `unchanged` (no `joined_at` refresh, no engine). Missing `action` is treated as a transition (engine runs).
 
 Callers: `completeRegistrationJoinAction`, player `useQueue`, organizer dashboard self-join.
 
 ### `checkoutPlayer(sessionId)`
 
-Self only. Refuses `on_deck` / `playing` (read + TOCTOU on the update). Fail-closed if the status read errors. Write: `left`, pause cleared, only where status is `waiting|drafted|left`. Then RPC `checkout_player_cleanup_drafts` (unpublished pending drafts; JS fallback if `PGRST202`). Notices + match-event log for cancelled drafts. Engine always scheduled on the way out.
+Self only. Refuses `on_deck` / `playing` (read + TOCTOU on the update). Fail-closed if the status read errors. Write: `left`, pause cleared, only where status is `waiting|drafted|left`. Then RPC `checkout_player_cleanup_drafts` (unpublished pending drafts; JS fallback if `PGRST202`). Cancelled drafts get match-event logs; the `player_left` notice is emitted only when the row actually transitioned from a non-`left` status. Engine scheduled on the successful path.
 
 ### `togglePlayerPause(sessionId, playerId, isPaused)`
 
-Organizer only. **No** status guard — a `playing` row can be flagged paused (engine still excludes them from the *next* pool; they stay on court). Does not change `status`, `joined_at`, or `games_played`. Engine runs only on **unpause**. Pause does not.
+Organizer only. **No** status guard — a `playing` row can be flagged paused (they stay on court; a paused `waiting` row is excluded from the engine pool). A missing row is a silent no-op success. Does not change `status`, `joined_at`, or `games_played`. Engine runs only on **unpause**; pause does not.
 
 ### `removePlayerFromQueue(sessionId, playerId)`
 
-Organizer kick. RPC `remove_player_from_queue_organizer`: lock row, pull from pending matches, cancel if fewer than 4, restore other drafted/on_deck bodies to `waiting`, set target `left`. Fallback: `left` only. Then explicit pause clear. Broadcasts organizer intervention; engine on success.
+Organizer kick. RPC `remove_player_from_queue_organizer`: lock row, pull from pending matches, cancel if fewer than 4, restore other `drafted` / `on_deck` bodies to `waiting`, set target `left`. It returns only the match IDs it cancelled. Fallback: `left` only. Then explicit pause clear. Broadcasts `match_cancelled` to the remaining roster players when matches were cancelled; logs cancelled match events and emits `player_checked_out`; engine on success.
 
 Distinct from club `removeMember` (slice 1).
 
@@ -97,6 +97,7 @@ Distinct from club `removeMember` (slice 1).
 | `playing` → `waiting` | Match end `requeue_finished_players` (slice 6) |
 | Roster-derived status | `queue_status_after_roster_change` — never overwrites `left` |
 | All active → `left` | `closeSession` (status only; that UPDATE does not clear pause) |
+| `left` → `waiting` / stuck active → `waiting` | `reconnectPlayer` unstick (slice 1; clears pause only on the `left` branch) |
 | Identity merge | `migrate_player_identity` (slice 1) |
 
 RPC `rejoin_queue(p_session_id)` exists (typed in `database.ts`; comment in `src/utils/supabase/client.ts`). **No caller in `src/`** — production rejoin is `joinQueueAction`.
@@ -119,14 +120,16 @@ rg -l 'v_queue_with_wait_time|v_queue_full_with_wait_time|queue_status_events' s
 | Area | Files |
 |---|---|
 | Actions | `src/app/actions/queue.ts` |
-| Player hook | `src/hooks/use-queue.ts` |
-| Organizer hook | `src/hooks/use-organizer-queue.ts` |
-| UI | `src/components/organizer/queue-control.tsx` |
+| Registration join | `src/app/actions/registration.ts` (`completeRegistrationJoinAction`) |
+| Reconnect seam | `src/app/actions/auth.ts` (`reconnectPlayer`) |
+| Player hook | `src/hooks/use-queue.ts` (used by `src/components/player/player-dashboard.tsx`) |
+| Organizer hook | `src/hooks/use-organizer-queue.ts` (composed by `src/hooks/use-organizer-data.ts`) |
+| UI | `src/components/organizer/queue-control.tsx`; `src/components/player/player-dashboard.tsx`; `src/components/player/my-status-tab.tsx` |
 | Pool read | `src/lib/matchmaking-db.ts` (`fetchActivePoolDetailed`) |
-| Organizer self-join CTA | `src/lib/organizer-join-queue.ts` |
-| RPCs | `join_queue`, `checkout_player_cleanup_drafts`, `remove_player_from_queue_organizer` |
+| Organizer self-join CTA | `src/lib/organizer-join-queue.ts`; UI callers `src/components/organizer/queue-control.tsx`, `src/components/organizer/organizer-dashboard.tsx`; organizer join handler `src/hooks/use-organizer-dashboard.ts` |
+| RPCs | `join_queue`, `checkout_player_cleanup_drafts`, `remove_player_from_queue_organizer` (`rejoin_queue` has no `src/` caller) |
 
-**Tests:** `tests/unit/queue-actions.test.ts`, `use-queue.test.ts`, `use-organizer-queue.test.ts`, `organizer-join-queue.test.ts`; `tests/integration/queue-join.test.ts`, `player-checkout.test.ts`, `player-pause.test.ts`, `queue-status-audit.test.ts`; `tests/e2e/scenario-m-player-queue.spec.ts`.
+**Tests:** `tests/unit/queue-actions.test.ts`, `use-queue.test.ts`, `use-organizer-queue.test.ts`, `organizer-join-queue.test.ts`, `organizer-queue-membership.test.tsx`, `organizer-dashboard-join-queue.test.tsx`, `complete-registration-join.test.ts`, `tenancy-guards.test.ts` (`TG-GRANT-1`), `matchmaking-db.test.ts` (`RF-5`); `tests/integration/queue-join.test.ts`, `player-checkout.test.ts`, `player-pause.test.ts`, `queue-status-audit.test.ts`, `rpc-behaviors.test.ts` (`rejoin_queue`), `schema-parity.test.ts`; `tests/e2e/scenario-m-player-queue.spec.ts`.
 
 ---
 
@@ -147,8 +150,8 @@ rg -l 'v_queue_with_wait_time|v_queue_full_with_wait_time|queue_status_events' s
 
 | Symbol | This slice | Other slices |
 |---|---|---|
-| `joinQueueAction` | Definition | Registration (slice 1), engine trigger (slice 4) |
-| `status` / `is_paused` | Ordinary transitions | Engine pool, occupancy, reconnect unstick |
+| `joinQueueAction` | Definition; called by player `useQueue` and organizer self-join | Registration (slice 1), engine trigger (slice 4) |
+| `status` / `is_paused` | Ordinary transitions | Engine pool, occupancy, reconnect unstick, match-end requeue |
 | `closeSession` → `left` | Consumer | Defined in slice 2 |
 | `runEngineForSession` | Scheduled from join/unpause/checkout/kick | Algorithm is slice 4 |
 | Draft cleanup on checkout | Calls `checkout_player_cleanup_drafts` | Draft rows are slice 5 |

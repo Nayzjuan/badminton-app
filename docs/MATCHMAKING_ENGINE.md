@@ -209,7 +209,7 @@ When the waiting-only four is **stale** (`wantsFresherFour`: forced repeat, or s
 - **Deferral-state only:** computed from the same FRESH pending/in-progress reads as Task 3b; a read error fails toward serving the fallback (treated as "a court needs a match").
 - **Acceptance:** `buildCrossCourtProposal` receives `baseRematchPairs` = immediate-rematch pairs of the fallback four. `pullImprovesFreshness` accepts an augmented four when `augRematchPairs < baseRematchPairs` — a clean four beats a rematch fallback even when opponent staleness is already 0. Non-escape holds pass `baseRematchPairs = 0`, so their old predicate is unchanged.
 - **Anchor margin (D3):** `anchorAllowsEscapeHold` allows the anchor while their wait is **under 20 min** and they are not Red Zone / Hard Cap, rather than the ordinary `anchorBlocksReach` margin of 17 (`CRITICAL_WAIT_MINUTES − CROSS_COURT_REST_FALLBACK_MINUTES`). Red Zone and Hard Cap players are never held. The ordinary and escape anchor guards cover **the anchor only**. A seat that is not yet Red Zone can still be held; the hold-age cancel is what later releases those seats.
-- **D4 (small sessions):** on a session with **2 or fewer open courts**, an escape hold is refused when any unready hold already exists (`countUnreadyHeldDrafts`; an unreadable count fails closed via `escapeHoldBlockedByD4`), so at most 1 unready escape hold exists. On larger sessions D4 adds nothing; `hasFeedableCapacity`'s global cap of 2 stays, unchanged.
+- **D4 (small sessions):** on a session with **2 or fewer open courts**, an escape hold is refused when any unready hold already exists. The unready count comes from the same pending-match read that supplies the capacity check (`readPendingHoldCapacity`'s `unreadyHeld`, surfaced through `hasFeedableCapacity`'s gate), so capacity and D4 always decide from one snapshot. An unreadable read fails closed as `no_capacity` before D4 is consulted. At most 1 unready escape hold exists. On larger sessions D4 adds nothing; the global cap of 2 and `feedable > held` stay unchanged.
 - **No-spare / unclean waiters:** `hasFeedableCapacity` is unchanged — a hold still needs a spare feedable pending match, or it is refused. `buildCrossCourtProposal` with the R1 flag on accepts only a four with zero immediate-rematch pairs, so three waiters who are not clean with each other can never form a hold; that case goes to Task 3b (defer) or the Task 1 fallback.
 
 Then, in order, all must be true for a hold (ordinary or escape; the anchor clause is the only one that differs):
@@ -368,7 +368,7 @@ To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 |---|---|
 | `src/app/actions/matchmaking.ts` | Engine loop, hold decision, Call Next, late seat, readiness heartbeat, `logEngineEvent` |
 | `src/lib/matchmaking-core.ts` | Pure algorithm, scoring, hold predicates, compose wrapper |
-| `src/lib/matchmaking-db.ts` | Pool, snapshot, pair counts, `executeMatch` / `executeHeldMatch`, `hasFeedableCapacity` |
+| `src/lib/matchmaking-db.ts` | Pool, snapshot, pair counts, `executeMatch` / `executeHeldMatch`, `readPendingHoldCapacity` / `hasFeedableCapacity` |
 | `src/lib/matchmaking-slots.ts` | Draft cap, soft gate, env kill switches; Task 3 flag + deferral / court-need helpers |
 | `src/lib/engine-events.ts` | Fail-open trial log |
 | `src/lib/constants.ts` | Thresholds |
@@ -376,6 +376,7 @@ To recount Red Zone call sites: `rg -c 'isRedZonePlayer\(' src/`
 | `scripts/replay-sessions.ts` | Replay real sessions; compare to what the organizer actually ran |
 | `scripts/analyze-rotation-feasibility.ts` | Read-only draft-moment feasibility analysis |
 | `tests/unit/least-rematch-fallback.test.ts` | Task 1: `countImmediateRematchPairs` / `findLeastRematchFour` / flag |
+| `tests/unit/four-search-equivalence.test.ts` (+ `tests/fixtures/four-search-golden.json`, `scripts/generate-four-search-golden.ts`) | O2: pre-refactor golden master for the three replacement-four searches |
 | `tests/unit/rematch-defer.test.ts` | Task 3: flag, deferral decision, `runEngineForSession` deferral paths |
 | `tests/integration/rematch-defer-realdb.test.ts` | Task 3 real DB: late seat, competing start, draft lifecycle, cancel |
 | `tests/unit/escape-holds.test.ts` | Task 4: escape-hold rules, D3/D4 |

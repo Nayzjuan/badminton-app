@@ -46,9 +46,9 @@ import { logMatchEvent } from "@/lib/match-event-log";
 // ── Checkout ──────────────────────────────────────────────────
 // Marks the calling player's queue_entries row as "left" for a
 // given session, removing them from matchmaking.
-// Calling this while on_deck or playing is allowed — the match
-// already in progress is unaffected; they're only removed from
-// the future queue so they don't get scheduled again.
+// Self-checkout is refused while on_deck or playing — the match
+// roster would keep a ghost. An organizer must remove them via
+// removePlayerFromQueue instead.
 
 export type CheckoutResult = {
   success: boolean;
@@ -415,17 +415,6 @@ export async function joinQueueAction(sessionId: string): Promise<JoinQueueResul
     };
   }
 
-  // Closed-session gate. `join_queue` has never checked this, and production
-  // carries the receipts: two queue entries created 46.7 s and 2.2 s after
-  // their session's `ended_at`, both from this button, both by non-organizers
-  // whose dashboards had not yet learned the session was over. A late entry is
-  // not harmless — closeSession has already marked every entry "left" and run
-  // the Wrapped computation, so the new row is both invisible to the recap and
-  // permanently stuck in "waiting".
-  if (!(await isSessionActive(sessionId))) {
-    return { success: false, error: "This session has ended." };
-  }
-
   const svc = createServiceClient();
   const { data: result, error: rpcError } = await svc.rpc("join_queue", {
     p_session_id: sessionId,
@@ -434,6 +423,12 @@ export async function joinQueueAction(sessionId: string): Promise<JoinQueueResul
 
   if (rpcError) {
     if (isRpcNotFound(rpcError)) {
+      // Closed-session gate for the fallback path only. The RPC checks
+      // is_active / ended_at under a session row lock, so the normal path
+      // does not pay for a separate pre-flight SELECT.
+      if (!(await isSessionActive(sessionId))) {
+        return { success: false, error: "This session has ended." };
+      }
       // Fallback: manual non-atomic join (pre-RPC behaviour).
       return await joinQueueFallback(svc, sessionId, user.id);
     }
@@ -541,40 +536,45 @@ export async function removePlayerFromQueue(
   );
 
   if (!rpcErr) {
-    // Notify remaining players in any matches that were cancelled.
+    // The RPC returns only the matches it actually cancelled. Fetch the
+    // actor/target and affected-match rows together instead of serialising
+    // four independent lookups (and re-reading the actor profile twice).
     const matchIds = (affectedMatchIds ?? []) as string[];
     let cancelledDraft = false;
-    if (matchIds.length > 0) {
-      const { data: matchPlayers } = await svc
-        .from("match_players")
-        .select("player_id")
-        .in("match_id", matchIds);
 
-      const otherPlayerIds = (matchPlayers ?? []).map((mp) => mp.player_id);
+    const [actor, target, matchPlayersRes, cancelledRowsRes] = await Promise.all([
+      getActorContext(user.id),
+      getActorContext(playerId),
+      matchIds.length > 0
+        ? svc.from("match_players").select("player_id").in("match_id", matchIds)
+        : Promise.resolve({ data: null, error: null }),
+      matchIds.length > 0
+        ? svc
+            .from("matches")
+            .select("id, is_published")
+            .in("id", matchIds)
+            .eq("status", "cancelled")
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    if (matchIds.length > 0) {
+      const otherPlayerIds = (matchPlayersRes.data ?? []).map((mp) => mp.player_id);
       if (otherPlayerIds.length > 0) {
         await broadcastOrganizerIntervention(sessionId, "match_cancelled", otherPlayerIds);
       }
 
       // Audit: log a 'cancelled' event for each match the removal actually
-      // tore down. The RPC returns EVERY match the player was pulled from, but
-      // only those that fell below 4 players were cancelled (status='cancelled');
-      // matches that survived the removal are not cancellations and must not be
-      // logged as such. Filter to the truly-cancelled rows so the trail answers
-      // "who kicked this on-deck match?" — this is the organizer-remove path that
-      // PR #22 left un-audited (the Bri/Veejay/Stelle/Alvin incident). The RPC
-      // soft-cancels, so the row + FK survive; logging after is safe.
+      // tore down. The RPC returns only matches that fell below 4 players and
+      // recalculates `is_published` here so the trail answers "who kicked this
+      // on-deck match?" — this is the organizer-remove path that PR #22 left
+      // un-audited (the Bri/Veejay/Stelle/Alvin incident). The RPC soft-cancels,
+      // so the row + FK survive; logging after is safe.
       // Best-effort — logMatchEvent never throws.
-      const { data: cancelledRows } = await svc
-        .from("matches")
-        .select("id, is_published")
-        .in("id", matchIds)
-        .eq("status", "cancelled");
-
+      const cancelledRows = cancelledRowsRes.data;
       if (cancelledRows && cancelledRows.length > 0) {
         // Only unpublished drafts use the "draft was cancelled" card line.
         // Kicking someone off a published on-deck match is a different path.
         cancelledDraft = cancelledRows.some((r) => !r.is_published);
-        const actor = await getActorContext(user.id);
         for (const row of cancelledRows) {
           await logMatchEvent({
             matchId: row.id,
@@ -609,10 +609,6 @@ export async function removePlayerFromQueue(
       .update({ is_paused: false, paused_at: null })
       .eq("session_id", sessionId)
       .eq("player_id", playerId);
-    const [actor, target] = await Promise.all([
-      getActorContext(user.id),
-      getActorContext(playerId),
-    ]);
     await emitOrganizerNotice({
       sessionId,
       kind: "player_checked_out",

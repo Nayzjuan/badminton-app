@@ -2448,167 +2448,77 @@ function gamesAheadOf(player: ScoredPlayer, poolMinGames: number): number {
   return Math.max(0, player.games_played - poolMinGames);
 }
 
-export function findFresherFour(
-  pool: ScoredPlayer[],
-  served: MatchProposal,
-  args: {
-    partnershipCounts: Map<string, number>;
-    overlapMap: Map<string, number>;
-    recentRosters: string[][];
-    opponentCounts: Map<string, number>;
-    rejectedRosters: string[][];
-    lastOpponents: LastOpponents;
-    lastPartners: LastPartners;
-    waitSlackMinutes?: number;
-    flags?: PairRuleFlags;
-  },
-  diagnostics?: FresherFourDiagnostics
-): MatchProposal | null {
-  if (pool.length < 4) return null;
-  const anchor = pool[0];
-  const servedFour = [...served.teamA, ...served.teamB];
-  const servedIdSet = new Set(servedFour.map((p) => p.player_id));
+// ─────────────────────────────────────────────────────────────
+// Shared replacement-four search internals (O2)
+// ─────────────────────────────────────────────────────────────
+// findFresherFour / findLessRepeatedFour / findLeastRematchFour all run the
+// same candidate setup and C(n,3) triple enumeration, then differ only in
+// their guards and ranking. Keep the universal steps here; keep every
+// mode-specific predicate/ranking in the caller via preDraftFilter/onSeated.
+// Because callers own those callbacks, the sweep must stay byte-for-byte
+// output-identical — pinned by tests/unit/four-search-equivalence.test.ts
+// against the golden fixture generated from the pre-refactor implementation.
 
-  const poolMinGames = pool.reduce(
-    (min, p) => (p.isPulled ? min : Math.min(min, p.games_played)),
-    Infinity
-  );
-  const baselineGames = Number.isFinite(poolMinGames) ? poolMinGames : 0;
+type FourSearchContext = {
+  anchor: ScoredPlayer;
+  served: MatchProposal;
+  servedIds: string[];
+  servedIdSet: Set<string>;
+  servedCompanions: ScoredPlayer[];
+  servedRedZone: ScoredPlayer[];
+  baselineGames: number;
+  servedGamesAhead: number;
+  candidates: ScoredPlayer[];
+  activeRosters: string[][];
+  rejectedRosters: string[][];
+  scoreById: Map<string, number>;
+  partnershipCounts: Map<string, number>;
+  opponentCounts: Map<string, number>;
+  lastOpponents: LastOpponents;
+  lastPartners: LastPartners;
+};
 
-  const candidates = pool
-    .slice(1)
-    .filter(
-      (c) =>
-        (args.partnershipCounts.get(pairKey(anchor.player_id, c.player_id)) ?? 0) <
-        MAX_PARTNERSHIP_REPEATS
-    )
-    .filter((c) => Math.abs(c.skill_level_int - anchor.skill_level_int) <= SKILL_VARIANCE_MAX);
+type FourSearchCandidate = {
+  triple: ScoredPlayer[];
+  four: ScoredPlayer[];
+  fourIds: string[];
+  fairness: number;
+};
 
-  const n = candidates.length;
-  if (n < 3) return null;
+type SeatedFour = FourSearchCandidate & {
+  draft: SnakeDraftResult;
+  staleness: number;
+};
 
-  const activeRosters = args.recentRosters.slice(0, getEffectiveLookback(n + 1));
-  const servedCompanions = servedFour.filter((p) => p.player_id !== anchor.player_id);
-  const servedRedZone = servedFour.filter((p) => isRedZonePlayer(p));
-  const servedGamesAhead = servedCompanions.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0);
-  const servedOverlap = servedCompanions.reduce(
-    (s, p) => s + (args.overlapMap.get(p.player_id) ?? 0),
-    0
-  );
-  const servedWait = servedCompanions.reduce((s, p) => s + (p.wait_minutes ?? 0), 0);
-  const servedStaleness = countConsecutiveOpponentRepeats(served, args.lastOpponents);
-  const slack = args.waitSlackMinutes ?? FRESHNESS_WAIT_SLACK_MINUTES;
-
-  const scored = scoreCandidates(
-    candidates,
-    args.overlapMap,
-    Number.isFinite(poolMinGames) ? poolMinGames : undefined
-  );
-  const scoreById = new Map(scored.map((s) => [s.candidate.player_id, s.score]));
-
-  let best: { proposal: MatchProposal; cost: number } | null = null;
-
-  for (let i = 0; i < n - 2; i++) {
-    for (let j = i + 1; j < n - 1; j++) {
-      for (let k = j + 1; k < n; k++) {
-        if (diagnostics) diagnostics.triplesEnumerated++;
-        const triple = [candidates[i], candidates[j], candidates[k]];
-        const four = [anchor, ...triple];
-        if (triple.filter((c) => c.isPulled).length > 1) continue;
-        if (!isGroupValid(four, SKILL_VARIANCE_MAX)) continue;
-
-        const fourIds = four.map((p) => p.player_id);
-        const fourIdSet = new Set(fourIds);
-        if (fourIds.every((id) => servedIdSet.has(id))) continue;
-        if (!servedRedZone.every((p) => fourIdSet.has(p.player_id))) continue;
-        if (triple.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0) > servedGamesAhead) {
-          continue;
-        }
-        if (
-          triple.reduce((s, p) => s + (args.overlapMap.get(p.player_id) ?? 0), 0) > servedOverlap
-        ) {
-          continue;
-        }
-        if (triple.reduce((s, p) => s + (p.wait_minutes ?? 0), 0) < servedWait - slack) {
-          continue;
-        }
-        if (isDiversityViolation(fourIds, activeRosters)) continue;
-        if (isBackToBackRepeat(fourIds, args.lastOpponents, args.lastPartners)) continue;
-        if (isRejectedRoster(fourIds, args.rejectedRosters)) continue;
-        if (
-          args.flags?.noImmediateRematch &&
-          hasImmediateRematch(fourIds, args.lastOpponents, args.lastPartners)
-        ) {
-          continue;
-        }
-
-        if (diagnostics) diagnostics.snakeDraftCalls++;
-        const draft = snakeDraft(
-          four,
-          args.partnershipCounts,
-          MAX_PARTNERSHIP_REPEATS,
-          args.opponentCounts,
-          MAX_OPPONENT_REPEATS,
-          args.lastOpponents,
-          args.lastPartners
-        );
-        if (!draft || draft.usedCapOverride) continue;
-
-        const staleness = countConsecutiveOpponentRepeats(draft, args.lastOpponents);
-        if (staleness > servedStaleness) continue;
-
-        const fairness =
-          (scoreById.get(triple[0].player_id) ?? 0) +
-          (scoreById.get(triple[1].player_id) ?? 0) +
-          (scoreById.get(triple[2].player_id) ?? 0);
-        const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
-        if (!best || cost < best.cost) {
-          best = {
-            proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
-            cost,
-          };
-        }
-      }
-    }
-  }
-
-  return best?.proposal ?? null;
-}
-
-export function findLessRepeatedFour(
-  pool: ScoredPlayer[],
-  served: MatchProposal,
-  args: {
-    partnershipCounts: Map<string, number>;
-    overlapMap: Map<string, number>;
-    recentRosters: string[][];
-    opponentCounts: Map<string, number>;
-    rejectedRosters: string[][];
-    lastOpponents: LastOpponents;
-    lastPartners: LastPartners;
-    flags?: PairRuleFlags;
-  }
-): MatchProposal | null {
-  if (pool.length < 4) return null;
-  const flags = args.flags ?? PAIR_RULE_FLAGS_OFF;
-  const anchor = pool[0];
-  const servedFour = [...served.teamA, ...served.teamB];
+function buildFourSearchContext(args: {
+  pool: ScoredPlayer[];
+  served: MatchProposal;
+  partnershipCounts: Map<string, number>;
+  overlapMap: Map<string, number>;
+  recentRosters: string[][];
+  opponentCounts: Map<string, number>;
+  rejectedRosters: string[][];
+  lastOpponents: LastOpponents;
+  lastPartners: LastPartners;
+  prefilterAnchorRematch: boolean;
+}): FourSearchContext | null {
+  if (args.pool.length < 4) return null;
+  const anchor = args.pool[0];
+  const servedFour = [...args.served.teamA, ...args.served.teamB];
   const servedIds = servedFour.map((p) => p.player_id);
   const servedIdSet = new Set(servedIds);
-  const servedOverCap = countOverCapPairs(servedIds, args.partnershipCounts, args.opponentCounts);
-  if (servedOverCap === 0) return null;
 
-  const poolMinGames = pool.reduce(
+  const poolMinGames = args.pool.reduce(
     (min, p) => (p.isPulled ? min : Math.min(min, p.games_played)),
     Infinity
   );
   const baselineGames = Number.isFinite(poolMinGames) ? poolMinGames : 0;
+
   const servedCompanions = servedFour.filter((p) => p.player_id !== anchor.player_id);
   const servedGamesAhead = servedCompanions.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0);
   const servedRedZone = servedFour.filter((p) => isRedZonePlayer(p));
-  const servedStaleness = countConsecutiveOpponentRepeats(served, args.lastOpponents);
 
-  const candidates = pool
+  const candidates = args.pool
     .slice(1)
     .filter(
       (c) =>
@@ -2618,7 +2528,7 @@ export function findLessRepeatedFour(
     .filter((c) => Math.abs(c.skill_level_int - anchor.skill_level_int) <= SKILL_VARIANCE_MAX)
     .filter(
       (c) =>
-        !flags.noImmediateRematch ||
+        !args.prefilterAnchorRematch ||
         !isImmediateRematchPair(
           anchor.player_id,
           c.player_id,
@@ -2637,68 +2547,252 @@ export function findLessRepeatedFour(
   );
   const scoreById = new Map(scored.map((s) => [s.candidate.player_id, s.score]));
 
-  let best: { proposal: MatchProposal; overCap: number; cost: number } | null = null;
+  return {
+    anchor,
+    served: args.served,
+    servedIds,
+    servedIdSet,
+    servedCompanions,
+    servedRedZone,
+    baselineGames,
+    servedGamesAhead,
+    candidates,
+    activeRosters,
+    rejectedRosters: args.rejectedRosters,
+    scoreById,
+    partnershipCounts: args.partnershipCounts,
+    opponentCounts: args.opponentCounts,
+    lastOpponents: args.lastOpponents,
+    lastPartners: args.lastPartners,
+  };
+}
+
+function forEachSeatableFour(
+  context: FourSearchContext,
+  options: {
+    maxGamesAhead: number;
+    preDraftFilter?: (candidate: FourSearchCandidate) => boolean;
+    diagnostics?: FresherFourDiagnostics;
+  },
+  onSeated: (candidate: SeatedFour) => void
+): void {
+  const {
+    anchor,
+    candidates,
+    servedIdSet,
+    servedRedZone,
+    baselineGames,
+    activeRosters,
+    rejectedRosters,
+    scoreById,
+    partnershipCounts,
+    opponentCounts,
+    lastOpponents,
+    lastPartners,
+  } = context;
+  const n = candidates.length;
 
   for (let i = 0; i < n - 2; i++) {
     for (let j = i + 1; j < n - 1; j++) {
       for (let k = j + 1; k < n; k++) {
+        if (options.diagnostics) options.diagnostics.triplesEnumerated++;
         const triple = [candidates[i], candidates[j], candidates[k]];
         const four = [anchor, ...triple];
         if (triple.filter((c) => c.isPulled).length > 1) continue;
         if (!isGroupValid(four, SKILL_VARIANCE_MAX)) continue;
+
         const fourIds = four.map((p) => p.player_id);
         const fourIdSet = new Set(fourIds);
         if (fourIds.every((id) => servedIdSet.has(id))) continue;
         if (!servedRedZone.every((p) => fourIdSet.has(p.player_id))) continue;
-        if (triple.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0) > servedGamesAhead + 1) {
-          continue;
-        }
-        if (isDiversityViolation(fourIds, activeRosters)) continue;
-        if (isRejectedRoster(fourIds, args.rejectedRosters)) continue;
-        if (flags.noImmediateRematch) {
-          if (hasImmediateRematch(fourIds, args.lastOpponents, args.lastPartners)) continue;
-        } else {
-          if (isBackToBackRepeat(fourIds, args.lastOpponents, args.lastPartners)) continue;
-        }
-
-        const draft = snakeDraft(
-          four,
-          args.partnershipCounts,
-          MAX_PARTNERSHIP_REPEATS,
-          args.opponentCounts,
-          MAX_OPPONENT_REPEATS,
-          args.lastOpponents,
-          args.lastPartners
-        );
-        if (!draft || draft.usedCapOverride) continue;
         if (
-          !flags.noImmediateRematch &&
-          countConsecutiveOpponentRepeats(draft, args.lastOpponents) > servedStaleness
+          triple.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0) > options.maxGamesAhead
         ) {
           continue;
         }
-
-        const overCap = countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts);
-        if (overCap >= servedOverCap) continue;
+        if (isDiversityViolation(fourIds, activeRosters)) continue;
+        if (isRejectedRoster(fourIds, rejectedRosters)) continue;
 
         const fairness =
           (scoreById.get(triple[0].player_id) ?? 0) +
           (scoreById.get(triple[1].player_id) ?? 0) +
           (scoreById.get(triple[2].player_id) ?? 0);
-        const staleness = countConsecutiveOpponentRepeats(draft, args.lastOpponents);
-        const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
-        if (!best || overCap < best.overCap || (overCap === best.overCap && cost < best.cost)) {
-          best = {
-            proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
-            overCap,
-            cost,
-          };
-        }
+        const candidate: FourSearchCandidate = { triple, four, fourIds, fairness };
+        if (options.preDraftFilter && !options.preDraftFilter(candidate)) continue;
+
+        if (options.diagnostics) options.diagnostics.snakeDraftCalls++;
+        const draft = snakeDraft(
+          four,
+          partnershipCounts,
+          MAX_PARTNERSHIP_REPEATS,
+          opponentCounts,
+          MAX_OPPONENT_REPEATS,
+          lastOpponents,
+          lastPartners
+        );
+        if (!draft || draft.usedCapOverride) continue;
+        const staleness = countConsecutiveOpponentRepeats(draft, lastOpponents);
+        onSeated({ ...candidate, draft, staleness });
       }
     }
   }
+}
 
-  return best?.proposal ?? null;
+export function findFresherFour(
+  pool: ScoredPlayer[],
+  served: MatchProposal,
+  args: {
+    partnershipCounts: Map<string, number>;
+    overlapMap: Map<string, number>;
+    recentRosters: string[][];
+    opponentCounts: Map<string, number>;
+    rejectedRosters: string[][];
+    lastOpponents: LastOpponents;
+    lastPartners: LastPartners;
+    waitSlackMinutes?: number;
+    flags?: PairRuleFlags;
+  },
+  diagnostics?: FresherFourDiagnostics
+): MatchProposal | null {
+  const context = buildFourSearchContext({
+    pool,
+    served,
+    partnershipCounts: args.partnershipCounts,
+    overlapMap: args.overlapMap,
+    recentRosters: args.recentRosters,
+    opponentCounts: args.opponentCounts,
+    rejectedRosters: args.rejectedRosters,
+    lastOpponents: args.lastOpponents,
+    lastPartners: args.lastPartners,
+    prefilterAnchorRematch: false,
+  });
+  if (!context) return null;
+
+  const servedOverlap = context.servedCompanions.reduce(
+    (s, p) => s + (args.overlapMap.get(p.player_id) ?? 0),
+    0
+  );
+  const servedWait = context.servedCompanions.reduce((s, p) => s + (p.wait_minutes ?? 0), 0);
+  const servedStaleness = countConsecutiveOpponentRepeats(context.served, args.lastOpponents);
+  const slack = args.waitSlackMinutes ?? FRESHNESS_WAIT_SLACK_MINUTES;
+
+  const best: { current: { proposal: MatchProposal; cost: number } | null } = { current: null };
+  forEachSeatableFour(
+    context,
+    {
+      maxGamesAhead: context.servedGamesAhead,
+      preDraftFilter: (candidate) => {
+        const overlap = candidate.triple.reduce(
+          (s, p) => s + (args.overlapMap.get(p.player_id) ?? 0),
+          0
+        );
+        if (overlap > servedOverlap) return false;
+        const waitSum = candidate.triple.reduce((s, p) => s + (p.wait_minutes ?? 0), 0);
+        if (waitSum < servedWait - slack) return false;
+        if (isBackToBackRepeat(candidate.fourIds, args.lastOpponents, args.lastPartners)) {
+          return false;
+        }
+        if (
+          args.flags?.noImmediateRematch &&
+          hasImmediateRematch(candidate.fourIds, args.lastOpponents, args.lastPartners)
+        ) {
+          return false;
+        }
+        return true;
+      },
+      diagnostics,
+    },
+    ({ draft, staleness, fairness }) => {
+      if (staleness > servedStaleness) return;
+      const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
+      if (!best.current || cost < best.current.cost) {
+        best.current = {
+          proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
+          cost,
+        };
+      }
+    }
+  );
+
+  return best.current?.proposal ?? null;
+}
+
+export function findLessRepeatedFour(
+  pool: ScoredPlayer[],
+  served: MatchProposal,
+  args: {
+    partnershipCounts: Map<string, number>;
+    overlapMap: Map<string, number>;
+    recentRosters: string[][];
+    opponentCounts: Map<string, number>;
+    rejectedRosters: string[][];
+    lastOpponents: LastOpponents;
+    lastPartners: LastPartners;
+    flags?: PairRuleFlags;
+  }
+): MatchProposal | null {
+  if (pool.length < 4) return null;
+  const flags = args.flags ?? PAIR_RULE_FLAGS_OFF;
+  const servedFour = [...served.teamA, ...served.teamB];
+  const servedIds = servedFour.map((p) => p.player_id);
+  const servedOverCap = countOverCapPairs(servedIds, args.partnershipCounts, args.opponentCounts);
+  if (servedOverCap === 0) return null;
+
+  const context = buildFourSearchContext({
+    pool,
+    served,
+    partnershipCounts: args.partnershipCounts,
+    overlapMap: args.overlapMap,
+    recentRosters: args.recentRosters,
+    opponentCounts: args.opponentCounts,
+    rejectedRosters: args.rejectedRosters,
+    lastOpponents: args.lastOpponents,
+    lastPartners: args.lastPartners,
+    prefilterAnchorRematch: flags.noImmediateRematch,
+  });
+  if (!context) return null;
+
+  const servedStaleness = countConsecutiveOpponentRepeats(context.served, args.lastOpponents);
+
+  const best: {
+    current: { proposal: MatchProposal; overCap: number; cost: number } | null;
+  } = { current: null };
+
+  forEachSeatableFour(
+    context,
+    {
+      maxGamesAhead: context.servedGamesAhead + 1,
+      preDraftFilter: (candidate) => {
+        if (flags.noImmediateRematch) {
+          if (hasImmediateRematch(candidate.fourIds, args.lastOpponents, args.lastPartners)) {
+            return false;
+          }
+        } else if (isBackToBackRepeat(candidate.fourIds, args.lastOpponents, args.lastPartners)) {
+          return false;
+        }
+        return true;
+      },
+    },
+    ({ draft, fourIds, fairness, staleness }) => {
+      if (!flags.noImmediateRematch && staleness > servedStaleness) return;
+      const overCap = countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts);
+      if (overCap >= servedOverCap) return;
+      const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
+      if (
+        !best.current ||
+        overCap < best.current.overCap ||
+        (overCap === best.current.overCap && cost < best.current.cost)
+      ) {
+        best.current = {
+          proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
+          overCap,
+          cost,
+        };
+      }
+    }
+  );
+
+  return best.current?.proposal ?? null;
 }
 
 /**
@@ -2727,10 +2821,8 @@ export function findLeastRematchFour(
   }
 ): MatchProposal | null {
   if (pool.length < 4) return null;
-  const anchor = pool[0];
   const servedFour = [...served.teamA, ...served.teamB];
   const servedIds = servedFour.map((p) => p.player_id);
-  const servedIdSet = new Set(servedIds);
   const servedRematchPairs = countImmediateRematchPairs(
     servedIds,
     args.lastOpponents,
@@ -2738,103 +2830,67 @@ export function findLeastRematchFour(
   );
   if (servedRematchPairs === 0) return null;
 
-  const poolMinGames = pool.reduce(
-    (min, p) => (p.isPulled ? min : Math.min(min, p.games_played)),
-    Infinity
-  );
-  const baselineGames = Number.isFinite(poolMinGames) ? poolMinGames : 0;
-  const servedCompanions = servedFour.filter((p) => p.player_id !== anchor.player_id);
-  const servedGamesAhead = servedCompanions.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0);
-  const servedRedZone = servedFour.filter((p) => isRedZonePlayer(p));
-
   // No R1 candidate filter here: this search runs only on the R1-off fallback
   // four, so rematches are allowed — just fewer of them.
-  const candidates = pool
-    .slice(1)
-    .filter(
-      (c) =>
-        (args.partnershipCounts.get(pairKey(anchor.player_id, c.player_id)) ?? 0) <
-        MAX_PARTNERSHIP_REPEATS
-    )
-    .filter((c) => Math.abs(c.skill_level_int - anchor.skill_level_int) <= SKILL_VARIANCE_MAX);
+  const context = buildFourSearchContext({
+    pool,
+    served,
+    partnershipCounts: args.partnershipCounts,
+    overlapMap: args.overlapMap,
+    recentRosters: args.recentRosters,
+    opponentCounts: args.opponentCounts,
+    rejectedRosters: args.rejectedRosters,
+    lastOpponents: args.lastOpponents,
+    lastPartners: args.lastPartners,
+    prefilterAnchorRematch: false,
+  });
+  if (!context) return null;
 
-  const n = candidates.length;
-  if (n < 3) return null;
-  const activeRosters = args.recentRosters.slice(0, getEffectiveLookback(n + 1));
-  const scored = scoreCandidates(
-    candidates,
-    args.overlapMap,
-    Number.isFinite(poolMinGames) ? poolMinGames : undefined
-  );
-  const scoreById = new Map(scored.map((s) => [s.candidate.player_id, s.score]));
+  const best: {
+    current: {
+      proposal: MatchProposal;
+      rematchPairs: number;
+      overCap: number;
+      cost: number;
+    } | null;
+  } = { current: null };
 
-  let best: {
-    proposal: MatchProposal;
-    rematchPairs: number;
-    overCap: number;
-    cost: number;
-  } | null = null;
+  forEachSeatableFour(
+    context,
+    {
+      maxGamesAhead: context.servedGamesAhead,
+      preDraftFilter: (candidate) =>
+        countImmediateRematchPairs(candidate.fourIds, args.lastOpponents, args.lastPartners) <
+        servedRematchPairs,
+    },
+    ({ draft, fourIds, fairness, staleness }) => {
+      const overCap = countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts);
+      const rematchPairs = countImmediateRematchPairs(
+        fourIds,
+        args.lastOpponents,
+        args.lastPartners
+      );
+      const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
 
-  for (let i = 0; i < n - 2; i++) {
-    for (let j = i + 1; j < n - 1; j++) {
-      for (let k = j + 1; k < n; k++) {
-        const triple = [candidates[i], candidates[j], candidates[k]];
-        const four = [anchor, ...triple];
-        if (triple.filter((c) => c.isPulled).length > 1) continue;
-        if (!isGroupValid(four, SKILL_VARIANCE_MAX)) continue;
-        const fourIds = four.map((p) => p.player_id);
-        const fourIdSet = new Set(fourIds);
-        if (fourIds.every((id) => servedIdSet.has(id))) continue;
-        if (!servedRedZone.every((p) => fourIdSet.has(p.player_id))) continue;
-        if (triple.reduce((s, p) => s + gamesAheadOf(p, baselineGames), 0) > servedGamesAhead) {
-          continue;
-        }
-        const rematchPairs = countImmediateRematchPairs(
-          fourIds,
-          args.lastOpponents,
-          args.lastPartners
-        );
-        if (rematchPairs >= servedRematchPairs) continue;
-        if (isDiversityViolation(fourIds, activeRosters)) continue;
-        if (isRejectedRoster(fourIds, args.rejectedRosters)) continue;
-
-        const draft = snakeDraft(
-          four,
-          args.partnershipCounts,
-          MAX_PARTNERSHIP_REPEATS,
-          args.opponentCounts,
-          MAX_OPPONENT_REPEATS,
-          args.lastOpponents,
-          args.lastPartners
-        );
-        if (!draft || draft.usedCapOverride) continue;
-
-        const overCap = countOverCapPairs(fourIds, args.partnershipCounts, args.opponentCounts);
-        const fairness =
-          (scoreById.get(triple[0].player_id) ?? 0) +
-          (scoreById.get(triple[1].player_id) ?? 0) +
-          (scoreById.get(triple[2].player_id) ?? 0);
-        const staleness = countConsecutiveOpponentRepeats(draft, args.lastOpponents);
-        const cost = fairness + CONSECUTIVE_OPPONENT_PENALTY * staleness;
-
-        if (
-          !best ||
-          rematchPairs < best.rematchPairs ||
-          (rematchPairs === best.rematchPairs && overCap < best.overCap) ||
-          (rematchPairs === best.rematchPairs && overCap === best.overCap && cost < best.cost)
-        ) {
-          best = {
-            proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
-            rematchPairs,
-            overCap,
-            cost,
-          };
-        }
+      if (
+        !best.current ||
+        rematchPairs < best.current.rematchPairs ||
+        (rematchPairs === best.current.rematchPairs && overCap < best.current.overCap) ||
+        (rematchPairs === best.current.rematchPairs &&
+          overCap === best.current.overCap &&
+          cost < best.current.cost)
+      ) {
+        best.current = {
+          proposal: { teamA: draft.teamA, teamB: draft.teamB, isMixedLevel: false },
+          rematchPairs,
+          overCap,
+          cost,
+        };
       }
     }
-  }
+  );
 
-  return best?.proposal ?? null;
+  return best.current?.proposal ?? null;
 }
 
 export function runAlgorithmWithFreshness(

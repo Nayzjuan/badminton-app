@@ -1,6 +1,6 @@
 {
   "_version": 2,
-  "_lastExtracted": "2026-08-12T11:54:34.515Z",
+  "_lastExtracted": "2026-12-26T15:18:32.429Z",
   "tables": [
     {
       "name": "profiles",
@@ -60,6 +60,12 @@
           "type": "string",
           "nullable": true,
           "note": "When the duplicate flag was set. null when not flagged."
+        },
+        {
+          "name": "needs_name_confirm",
+          "type": "boolean",
+          "nullable": false,
+          "note": "First-run Google name confirmation. true = provision assigned a unique derived name that the player has not yet kept-or-changed on /rename. Distinct from needs_rename (which forbids keeping collided_name)."
         },
         {
           "name": "created_at",
@@ -153,6 +159,12 @@
           "note": "Infrastructure sessions (the E2E sandbox, staging) that must never appear in a human-facing session list. NOT access control — the row is still readable by id, which is how the e2e suite drives it."
         },
         {
+          "name": "co_organizer_invite_token",
+          "type": "string",
+          "nullable": true,
+          "note": "High-entropy QR admit secret for co-organizers. Distinct from organizer_passcode (typed join) and from the session UUID (player /j/). Column SELECT is revoked from anon/authenticated — only the service role reads it. null on rows minted before the column existed, until an organizer opens the QR (lazy mint)."
+        },
+        {
           "name": "created_at",
           "type": "string",
           "nullable": false,
@@ -191,6 +203,73 @@
         },
         {
           "name": "granted_at",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "name": "session_notifications",
+      "typeName": "SessionNotification",
+      "desc": "session_notifications table (migration 20260818000000)",
+      "columns": [
+        {
+          "name": "id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "kind",
+          "type": "SessionNotificationKind",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "status",
+          "type": "SessionNotificationStatus",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "subject_player_id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "match_id",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "payload",
+          "type": "SessionNotificationPayload",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "resolved_by",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "resolved_at",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "created_at",
           "type": "string",
           "nullable": false,
           "note": ""
@@ -286,6 +365,12 @@
           "type": "boolean",
           "nullable": false,
           "note": "Soft-pause: player stays visible but is excluded from matchmaking."
+        },
+        {
+          "name": "paused_at",
+          "type": "string",
+          "nullable": true,
+          "note": "When the organizer paused this row. Null when not paused."
         },
         {
           "name": "created_at",
@@ -929,6 +1014,98 @@
       ]
     },
     {
+      "name": "queue_status_events",
+      "typeName": "QueueStatusEvent",
+      "desc": "queue_status_events table — append-only audit of every queue_entries.status transition, written by the `trg_log_queue_status_change` DB trigger (migration 20260815000000). Answers \"what changed this player's status, and when?\" for the \"why did <player> disappear from Match Control?\" class of incident. `actor_uid` is best-effort (the request JWT's sub) — NULL for every service-role caller, which is the engine and all server actions, so it is a hint only; correlate `changed_at` with server logs for real attribution. Service-role only (RLS on, no policies).",
+      "columns": [
+        {
+          "name": "id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "player_id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "old_status",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "new_status",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "actor_uid",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "changed_at",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "name": "engine_events",
+      "typeName": "EngineEvent",
+      "desc": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "kind",
+          "type": "EngineEventKind",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "match_id",
+          "type": "string",
+          "nullable": true,
+          "note": ""
+        },
+        {
+          "name": "payload",
+          "type": "EngineEventPayload",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "created_at",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        }
+      ]
+    },
+    {
       "name": "co_organizer_join_attempts",
       "typeName": "CoOrganizerJoinAttempt",
       "desc": "co_organizer_join_attempts table — append-only credential-guessing log used by the rate limiters (service-role only: RLS on, no policies, no grants). Despite the name it now covers two scopes (20260721210000): scope='cojoin'    → keys on `user_id`  (caller is authenticated), subject null scope='reconnect' → keys on `subject`  (normalized display_name being attacked), user_id null — the caller is anonymous and can mint identities freely, so a caller-keyed limit would be worthless. Hence both `user_id` and `subject` are nullable: exactly one is set per row.",
@@ -1008,7 +1185,7 @@
         },
         {
           "name": "reason",
-          "type": "\"duplicate_flag\" | \"organizer_manual\" | \"self_reconnect\" | \"data_fix_merge\"",
+          "type": "| \"duplicate_flag\" | \"organizer_manual\" | \"self_reconnect\" | \"data_fix_merge\" | \"oauth_confirm\" | \"self_chosen\"",
           "nullable": false,
           "note": ""
         },
@@ -1182,6 +1359,12 @@
           "type": "string",
           "nullable": false,
           "note": ""
+        },
+        {
+          "name": "deactivation_kind",
+          "type": "string",
+          "nullable": true,
+          "note": "`'self'` = leaveClub; `'admin'` = removeMember. NULL while active (or after restore)."
         }
       ]
     },
@@ -1222,6 +1405,25 @@
         },
         {
           "name": "achieved_at",
+          "type": "string",
+          "nullable": false,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "name": "leaderboard_refresh_state",
+      "typeName": "LeaderboardRefreshState",
+      "desc": "One-row gate for refresh_alltime_leaderboard() — not queried from the app client.",
+      "columns": [
+        {
+          "name": "id",
+          "type": "boolean",
+          "nullable": false,
+          "note": ""
+        },
+        {
+          "name": "last_refreshed_at",
           "type": "string",
           "nullable": false,
           "note": ""
@@ -1284,6 +1486,12 @@
           "note": "Soft-pause: player stays visible but is excluded from matchmaking."
         },
         {
+          "name": "paused_at",
+          "type": "string",
+          "nullable": true,
+          "note": "When the organizer paused this row. Null when not paused."
+        },
+        {
           "name": "created_at",
           "type": "string",
           "nullable": false,
@@ -1324,7 +1532,7 @@
     {
       "name": "v_queue_full_with_wait_time",
       "typeName": "QueueFullWithWaitTime",
-      "desc": "v_queue_full_with_wait_time view — organizer/player display layer. Includes waiting + drafted + on_deck rows (excludes playing/left). Adds status_priority for sort: on_deck=0, drafted=1, waiting=2.",
+      "desc": "v_queue_full_with_wait_time view — organizer/player display layer. Includes waiting + drafted + on_deck rows (excludes playing/left). Adds status_priority for sort: on_deck=0, drafted=1, waiting=2. `paused_at` is a trailing view column (migration 20260817000000).",
       "columns": [
         {
           "name": "status_priority",
@@ -1755,6 +1963,23 @@
       "note": ""
     },
     {
+      "name": "admit_session_organizer",
+      "returns": "boolean",
+      "args": [
+        {
+          "name": "p_session_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_user_id",
+          "type": "string",
+          "optional": false
+        }
+      ],
+      "note": "Lock a live session and insert session_organizers. Service-role only."
+    },
+    {
       "name": "rejoin_queue",
       "returns": "void",
       "args": [
@@ -1893,6 +2118,40 @@
       "note": ""
     },
     {
+      "name": "queue_status_after_roster_change",
+      "returns": "QueueStatus",
+      "args": [
+        {
+          "name": "p_session_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_player_id",
+          "type": "string",
+          "optional": false
+        }
+      ],
+      "note": "Derives queue_status from physical roster membership: in_progress → playing; unpublished pending → drafted; published pending → on_deck; else waiting. Service-role only."
+    },
+    {
+      "name": "apply_queue_status_after_roster_change",
+      "returns": "void",
+      "args": [
+        {
+          "name": "p_session_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_player_ids",
+          "type": "string[]",
+          "optional": false
+        }
+      ],
+      "note": ""
+    },
+    {
       "name": "count_completed_matches_by_session",
       "returns": "{ session_id: string; cnt: number }[]",
       "args": [
@@ -1932,6 +2191,23 @@
         },
         {
           "name": "p_new_name",
+          "type": "string",
+          "optional": false
+        }
+      ],
+      "note": ""
+    },
+    {
+      "name": "merge_guest_play_into_profile",
+      "returns": "{ success: boolean; error?: \"same_user\" | \"guest_not_found\" | \"keeper_not_found\" | \"guest_is_organizer\"; }",
+      "args": [
+        {
+          "name": "p_guest_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_keeper_id",
           "type": "string",
           "optional": false
         }
@@ -2306,6 +2582,33 @@
       "note": ""
     },
     {
+      "name": "resolve_score_correction",
+      "returns": "{ success: boolean; error?: string; alreadyResolved?: boolean; actorName?: string | null; oldScoreA?: number | null; oldScoreB?: number | null; sessionId?: string; matchId?: string; }",
+      "args": [
+        {
+          "name": "p_notification_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_actor_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_score_a",
+          "type": "number",
+          "optional": false
+        },
+        {
+          "name": "p_score_b",
+          "type": "number",
+          "optional": false
+        }
+      ],
+      "note": ""
+    },
+    {
       "name": "checkout_player_cleanup_drafts",
       "returns": "{ cancelled_match_id: string }[]",
       "args": [
@@ -2380,6 +2683,110 @@
           "name": "p_reverses_event_id",
           "type": "string | null",
           "optional": true
+        }
+      ],
+      "note": ""
+    },
+    {
+      "name": "complete_match_with_score",
+      "returns": "{ success: boolean; status?: string; event_id?: string; seconds_since_start?: number | null; error?: string; }",
+      "args": [
+        {
+          "name": "p_match_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_session_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_score_a",
+          "type": "number",
+          "optional": false
+        },
+        {
+          "name": "p_score_b",
+          "type": "number",
+          "optional": false
+        },
+        {
+          "name": "p_actor_type",
+          "type": "MatchEventActorType",
+          "optional": false
+        },
+        {
+          "name": "p_actor_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_actor_name",
+          "type": "string | null",
+          "optional": false
+        },
+        {
+          "name": "p_via",
+          "type": "\"organizer_end\" | \"player_submit\"",
+          "optional": false
+        }
+      ],
+      "note": ""
+    },
+    {
+      "name": "start_match_on_court",
+      "returns": "{ success: boolean; match_id?: string; event_id?: string; code?: string; error?: string; }",
+      "args": [
+        {
+          "name": "p_match_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_session_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_court_id",
+          "type": "string",
+          "optional": false
+        },
+        {
+          "name": "p_trigger",
+          "type": "\"call_next\" | \"after_score\" | \"after_cancel\"",
+          "optional": false
+        },
+        {
+          "name": "p_actor_type",
+          "type": "MatchEventActorType",
+          "optional": false
+        },
+        {
+          "name": "p_actor_id",
+          "type": "string | null",
+          "optional": false
+        },
+        {
+          "name": "p_actor_name",
+          "type": "string | null",
+          "optional": false
+        },
+        {
+          "name": "p_trigger_match_id",
+          "type": "string | null",
+          "optional": false
+        },
+        {
+          "name": "p_trigger_actor_id",
+          "type": "string | null",
+          "optional": false
+        },
+        {
+          "name": "p_trigger_actor_name",
+          "type": "string | null",
+          "optional": false
         }
       ],
       "note": ""
@@ -2899,6 +3306,11 @@
       "desc": "Soft cap on the number of times two players may face each other as opponents (cross-net) within a single session. Enforced in snakeDraft / rotatedDraft as a PREFERENCE (soft), not a hard block: the engine first tries team splits where no cross-net pair is at this cap. If all splits have at least one capped opponent pair, the cap is relaxed and the best available split is used — preventing stalls. This is a soft cap to avoid conflicts with the hard partnership cap: in small sessions the same players necessarily face each other often. Lowered 3 → 2 (2026-07 diversity pass): the engine now prefers splits where no cross-net pair has already met twice, so a given pair only faces off a third time when the pool genuinely leaves no alternative. Affects round 3+ team-splitting (in round 2 no pair has met more than once, so the cap does not bite — round-2 opponent freshness is driven by OVERLAP_WEIGHT_OPPONENT in deriveOverlapMap instead). Still soft, so small sessions never stall."
     },
     {
+      "name": "MAX_SHARED_GAMES",
+      "value": 2,
+      "desc": "Soft preference on how many committed matches two players may share in a session, either side (partners + opponents). Independent of the two caps above, which keep their current hard/soft behaviour. Enforced as a replacement search after the existing pipeline, never as a hard block."
+    },
+    {
       "name": "OVERLAP_WEIGHT_TEAMMATE",
       "value": 2,
       "desc": "Familiarity weights applied by deriveOverlapMap per prior in-session encounter with the anchor, consumed by scoreCandidates (weight × the overlap multiplier) to push already-encountered players down the candidate order. TEAMMATE (same side) and OPPONENT (cross-net) are now weighted EQUALLY (both 2) — raised from the old 2/1 split as part of the 2026-07 diversity pass so that re-FACING someone from round 1 is avoided as strongly as re-PARTNERING them. This is the primary lever for round-2 opponent diversity: it fires on a single prior meeting (unlike MAX_OPPONENT_REPEATS, which only bites on a 2nd meeting). Soft signal only — reorders candidates, never hard-blocks; skill windows and the partnership cap are enforced separately."
@@ -2924,6 +3336,11 @@
       "desc": "Penalty charged per PLAYER in a proposed foursome who would face, across the net, someone they faced in their immediately-previous game. Counted per player (max 4 per match), exactly mirroring how the complaint is measured. ── Sub-quantum proof (fairness stays strictly dominant) ── The magnitude is bounded BY CONSTRUCTION, not by convention: countConsecutiveOpponentRepeats visits each of the PLAYERS_PER_MATCH seats exactly once and increments at most once per seat, so its range is [0, 4] and the term's ceiling is 4 × 3 = 12. That is: • < GAMES_AHEAD_PENALTY (10_000) by 833× → cannot reorder a candidate who is a game closer to the pool minimum behind one who is a game further away. Games-ahead tiers are never reordered, so no one can be starved. • < one overlap unit (10_000; a single prior encounter with the anchor is already 2 units = 20_000) → cannot reorder across anchor-familiarity. • < GAMES_AHEAD_PENALTY_RED_ZONE (100) and < one Red Zone overlap unit (100) by 8.3×; and because RED_ZONE_SCORE_FLOOR is 1000, substituting a Red Zone candidate for a Normal one moves the group's cost by ≳1000, which 12 can never buy back. A Red Zone or Hard Cap player therefore cannot be benched by this term. The anchor is not a search variable at all (anchor = pool[0]), so the longest-waiting player cannot be displaced by this term under any input. ⚠️ One caller exceeds that ceiling deliberately: buildCombinationGroup scores an UNSPLITTABLE four as MAX_CONSECUTIVE_OPPONENT_REPEATS + 1 = 5 rather than as a real repeat count, so the term reaches 5 × 3 = 15 inside that argmin and the max swing between two triples is 15, not 12. Every bound above still holds at 15 (the tightest, the Red Zone pair, goes from 8.3× to 6.7×) — but quote 15, not 12, when reasoning about that argmin specifically. ── What it CAN reorder ── Only triples with the same games-above-minimum and the same anchor overlap — inside one fairness tier, where the remaining separator is wait time. There its reach is up to 12 summed priority-minutes across the three non-anchor slots, i.e. roughly 4 minutes per displaced seat. That is well inside the guardrail but it is NOT merely \"players who re-queued in the same instant\": at MIN_REST_MINUTES = 18 with staggered court finishes, a 4-minute gap is routine, so this term does bench a slightly-longer-waiting player to avoid an immediate rematch. That trade is the intended behaviour; it is recorded here so the next person to tune it knows the true reach. ── Why 3 and not 60 ── Swept {1,2,3,4,5,6,8,10,12,15,30,60,120,240,600} over the replay harness. EVERY value beats the baseline's 244 repeats, so the win does not depend on this number; the range is 186–201 (33.8%–36.5% vs 44.4%). The best plateau is {2,3,4,5} → 186, degrading above it (6 → 200, 15–240 → 199, 600 → 201). Bigger is worse because a larger term stops being a tie-break and starts pulling a materially lower-priority player in ahead of a higher-priority one to dodge a repeat NOW; that player re-queues off-beat, desynchronising the rotation and producing worse pools later. The signature is visible in the 07/25 replay, where near-identical foursomes jump 4 → 24 once the penalty crosses 5. 3 is the middle of the winning plateau. Treat the exact value as noise-level tuning over five fixed trajectories, and \"any positive sub-quantum value helps\" as the robust finding."
     },
     {
+      "name": "FRESHNESS_WAIT_SLACK_MINUTES",
+      "value": 10,
+      "desc": "Extra waiting minutes the freshness refresh may spend, summed across the three non-anchor seats, when replacing today's four with a fresher one. 10 means the replacement three may have waited 10 minutes less in total than the original three. It is NOT added onto anyone's wait, and it does not move the 20-minute Red Zone threshold. A Red Zone player in today's four cannot be dropped by this search; organizers can still swap anyone."
+    },
+    {
       "name": "CROSS_COURT_REST_FALLBACK_MINUTES",
       "value": 3,
       "desc": "Structural maximum of `countConsecutiveOpponentRepeats` for one foursome: the term is charged once per SEAT, and there are four seats, so no split can score above 4. Two things lean on that ceiling: 1. The sub-quantum proof. 4 × CONSECUTIVE_OPPONENT_PENALTY = 12, which is 833× below GAMES_AHEAD_PENALTY — so the term can only ever reorder candidates already tied on fairness, never promote one across a tier. 2. buildCombinationGroup's null-split score. A four the seater cannot seat at all is scored at this maximum PLUS ONE rather than at 0, so the argmin does not treat \"unsplittable\" as \"perfectly fresh\". Scoring it 0 was a real bug: the search preferred unseatable fours, and the caller's `if (!draft) continue` then discarded the whole skill window. The +1 is what keeps it strictly worse than a real split scoring the full 4 — at exactly 4 the two tie and the argmin's strict `<` keeps the earlier, unsplittable one. 5 × 3 = 15 is still far below the quantum. If the term ever becomes per-PAIR rather than per-seat this must move to 8, and the sub-quantum proof needs re-checking (8 × 3 = 24, still sub-quantum). / export const MAX_CONSECUTIVE_OPPONENT_REPEATS = PLAYERS_PER_MATCH; /** Ceiling on how many team-splits buildCombinationGroup may preview while searching for the group with the fewest consecutive-opponent repeats. Purely a runtime guard: exhausting it is CORRECT but degraded — the search returns the best group found so far, which is never worse than the first-valid group the pre-freshness engine returned. Sized from the real worst case rather than a round number. The search is C(n,3) over the skill-filtered candidate window, so: n = 16 →   560 previews   n = 20 → 1_140 n = 24 → 2_024            n = 30 → 4_060  (the ~30-player session ceiling already documented on buildCombinationGroup) A preview is one snakeDraft (sort 4, build 3 splits, walk the ladder), measured at ~1.4 µs, so 4_060 previews ≈ 5.7 ms — well inside a single on-deck fill and paid at most once per slot. 4_096 therefore covers the largest session the engine claims to support, with headroom. The previous value of 600 was a silent cliff: a 17-candidate window is C(17,3) = 680 and blew it on the FIRST anchor, reverting that slot to baseline behaviour with no signal. Branch-and-bound prunes most of this in practice — the budget only binds under near-total score ties — but when it does bind, DEBUG_MATCHMAKING now says so instead of failing quiet. / export const SPLIT_PREVIEW_BUDGET = 4_096; // ── Cross-Court Diversity Drafting (held drafts) ────────────────────────────── // See CROSS_COURT_DRAFTING_PLAN.md. The engine may pre-build an on-deck \"held\" // draft of 3 waiting players + 1 player still PLAYING on another court, to force // match diversity; the held draft only promotes once the pulled body finishes // and rests one match. /** A held draft becomes promotable this many minutes after its pulled player frees — the rest-timer fallback used when no other match promotes in the meantime. (The primary readiness signal is ≥1 intervening promotion.)"
@@ -2931,7 +3348,12 @@
     {
       "name": "CROSS_COURT_MAX_HOLD_MINUTES",
       "value": 15,
-      "desc": "Hold-age cancel: a held draft whose pulled body is STILL PLAYING after this many minutes is cancelled, returning all three parked waiters to the queue. Why this exists. A held draft seats nobody when it is created — it parks three waiting players until the body's court frees. `anchorBlocksReach` bounds only the ANCHOR's wait, and only at the moment the hold is CREATED; it bounds neither the hold's duration nor the two other seats. Those seats are genuinely unguarded: `scoreAndSortPool` sorts by `priorityScore`, not wait, so a wait-19 / 3-games seat (score −5) sits below a wait-16 / 0-games anchor (score 16) and is held straight past `CRITICAL_WAIT_MINUTES`. Extending the anchor's 17-minute margin to the seats would close that, but once `fetchActivePool`'s rest filter is active every player with ≥1 game has `wait >= MIN_REST_MINUTES` (18) ≥ 17, so all three waiters would have to be zero-games players — which would return the feature to almost never firing. Capping the hold instead bounds the damage for ALL THREE parked players without narrowing which reaches are allowed. Calibration. Measured on production, the soonest court to free at draft time is p50 4.7 min / p90 12.7 / p99 18.1. At 15 the median hold is untouched and only the long tail is cancelled, so the reach rate is essentially preserved. ⚠️ Two things this does NOT promise. Do not describe it as a Red-Zone guarantee on either count. 1. It bounds the HOLD, not the total wait. A seat that entered the hold at 12 minutes can still finish at 27. The strictly correct version cancels on the parked players' actual `wait_minutes` rather than on hold age; that costs a query per held draft and is the follow-up if this reads too loose. 2. It is BEST-EFFORT, evaluated on an event, not on a timer. The cancel lives in `recomputeHeldReadiness`, which is never invoked from the engine loop — its only callers are in match-lifecycle.ts, when a match ends or is cancelled. Both of those sit inside `if (match.court_id)`, so a match with no court does not even count as attention. Until one of those two events fires on a court, a hold outlives this cap indefinitely. That coupling is benign in practice (a court freeing is the same event that makes a hold resolvable at all), but the cap is an upper bound on ATTENTION, not on elapsed time."
+      "desc": "How often the organizer board re-runs recomputeHeldReadiness while a RESTING hold is on screen. Auto-ON already heartbeats via the engine; this is the auto-OFF / quiet-session path, and the 0:00 countdown flip. / export const HELD_READINESS_REFRESH_MS = 15_000; /** Hold-age cancel: a held draft whose pulled body is STILL PLAYING after this many minutes is cancelled, returning all three parked waiters to the queue. Why this exists. A held draft seats nobody when it is created — it parks three waiting players until the body's court frees. `anchorBlocksReach` bounds only the ANCHOR's wait, and only at the moment the hold is CREATED; it bounds neither the hold's duration nor the two other seats. Those seats are genuinely unguarded: `scoreAndSortPool` sorts by `priorityScore`, not wait, so a wait-19 / 3-games seat (score −5) sits below a wait-16 / 0-games anchor (score 16) and is held straight past `CRITICAL_WAIT_MINUTES`. Extending the anchor's 17-minute margin to the seats would close that, but once `fetchActivePool`'s rest filter is active every player with ≥1 game has `wait >= MIN_REST_MINUTES` (18) ≥ 17, so all three waiters would have to be zero-games players — which would return the feature to almost never firing. Capping the hold instead bounds the damage for ALL THREE parked players without narrowing which reaches are allowed. Calibration. Measured on production, the soonest court to free at draft time is p50 4.7 min / p90 12.7 / p99 18.1. At 15 the median hold is untouched and only the long tail is cancelled, so the reach rate is essentially preserved. ⚠️ Two things this does NOT promise. Do not describe it as a Red-Zone guarantee on either count. 1. It bounds the HOLD, not the total wait. A seat that entered the hold at 12 minutes can still finish at 27. The strictly correct version cancels on the parked players' actual `wait_minutes` rather than on hold age; that costs a query per held draft and is the follow-up if this reads too loose. 2. It is BEST-EFFORT, evaluated on an event, not on a timer. The cancel lives in `recomputeHeldReadiness`, whose callers are the two in match-lifecycle.ts (a match ending or being cancelled — both inside `if (match.court_id)`, so a match with no court does not even count as attention) plus the heartbeat in `runEngineInternal`, which fires on every engine run that already sees an unready hold in its pending set. The engine one is much the denser of the two, since queue joins, publishes and clears all reach it — but it sits below the courtCount early-return and inside the is_auto_matchmaking_on gate. So on a quiet session, or one with the engine off or every court closed, a hold still outlives this cap indefinitely: the cap is an upper bound on ATTENTION, not on elapsed time."
+    },
+    {
+      "name": "CROSS_COURT_MAX_UNREADY_HOLDS",
+      "value": 2,
+      "desc": "Hard ceiling on how many UNREADY held drafts a session may hold at once, enforced in `hasFeedableCapacity` at the moment a hold would be created. Why this exists at all. Nothing used to need it: in draft mode every unpublished draft counted against the review-queue cap, holds included, so the cap bounded them for free. That accident had to go — an unready hold cannot be published, so a cap slot spent on one is a slot nothing can free — and its removal left `feedable > held` in hasFeedableCapacity as the only bound. That one scales with the wrong quantity: `feedable` counts published pending matches too, so in draft mode every match the organizer sends to the on-deck queue silently licenses one more hold. With courts busy and a few matches queued, holds could reach five or six, parking three waiting players each. Why 2. A hold parks 3 waiting players for up to CROSS_COURT_MAX_HOLD_MINUTES, so this is really a budget of 6 parked players. One would make the feature single-threaded across a multi-court session; three would park nine, which is most of a typical waiting pool. This bounds the exposure without narrowing a feature whose entire history is never firing at all (0 held drafts in 945 production matches before it was fixed). READY holds are deliberately not counted: they are publishable and promotable, so they are ordinary on-deck inventory, not a reservation."
     },
     {
       "name": "MAX_CONSECUTIVE_GAMES_FOR_PULL",
@@ -2961,7 +3383,7 @@
     {
       "name": "COURT_ALERT_CRITICAL_OFFSET_MINUTES",
       "value": 10,
-      "desc": "ms before a success/info toast auto-dismisses. */ export const TOAST_DISMISS_MS = 5_000; /** ms before an error message auto-dismisses. Longer than TOAST_DISMISS_MS — errors need more read time. */ export const ERROR_AUTO_DISMISS_MS = 8_000; // ── Court timer constants ───────────────────────────────────────────────────── /** Minutes past the time limit that triggers the \"critical\" alert tier (red glow)."
+      "desc": "ms before a success/info toast auto-dismisses. */ export const TOAST_DISMISS_MS = 5_000; /** ms before an error message auto-dismisses. Longer than TOAST_DISMISS_MS — errors need more read time. */ export const ERROR_AUTO_DISMISS_MS = 8_000; /** Soft “still working” copy while a courtside mutation is in flight. */ export const COURTSIDE_ACTION_SLOW_MS = 5_000; /** Hard ceiling on waiting for a courtside server action. Unlocks chrome; does not cancel the POST. See `runCourtsideAction`. / export const COURTSIDE_ACTION_WATCHDOG_MS = 12_000; // ── Court timer constants ───────────────────────────────────────────────────── /** Minutes past the time limit that triggers the \"critical\" alert tier (red glow)."
     },
     {
       "name": "REALTIME_REFETCH_DEBOUNCE_MS",
@@ -2972,6 +3394,11 @@
       "name": "MAX_BADMINTON_SCORE",
       "value": 31,
       "desc": "Maximum valid score in a single badminton game (standard 21-point, but we allow up to 31 for deuce scenarios)."
+    },
+    {
+      "name": "DUPLICATE_ROSTER_WINDOW_MINUTES",
+      "value": 30,
+      "desc": "How far back a manual match looks for an identical roster before asking the organizer to confirm. Sized from the incident this exists for: two completed matches in one session with the same four players, created 10 minutes apart, both by the organizer (the second a 19-second retroactive hand-entry of a game already recorded). The DB has no constraint against that and should not — the same four legitimately do rematch — so this is a confirm, never a block. Wide enough to cover the observed gap with headroom; short enough that a genuine rematch an hour later is silent."
     },
     {
       "name": "RED_ZONE_SKILL_VARIANCE_MAX",
@@ -3002,6 +3429,16 @@
       "name": "ON_DECK_ALERT_THRESHOLD",
       "value": 4,
       "desc": "Queue position at or below which the OnDeckAlert banner is shown."
+    },
+    {
+      "name": "PAUSE_REMIND_MINUTES",
+      "value": 15,
+      "desc": "Organizer reminder interval for a player left paused in Match Control. First notice at 15 minutes, then every 15 minutes after that."
+    },
+    {
+      "name": "CENTER_ALERT_CAP",
+      "value": 5,
+      "desc": "Max centered interrupt cards queued at once; overflow stays inbox-only."
     },
     {
       "name": "DASHBOARD_GRID_SIZE_PX",
@@ -3087,9 +3524,12 @@
       "functions": [
         "clearOnDeckMatch",
         "clearAllUnpublishedDrafts",
+        "clearUnpublishedDraftsAction",
         "reorderOnDeckMatches",
         "publishMatchAction",
-        "publishAllDraftMatchesAction"
+        "publishAllDraftMatchesAction",
+        "refreshHeldReadiness",
+        "unlockHeldDraftReadiness"
       ]
     },
     {
@@ -3110,14 +3550,24 @@
       "file": "matchmaking.ts",
       "functions": [
         "callNextMatch",
+        "refillFreedCourtAfterPromotion",
         "runEngineForSession",
+        "scheduleEngineForSession",
         "promoteOnDeckMatchInternal",
         "recomputeHeldReadiness"
       ]
     },
     {
       "file": "notifications.ts",
-      "functions": ["sendPlayerNotification"]
+      "functions": [
+        "sendPlayerNotification",
+        "listSessionNotifications",
+        "markNotificationRead",
+        "recordPauseReminder",
+        "requestScoreCorrection",
+        "listMyScoreCorrections",
+        "resolveScoreCorrection"
+      ]
     },
     {
       "file": "oauth.ts",
@@ -3137,6 +3587,10 @@
       ]
     },
     {
+      "file": "registration.ts",
+      "functions": ["completeRegistrationJoinAction"]
+    },
+    {
       "file": "rename.ts",
       "functions": ["checkNameAvailable", "renamePlayer"]
     },
@@ -3149,6 +3603,8 @@
       "functions": [
         "createSession",
         "joinAsCoOrganizer",
+        "getOrCreateCoOrganizerInvite",
+        "redeemCoOrganizerInvite",
         "toggleAutoMatchmaking",
         "updateSessionSettings",
         "applyDraftCapOverride",
@@ -3187,6 +3643,10 @@
       "payloadType": ""
     },
     {
+      "event": "drafts_published",
+      "payloadType": ""
+    },
+    {
       "event": "auto_publish_toggled",
       "payloadType": ""
     },
@@ -3195,7 +3655,15 @@
       "payloadType": ""
     },
     {
+      "event": "rematch_deferred",
+      "payloadType": ""
+    },
+    {
       "event": "draft_cap_phase",
+      "payloadType": ""
+    },
+    {
+      "event": "queue_notice",
       "payloadType": ""
     },
     {
@@ -4264,7 +4732,7 @@
       "tables": ["club_invites", "club_members", "clubs"],
       "functions": [],
       "policies": [],
-      "lines": 74
+      "lines": 77
     },
     {
       "file": "20260630000001_sessions_club_id.sql",
@@ -4275,7 +4743,7 @@
       "tables": ["sessions"],
       "functions": [],
       "policies": [],
-      "lines": 63
+      "lines": 66
     },
     {
       "file": "20260630000002_rivalries_partnerships_club_id.sql",
@@ -4286,7 +4754,7 @@
       "tables": ["player_partnerships", "player_rivalries"],
       "functions": ["refresh_cross_session_stats"],
       "policies": [],
-      "lines": 173
+      "lines": 176
     },
     {
       "file": "20260630000003_migrate_identity_club_members.sql",
@@ -4297,7 +4765,7 @@
       "tables": [],
       "functions": ["migrate_player_identity"],
       "policies": [],
-      "lines": 147
+      "lines": 150
     },
     {
       "file": "20260701000000_lookup_active_session_club_slug.sql",
@@ -4610,7 +5078,7 @@
       "tables": [],
       "functions": ["club_member_deactivate", "club_member_set_role"],
       "policies": [],
-      "lines": 139
+      "lines": 165
     },
     {
       "file": "20260702000009_rename_legacy_club_to_chillax.sql",
@@ -5173,15 +5641,223 @@
       "functions": ["clear_on_deck_match_atomic"],
       "policies": [],
       "lines": 141
+    },
+    {
+      "file": "20260812100000_refresh_cross_session_stats_absolute_rebuild.sql",
+      "date": "2026-08-12",
+      "ts": "20260812100000",
+      "title": "refresh_cross_session_stats: guard-and-add -> absolute rebuild",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["refresh_cross_session_stats"],
+      "policies": [],
+      "lines": 344
+    },
+    {
+      "file": "20260815000000_queue_status_audit.sql",
+      "date": "2026-08-15",
+      "ts": "20260815000000",
+      "title": "Queue status audit trail",
+      "kinds": ["index", "rls", "rpc", "table", "trigger"],
+      "tables": ["queue_status_events"],
+      "functions": ["log_queue_status_change"],
+      "policies": [],
+      "lines": 78
+    },
+    {
+      "file": "20260816000000_publish_never_touches_an_unready_held_draft.sql",
+      "date": "2026-08-16",
+      "ts": "20260816000000",
+      "title": "publish_match / publish_all_drafts: never publish an UNREADY held draft",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["publish_all_drafts", "publish_match"],
+      "policies": [],
+      "lines": 250
+    },
+    {
+      "file": "20260817000000_queue_leave_notices.sql",
+      "date": "2026-08-17",
+      "ts": "20260817000000",
+      "title": "queue_leave_notices",
+      "kinds": ["column", "rpc", "view"],
+      "tables": ["queue_entries"],
+      "functions": ["checkout_player_cleanup_drafts"],
+      "policies": [],
+      "lines": 128
+    },
+    {
+      "file": "20260818000000_session_notifications.sql",
+      "date": "2026-08-18",
+      "ts": "20260818000000",
+      "title": "session_notifications",
+      "kinds": ["index", "policy", "rls", "rpc", "table"],
+      "tables": ["session_notifications"],
+      "functions": ["resolve_score_correction"],
+      "policies": ["session_notifications_player_select_own"],
+      "lines": 168
+    },
+    {
+      "file": "20260818120000_lock_queue_status_events_grants.sql",
+      "date": "2026-08-18",
+      "ts": "20260818120000",
+      "title": "queue_status_events: state the audit table's privileges instead of",
+      "kinds": ["rls", "table"],
+      "tables": ["produced"],
+      "functions": [],
+      "policies": [],
+      "lines": 81
+    },
+    {
+      "file": "20260820000000_wrapped_reads_the_ledger_as_of_this_session.sql",
+      "date": "2026-08-20",
+      "ts": "20260820000000",
+      "title": "compute_session_wrapped: read the ledgers AS OF this session, not as of now",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["compute_session_wrapped"],
+      "policies": [],
+      "lines": 323
+    },
+    {
+      "file": "20260821000000_prior_sessions_exclude_hidden.sql",
+      "date": "2026-08-21",
+      "ts": "20260821000000",
+      "title": "20260821000000_prior_sessions_exclude_hidden.sql",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["compute_session_wrapped"],
+      "policies": [],
+      "lines": 230
+    },
+    {
+      "file": "20260913000000_oauth_name_confirm.sql",
+      "date": "2026-09-13",
+      "ts": "20260913000000",
+      "title": "Google first-run name confirmation + self-serve rename",
+      "kinds": ["column", "index", "rpc"],
+      "tables": ["player_renames", "profiles"],
+      "functions": [
+        "merge_guest_play_into_profile",
+        "migrate_player_identity",
+        "rename_player_identity"
+      ],
+      "policies": [],
+      "lines": 665
+    },
+    {
+      "file": "20260915120000_join_queue_session_lock_and_idempotent.sql",
+      "date": "2026-09-15",
+      "ts": "20260915120000",
+      "title": "join_queue: session lock + retry-idempotent actions",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["join_queue"],
+      "policies": [],
+      "lines": 137
+    },
+    {
+      "file": "20260918000000_co_organizer_invite_token.sql",
+      "date": "2026-09-18",
+      "ts": "20260918000000",
+      "title": "Co-organizer invite token (QR admit, distinct from player /j/ and",
+      "kinds": ["column", "index", "rpc"],
+      "tables": ["sessions"],
+      "functions": ["admit_session_organizer"],
+      "policies": [],
+      "lines": 72
+    },
+    {
+      "file": "20260918000001_lock_admit_session_organizer_grants.sql",
+      "date": "2026-09-18",
+      "ts": "20260918000001",
+      "title": "Lock admit_session_organizer EXECUTE to service_role.",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["under"],
+      "policies": [],
+      "lines": 39
+    },
+    {
+      "file": "20260920000000_queue_status_follows_roster.sql",
+      "date": "2026-09-20",
+      "ts": "20260920000000",
+      "title": "Queue status follows physical roster truth",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": [
+        "apply_queue_status_after_roster_change",
+        "queue_status_after_roster_change",
+        "requeue_finished_players",
+        "swap_active_from_ondeck",
+        "swap_match_players",
+        "swap_player_in_active_match",
+        "swap_player_in_match",
+        "undo_swap_active_from_ondeck"
+      ],
+      "policies": [],
+      "lines": 591
+    },
+    {
+      "file": "20261004000000_score_and_start_actor_logging.sql",
+      "date": "2026-10-04",
+      "ts": "20261004000000",
+      "title": "Score + start actor logging",
+      "kinds": ["rpc"],
+      "tables": ["match_events"],
+      "functions": ["complete_match_with_score", "revert_match_to_active", "start_match_on_court"],
+      "policies": [],
+      "lines": 418
+    },
+    {
+      "file": "20261018000000_fix_record_rebuild_ledgers.sql",
+      "date": "2026-10-18",
+      "ts": "20261018000000",
+      "title": "fix_record_swap_player: stop partnership deltas; rebuild ledgers",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["fix_record_swap_player"],
+      "policies": [],
+      "lines": 161
+    },
+    {
+      "file": "20261105000000_migrate_identity_reconnect_fkeys.sql",
+      "date": "2026-11-05",
+      "ts": "20261105000000",
+      "title": "migrate_player_identity: reconnect must not 23503 / 23505",
+      "kinds": ["rpc"],
+      "tables": [],
+      "functions": ["migrate_player_identity"],
+      "policies": [],
+      "lines": 300
+    },
+    {
+      "file": "20261223000000_engine_events.sql",
+      "date": "2026-12-23",
+      "ts": "20261223000000",
+      "title": "engine_events: durable trial log for the matchmaking engine",
+      "kinds": ["index", "rls", "table"],
+      "tables": ["engine_events", "would"],
+      "functions": [],
+      "policies": [],
+      "lines": 72
     }
   ],
   "rlsPolicies": [
+    {
+      "table": "club_members",
+      "name": "club_members_select",
+      "cmd": "SELECT",
+      "roles": "public",
+      "using": "((player_id = ( SELECT auth.uid() AS uid)) OR is_club_member(club_id))",
+      "withCheck": null
+    },
     {
       "table": "courts",
       "name": "courts_delete",
       "cmd": "DELETE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -5190,14 +5866,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())"
+      "withCheck": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))"
     },
     {
       "table": "courts",
       "name": "courts_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -5205,7 +5881,7 @@
       "name": "courts_update",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -5213,7 +5889,15 @@
       "name": "identity_migrations_select_own",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "auth.uid() = old_id OR auth.uid() = new_id",
+      "using": "((( SELECT auth.uid() AS uid) = old_id) OR (( SELECT auth.uid() AS uid) = new_id))",
+      "withCheck": null
+    },
+    {
+      "table": "match_events",
+      "name": "match_events_select_organizer",
+      "cmd": "SELECT",
+      "roles": "authenticated",
+      "using": "((EXISTS ( SELECT 1\n   FROM session_organizers so\n  WHERE ((so.session_id = match_events.session_id) AND (so.user_id = ( SELECT auth.uid() AS uid))))) OR (EXISTS ( SELECT 1\n   FROM sessions s\n  WHERE ((s.id = match_events.session_id) AND (s.created_by = ( SELECT auth.uid() AS uid))))))",
       "withCheck": null
     },
     {
@@ -5221,7 +5905,7 @@
       "name": "match_games_delete",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -5230,14 +5914,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))"
+      "withCheck": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))"
     },
     {
       "table": "match_games",
       "name": "match_games_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "true",
+      "using": "has_match_access(match_id)",
       "withCheck": null
     },
     {
@@ -5245,7 +5929,7 @@
       "name": "match_games_update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_games.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_games.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -5253,23 +5937,23 @@
       "name": "match_players_delete",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_players.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
       "table": "match_players",
       "name": "match_players_insert",
       "cmd": "INSERT",
-      "roles": "authenticated",
+      "roles": "public",
       "using": null,
-      "withCheck": "true"
+      "withCheck": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))"
     },
     {
       "table": "match_players",
       "name": "match_players_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "has_match_access(match_id)",
       "withCheck": null
     },
     {
@@ -5277,7 +5961,7 @@
       "name": "match_players_update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM matches m WHERE m.id = match_players.match_id AND is_session_organizer(m.session_id))",
+      "using": "(EXISTS ( SELECT 1\n   FROM matches m\n  WHERE ((m.id = match_players.match_id) AND is_session_organizer(m.session_id))))",
       "withCheck": null
     },
     {
@@ -5294,14 +5978,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())"
+      "withCheck": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))"
     },
     {
       "table": "matches",
       "name": "matches_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "status <> 'pending' OR is_published = true OR is_session_organizer(session_id)",
+      "using": "\nCASE session_access_level(session_id)\n    WHEN 'organizer'::text THEN true\n    WHEN 'member'::text THEN ((status <> 'pending'::match_status) OR (is_published = true))\n    ELSE false\nEND",
       "withCheck": null
     },
     {
@@ -5309,7 +5993,7 @@
       "name": "matches_select_draft_firewall",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "status::text <> 'pending' OR is_published = true OR is_session_organizer(session_id)",
+      "using": "\nCASE session_access_level(session_id)\n    WHEN 'organizer'::text THEN true\n    WHEN 'member'::text THEN ((status <> 'pending'::match_status) OR (is_published = true))\n    ELSE false\nEND",
       "withCheck": null
     },
     {
@@ -5317,7 +6001,7 @@
       "name": "matches_update",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(session_id IN ( SELECT session_organizers.session_id\n   FROM session_organizers\n  WHERE (session_organizers.user_id = ( SELECT auth.uid() AS uid))))",
       "withCheck": null
     },
     {
@@ -5325,7 +6009,7 @@
       "name": "Players can read own partnership data",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5333,7 +6017,7 @@
       "name": "Players can read own rivalry data",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5342,30 +6026,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "id = auth.uid()"
+      "withCheck": "(id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "profiles",
       "name": "profiles_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
-      "withCheck": null
-    },
-    {
-      "table": "profiles",
-      "name": "profiles_update",
-      "cmd": "UPDATE",
-      "roles": "authenticated",
-      "using": "id = auth.uid()",
-      "withCheck": "id = auth.uid()"
-    },
-    {
-      "table": "profiles",
-      "name": "profiles_update_organizer",
-      "cmd": "UPDATE",
-      "roles": "public",
-      "using": "is_any_session_organizer()",
+      "using": "((id = ( SELECT auth.uid() AS uid)) OR can_read_profile(id))",
       "withCheck": null
     },
     {
@@ -5373,15 +6041,15 @@
       "name": "profiles_update_own",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "id = auth.uid()",
-      "withCheck": "id = auth.uid()"
+      "using": "(id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "push_subscriptions",
       "name": "push_subscriptions_delete_own",
       "cmd": "DELETE",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5390,14 +6058,14 @@
       "cmd": "INSERT",
       "roles": "authenticated",
       "using": null,
-      "withCheck": "user_id = auth.uid()"
+      "withCheck": "(user_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "push_subscriptions",
       "name": "push_subscriptions_select_own",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5405,8 +6073,8 @@
       "name": "push_subscriptions_update_own",
       "cmd": "UPDATE",
       "roles": "authenticated",
-      "using": "user_id = auth.uid()",
-      "withCheck": "user_id = auth.uid()"
+      "using": "(user_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(user_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "queue_entries",
@@ -5421,31 +6089,7 @@
       "name": "queue_delete_own",
       "cmd": "DELETE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
-      "withCheck": null
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_insert",
-      "cmd": "INSERT",
-      "roles": "authenticated",
-      "using": null,
-      "withCheck": "player_id = auth.uid()"
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_select",
-      "cmd": "SELECT",
-      "roles": "authenticated",
-      "using": "true",
-      "withCheck": null
-    },
-    {
-      "table": "queue_entries",
-      "name": "queue_entries_update",
-      "cmd": "UPDATE",
-      "roles": "authenticated",
-      "using": "player_id = auth.uid() OR session_id IN (SELECT session_id FROM session_organizers WHERE user_id = auth.uid())",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5454,14 +6098,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "player_id = auth.uid()"
+      "withCheck": "(player_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "queue_entries",
       "name": "queue_select",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -5477,7 +6121,15 @@
       "name": "queue_update_own",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": null
+    },
+    {
+      "table": "session_notifications",
+      "name": "session_notifications_player_select_own",
+      "cmd": "SELECT",
+      "roles": "authenticated",
+      "using": "((kind = 'score_correction'::text) AND (subject_player_id = auth.uid()))",
       "withCheck": null
     },
     {
@@ -5501,7 +6153,7 @@
       "name": "session_organizers_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(session_access_level(session_id) IS NOT NULL)",
       "withCheck": null
     },
     {
@@ -5509,7 +6161,7 @@
       "name": "Organizers can read wrapped stats for their sessions",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "EXISTS (SELECT 1 FROM session_organizers so WHERE so.session_id = session_wrapped_stats.session_id AND so.user_id = auth.uid())",
+      "using": "(EXISTS ( SELECT 1\n   FROM session_organizers so\n  WHERE ((so.session_id = session_wrapped_stats.session_id) AND (so.user_id = ( SELECT auth.uid() AS uid)))))",
       "withCheck": null
     },
     {
@@ -5517,15 +6169,15 @@
       "name": "Players can dismiss their own wrapped intro",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "player_id = auth.uid()",
-      "withCheck": "player_id = auth.uid()"
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": "(player_id = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "session_wrapped_stats",
       "name": "Players can read own wrapped stats",
       "cmd": "SELECT",
       "roles": "public",
-      "using": "player_id = auth.uid()",
+      "using": "(player_id = ( SELECT auth.uid() AS uid))",
       "withCheck": null
     },
     {
@@ -5534,14 +6186,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "auth.role() = 'service_role'"
+      "withCheck": "(( SELECT auth.role() AS role) = 'service_role'::text)"
     },
     {
       "table": "session_wrapped_stats",
       "name": "Service role update",
       "cmd": "UPDATE",
       "roles": "public",
-      "using": "auth.role() = 'service_role'",
+      "using": "(( SELECT auth.role() AS role) = 'service_role'::text)",
       "withCheck": null
     },
     {
@@ -5550,14 +6202,14 @@
       "cmd": "INSERT",
       "roles": "public",
       "using": null,
-      "withCheck": "created_by = auth.uid()"
+      "withCheck": "(created_by = ( SELECT auth.uid() AS uid))"
     },
     {
       "table": "sessions",
       "name": "sessions_select",
       "cmd": "SELECT",
       "roles": "authenticated",
-      "using": "true",
+      "using": "(is_session_organizer(id) OR is_club_member(club_id))",
       "withCheck": null
     },
     {
@@ -5569,58 +6221,135 @@
       "withCheck": "is_session_organizer(id)"
     }
   ],
-  "rlsCapturedAt": "2026-06-05",
+  "rlsCapturedAt": "2026-12-26",
   "coverage": {
     "totals": {
-      "lines": 976,
-      "hit": 861,
-      "pct": 88.2,
-      "files": 14
+      "lines": 3066,
+      "hit": 2831,
+      "pct": 92.3,
+      "files": 47
     },
     "dirs": [
       {
         "dir": "src/app/actions",
-        "lines": 183,
-        "hit": 162,
-        "files": 2,
-        "pct": 88.5
+        "lines": 772,
+        "hit": 664,
+        "files": 10,
+        "pct": 86
       },
       {
         "dir": "src/hooks",
-        "lines": 605,
-        "hit": 573,
-        "files": 10,
-        "pct": 94.7
+        "lines": 1468,
+        "hit": 1395,
+        "files": 22,
+        "pct": 95
       },
       {
         "dir": "src/lib",
-        "lines": 188,
-        "hit": 126,
-        "files": 2,
-        "pct": 67
+        "lines": 826,
+        "hit": 772,
+        "files": 15,
+        "pct": 93.5
       }
     ],
     "files": [
       {
+        "file": "src/app/actions/clubs.ts",
+        "lines": 154,
+        "hit": 123,
+        "pct": 79.9,
+        "fnPct": 100
+      },
+      {
+        "file": "src/app/actions/courts.ts",
+        "lines": 25,
+        "hit": 25,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
         "file": "src/app/actions/fix-player-record.ts",
-        "lines": 41,
-        "hit": 40,
+        "lines": 42,
+        "hit": 41,
         "pct": 97.6,
         "fnPct": 75
       },
       {
+        "file": "src/app/actions/h2h.ts",
+        "lines": 14,
+        "hit": 14,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/app/actions/history.ts",
+        "lines": 36,
+        "hit": 36,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
         "file": "src/app/actions/matchmaking.ts",
-        "lines": 142,
-        "hit": 122,
-        "pct": 85.9,
-        "fnPct": 92.9
+        "lines": 410,
+        "hit": 335,
+        "pct": 81.7,
+        "fnPct": 79.5
+      },
+      {
+        "file": "src/app/actions/oauth.ts",
+        "lines": 20,
+        "hit": 20,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/app/actions/rename.ts",
+        "lines": 43,
+        "hit": 42,
+        "pct": 97.7,
+        "fnPct": 100
+      },
+      {
+        "file": "src/app/actions/upcoming-match.ts",
+        "lines": 9,
+        "hit": 9,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/app/actions/wrapped.ts",
+        "lines": 19,
+        "hit": 19,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-auth-recovery-refetch.ts",
+        "lines": 9,
+        "hit": 9,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-club-slug.ts",
+        "lines": 5,
+        "hit": 5,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-edit-match.ts",
+        "lines": 93,
+        "hit": 93,
+        "pct": 100,
+        "fnPct": 100
       },
       {
         "file": "src/hooks/use-enriched-matches.ts",
-        "lines": 42,
-        "hit": 36,
-        "pct": 85.7,
-        "fnPct": 90
+        "lines": 55,
+        "hit": 51,
+        "pct": 92.7,
+        "fnPct": 100
       },
       {
         "file": "src/hooks/use-fix-record.ts",
@@ -5631,66 +6360,178 @@
       },
       {
         "file": "src/hooks/use-leaderboard.ts",
-        "lines": 111,
-        "hit": 105,
-        "pct": 94.6,
-        "fnPct": 87
+        "lines": 175,
+        "hit": 157,
+        "pct": 89.7,
+        "fnPct": 80.6
+      },
+      {
+        "file": "src/hooks/use-live-match-swap.ts",
+        "lines": 54,
+        "hit": 51,
+        "pct": 94.4,
+        "fnPct": 100
       },
       {
         "file": "src/hooks/use-match-alerts.ts",
-        "lines": 75,
-        "hit": 74,
-        "pct": 98.7,
-        "fnPct": 92.3
+        "lines": 81,
+        "hit": 80,
+        "pct": 98.8,
+        "fnPct": 93.3
       },
       {
         "file": "src/hooks/use-match-history.ts",
-        "lines": 36,
-        "hit": 36,
+        "lines": 59,
+        "hit": 59,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-organizer-alerts.ts",
+        "lines": 88,
+        "hit": 87,
+        "pct": 98.9,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-organizer-courts.ts",
+        "lines": 46,
+        "hit": 46,
         "pct": 100,
         "fnPct": 100
       },
       {
         "file": "src/hooks/use-organizer-dashboard.ts",
-        "lines": 92,
-        "hit": 79,
-        "pct": 85.9,
-        "fnPct": 86.7
+        "lines": 234,
+        "hit": 212,
+        "pct": 90.6,
+        "fnPct": 90.9
       },
       {
-        "file": "src/hooks/use-player-match.ts",
-        "lines": 65,
-        "hit": 64,
-        "pct": 98.5,
-        "fnPct": 91.7
+        "file": "src/hooks/use-organizer-queue.ts",
+        "lines": 73,
+        "hit": 72,
+        "pct": 98.6,
+        "fnPct": 100
       },
       {
-        "file": "src/hooks/use-queue.ts",
-        "lines": 50,
-        "hit": 48,
-        "pct": 96,
-        "fnPct": 89.5
-      },
-      {
-        "file": "src/hooks/use-score-form.ts",
-        "lines": 21,
-        "hit": 21,
+        "file": "src/hooks/use-pair-counts.ts",
+        "lines": 13,
+        "hit": 13,
         "pct": 100,
         "fnPct": 100
       },
       {
+        "file": "src/hooks/use-player-match.ts",
+        "lines": 100,
+        "hit": 89,
+        "pct": 89,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-queue.ts",
+        "lines": 71,
+        "hit": 63,
+        "pct": 88.7,
+        "fnPct": 89.5
+      },
+      {
+        "file": "src/hooks/use-score-form.ts",
+        "lines": 35,
+        "hit": 35,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-score-input.ts",
+        "lines": 7,
+        "hit": 7,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-session-completed-players.ts",
+        "lines": 49,
+        "hit": 49,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/hooks/use-session-data.ts",
+        "lines": 81,
+        "hit": 80,
+        "pct": 98.8,
+        "fnPct": 95.5
+      },
+      {
         "file": "src/hooks/use-swap-state.ts",
-        "lines": 69,
-        "hit": 66,
-        "pct": 95.7,
-        "fnPct": 94.4
+        "lines": 80,
+        "hit": 77,
+        "pct": 96.3,
+        "fnPct": 95
+      },
+      {
+        "file": "src/hooks/use-visibility-refresh.ts",
+        "lines": 16,
+        "hit": 16,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/client-ip.ts",
+        "lines": 7,
+        "hit": 7,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/leaderboard-refresh.ts",
+        "lines": 5,
+        "hit": 5,
+        "pct": 100,
+        "fnPct": 100
       },
       {
         "file": "src/lib/matchmaking-core.ts",
-        "lines": 184,
-        "hit": 122,
-        "pct": 66.3,
-        "fnPct": 80
+        "lines": 647,
+        "hit": 595,
+        "pct": 92,
+        "fnPct": 96.1
+      },
+      {
+        "file": "src/lib/oauth-provision.ts",
+        "lines": 17,
+        "hit": 17,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/registration-analytics.ts",
+        "lines": 56,
+        "hit": 54,
+        "pct": 96.4,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/rename-gate.ts",
+        "lines": 15,
+        "hit": 15,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/rpc-utils.ts",
+        "lines": 1,
+        "hit": 1,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/safe-next.ts",
+        "lines": 6,
+        "hit": 6,
+        "pct": 100,
+        "fnPct": 100
       },
       {
         "file": "src/lib/score-input.ts",
@@ -5698,50 +6539,71 @@
         "hit": 4,
         "pct": 100,
         "fnPct": 100
+      },
+      {
+        "file": "src/lib/session-notice-write.ts",
+        "lines": 32,
+        "hit": 32,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/trailing-debounce.ts",
+        "lines": 9,
+        "hit": 9,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/utils.ts",
+        "lines": 2,
+        "hit": 2,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/validate.ts",
+        "lines": 4,
+        "hit": 4,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/vip-config.ts",
+        "lines": 5,
+        "hit": 5,
+        "pct": 100,
+        "fnPct": 100
+      },
+      {
+        "file": "src/lib/wrapped-awards.ts",
+        "lines": 16,
+        "hit": 16,
+        "pct": 100,
+        "fnPct": 100
       }
     ]
   },
   "schemaDrift": {
-    "capturedAt": "2026-06-05",
-    "ok": false,
-    "tableColumnDrift": [
-      {
-        "table": "matches",
-        "dbOnly": ["origin"],
-        "codeOnly": [
-          "created_method",
-          "modification_count",
-          "final_classification",
-          "provenance_backfilled",
-          "pulled_player_ids",
-          "pulled_from_match_id",
-          "held_ready_at",
-          "is_held"
-        ]
-      },
-      {
-        "table": "player_partnerships",
-        "dbOnly": [],
-        "codeOnly": ["club_id"]
-      },
-      {
-        "table": "player_rivalries",
-        "dbOnly": [],
-        "codeOnly": ["club_id"]
-      },
-      {
-        "table": "profiles",
-        "dbOnly": [],
-        "codeOnly": ["needs_rename", "collided_name", "flagged_at"]
-      },
-      {
-        "table": "sessions",
-        "dbOnly": [],
-        "codeOnly": ["club_id", "auto_publish", "is_hidden"]
-      }
-    ],
+    "capturedAt": "2026-12-26",
+    "ok": true,
+    "tableColumnDrift": [],
     "columnNullabilityDrift": [],
     "columnNullabilityExpected": [
+      {
+        "table": "matches",
+        "column": "is_held",
+        "db": "NULL",
+        "code": "non-null",
+        "reason": "GENERATED from held_ready_at. Postgres marks it nullable; the app type is non-null boolean."
+      },
+      {
+        "table": "matches",
+        "column": "final_classification",
+        "db": "NULL",
+        "code": "non-null",
+        "reason": "GENERATED from created_method + modification_count. Postgres marks it nullable; the app enum is always defined once the row exists."
+      },
       {
         "table": "session_wrapped_stats",
         "column": "point_diff",
@@ -5751,36 +6613,27 @@
       }
     ],
     "functions": {
-      "dbOnly": ["elevate_to_organizer"],
+      "dbOnly": [],
       "dbOnlyExpected": [
-        "_fix_record_partnership_delta",
+        "_player_name",
+        "club_pin_lookup_read",
+        "club_pin_lookup_record_and_check",
+        "club_pin_lookup_reset",
+        "elevate_to_organizer",
         "handle_new_session",
         "handle_new_user",
-        "is_any_session_organizer",
+        "has_match_access",
+        "is_club_member",
+        "is_match_club_member",
+        "is_session_club_member",
         "is_session_organizer",
+        "log_queue_status_change",
+        "realtime_topic_session_id",
+        "session_access_level",
         "set_updated_at",
         "touch_push_subscription_updated_at"
       ],
-      "codeOnly": [
-        "auth_attempt_mark_succeeded",
-        "auto_publish_match",
-        "can_read_profile",
-        "club_member_deactivate",
-        "club_member_set_role",
-        "cojoin_record_and_check",
-        "count_completed_matches_by_session",
-        "create_held_cross_court_match",
-        "get_leaderboard_months",
-        "get_monthly_leaderboard",
-        "get_primary_club_slug",
-        "get_session_leaderboard_public",
-        "get_session_player_streaks",
-        "reconnect_record_and_check",
-        "record_match_event",
-        "rename_player_identity",
-        "reorder_on_deck_matches",
-        "requeue_finished_players"
-      ]
+      "codeOnly": []
     },
     "views": {
       "dbOnly": [],
@@ -5788,15 +6641,7 @@
     },
     "tables": {
       "dbOnly": [],
-      "codeOnly": [
-        "club_invites",
-        "club_members",
-        "club_milestones",
-        "clubs",
-        "co_organizer_join_attempts",
-        "match_events",
-        "player_renames"
-      ]
+      "codeOnly": []
     }
   },
   "actionDetails": [
@@ -5853,7 +6698,7 @@
     {
       "file": "auth.ts",
       "name": "signInAnonymously",
-      "signature": "signInAnonymously(formData: FormData)",
+      "signature": "signInAnonymously(formData: FormData): Promise<SignInFailure | void>",
       "auth": ["createServiceClient"],
       "tables": ["profiles"],
       "rpcs": [],
@@ -6140,7 +6985,7 @@
       "name": "swapPlayerInActiveMatch",
       "signature": "swapPlayerInActiveMatch( matchId: string, outPlayerId: string, inPlayerId: string, sessionId: string, outPlayerName: string, inPlayerName: string ): Promise<LiveSwapResult>",
       "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
-      "tables": ["match_players"],
+      "tables": ["match_players", "queue_entries"],
       "rpcs": ["swap_player_in_active_match"],
       "broadcasts": ["broadcastOrganizerIntervention"],
       "pushes": true
@@ -6160,7 +7005,7 @@
       "name": "swapActiveFromOnDeck",
       "signature": "swapActiveFromOnDeck( activeMatchId: string, outPlayerId: string, onDeckPlayerId: string, onDeckMatchId: string, fillPlayerId: string, sessionId: string, outPlayerName: string, onDeckPlayerName: string, fillPlayerName: string ): Promise<LiveSwapResult>",
       "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
-      "tables": [],
+      "tables": ["queue_entries"],
       "rpcs": ["swap_active_from_ondeck"],
       "broadcasts": ["broadcastOrganizerIntervention"],
       "pushes": true
@@ -6197,6 +7042,16 @@
     },
     {
       "file": "match-drafts.ts",
+      "name": "clearUnpublishedDraftsAction",
+      "signature": "clearUnpublishedDraftsAction( sessionId: string ): Promise<ClearAllDraftsResult>",
+      "auth": ["createServiceClient"],
+      "tables": ["sessions"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "match-drafts.ts",
       "name": "reorderOnDeckMatches",
       "signature": "reorderOnDeckMatches( sessionId: string, orderedMatchIds: string[] ): Promise<MatchActionResult>",
       "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
@@ -6221,6 +7076,26 @@
       "signature": "publishAllDraftMatchesAction( sessionId: string ): Promise<",
       "auth": [],
       "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "match-drafts.ts",
+      "name": "refreshHeldReadiness",
+      "signature": "refreshHeldReadiness(sessionId: string): Promise<MatchActionResult>",
+      "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
+      "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "match-drafts.ts",
+      "name": "unlockHeldDraftReadiness",
+      "signature": "unlockHeldDraftReadiness( matchId: string, sessionId: string ): Promise<MatchActionResult>",
+      "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
+      "tables": ["matches"],
       "rpcs": [],
       "broadcasts": [],
       "pushes": false
@@ -6288,9 +7163,9 @@
     {
       "file": "match-lifecycle.ts",
       "name": "createManualMatchAction",
-      "signature": "createManualMatchAction( sessionId: string, teamAPlayerIds: string[], teamBPlayerIds: string[] ): Promise<CreateManualMatchResult>",
+      "signature": "createManualMatchAction( sessionId: string, teamAPlayerIds: string[], teamBPlayerIds: string[], confirmDuplicate = false ): Promise<CreateManualMatchResult>",
       "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
-      "tables": ["profiles", "queue_entries"],
+      "tables": ["match_players", "matches", "profiles", "queue_entries"],
       "rpcs": ["create_match_with_players"],
       "broadcasts": [],
       "pushes": true
@@ -6300,7 +7175,17 @@
       "name": "callNextMatch",
       "signature": "callNextMatch( sessionId: string, courtId: string ): Promise<MatchmakingResult>",
       "auth": ["isSessionOrganizer", "createServiceClient"],
-      "tables": ["sessions"],
+      "tables": ["courts", "sessions"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "matchmaking.ts",
+      "name": "refillFreedCourtAfterPromotion",
+      "signature": "refillFreedCourtAfterPromotion( supabase: ReturnType<typeof createServiceClient>, sessionId: string, courtId: string, startedBy: MatchStartAttribution ): Promise<",
+      "auth": [],
+      "tables": [],
       "rpcs": [],
       "broadcasts": [],
       "pushes": false
@@ -6317,11 +7202,21 @@
     },
     {
       "file": "matchmaking.ts",
+      "name": "scheduleEngineForSession",
+      "signature": "scheduleEngineForSession(sessionId: string): Promise<void>",
+      "auth": [],
+      "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "matchmaking.ts",
       "name": "promoteOnDeckMatchInternal",
-      "signature": "promoteOnDeckMatchInternal( supabase: ReturnType<typeof createServiceClient>, sessionId: string, courtId: string ): Promise<MatchmakingResult>",
+      "signature": "promoteOnDeckMatchInternal( supabase: ReturnType<typeof createServiceClient>, sessionId: string, courtId: string, startedBy: MatchStartAttribution ): Promise<MatchmakingResult>",
       "auth": [],
       "tables": ["courts", "match_players", "matches", "profiles", "queue_entries"],
-      "rpcs": ["clear_on_deck_match_atomic"],
+      "rpcs": ["clear_on_deck_match_atomic", "start_match_on_court"],
       "broadcasts": [],
       "pushes": true
     },
@@ -6343,6 +7238,66 @@
       "tables": [],
       "rpcs": [],
       "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "listSessionNotifications",
+      "signature": "listSessionNotifications(sessionId: string): Promise<",
+      "auth": [],
+      "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "markNotificationRead",
+      "signature": "markNotificationRead(notificationId: string): Promise<ActionResult>",
+      "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
+      "tables": ["session_notifications"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "recordPauseReminder",
+      "signature": "recordPauseReminder( sessionId: string, playerId: string, bucket: number, interrupt: boolean ): Promise<ActionResult>",
+      "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
+      "tables": ["queue_entries"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "requestScoreCorrection",
+      "signature": "requestScoreCorrection( matchId: string, teamAScore: number, teamBScore: number ): Promise<ActionResult>",
+      "auth": ["getAuthenticatedUser", "createServiceClient"],
+      "tables": ["match_players", "matches", "profiles"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "listMyScoreCorrections",
+      "signature": "listMyScoreCorrections(sessionId: string): Promise<",
+      "auth": [],
+      "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "notifications.ts",
+      "name": "resolveScoreCorrection",
+      "signature": "resolveScoreCorrection( notificationId: string, teamAScore: number, teamBScore: number ): Promise<ActionResult>",
+      "auth": ["getAuthenticatedUser", "isSessionOrganizer", "createServiceClient"],
+      "tables": ["matches", "session_notifications"],
+      "rpcs": ["resolve_score_correction"],
+      "broadcasts": ["broadcastQueueNotice"],
       "pushes": false
     },
     {
@@ -6446,6 +7401,16 @@
       "pushes": false
     },
     {
+      "file": "registration.ts",
+      "name": "completeRegistrationJoinAction",
+      "signature": "completeRegistrationJoinAction(input:",
+      "auth": [],
+      "tables": [],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
       "file": "rename.ts",
       "name": "checkNameAvailable",
       "signature": "checkNameAvailable(rawName: string): Promise<NameCheckResult>",
@@ -6458,9 +7423,9 @@
     {
       "file": "rename.ts",
       "name": "renamePlayer",
-      "signature": "renamePlayer(rawName: string): Promise<RenameResult>",
+      "signature": "renamePlayer( rawName: string, skillLevel?: SkillLevel ): Promise<RenameResult>",
       "auth": ["getAuthenticatedUser", "createServiceClient"],
-      "tables": [],
+      "tables": ["profiles"],
       "rpcs": ["rename_player_identity"],
       "broadcasts": [],
       "pushes": false
@@ -6500,8 +7465,28 @@
       "name": "joinAsCoOrganizer",
       "signature": "joinAsCoOrganizer(passcode: string): Promise<JoinCoOrganizerResult>",
       "auth": ["createServiceClient"],
-      "tables": ["co_organizer_join_attempts", "session_organizers", "sessions"],
+      "tables": ["co_organizer_join_attempts", "sessions"],
       "rpcs": ["cojoin_record_and_check"],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "sessions.ts",
+      "name": "getOrCreateCoOrganizerInvite",
+      "signature": "getOrCreateCoOrganizerInvite( sessionId: string ): Promise<CoOrganizerInviteResult>",
+      "auth": ["isSessionOrganizer", "createServiceClient"],
+      "tables": ["sessions"],
+      "rpcs": [],
+      "broadcasts": [],
+      "pushes": false
+    },
+    {
+      "file": "sessions.ts",
+      "name": "redeemCoOrganizerInvite",
+      "signature": "redeemCoOrganizerInvite( token: string ): Promise<RedeemCoOrganizerInviteResult>",
+      "auth": ["createServiceClient"],
+      "tables": ["profiles", "sessions"],
+      "rpcs": [],
       "broadcasts": [],
       "pushes": false
     },

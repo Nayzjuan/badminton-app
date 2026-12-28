@@ -1,0 +1,1393 @@
+{
+  "meta": {
+    "description": "Golden master for findFresherFour / findLessRepeatedFour / findLeastRematchFour, generated from the pre-refactor implementation (O2).",
+    "scenarioCount": 179
+  },
+  "scenarios": [
+    {
+      "name": "seed-001",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-002",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-003",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-004",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p5", "p0"],
+        "teamB": ["p6", "p8"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-005",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-006",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-007",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-008",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-009",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-010",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-011",
+      "findFresherFour": { "teamA": ["p7", "p3"], "teamB": ["p2", "p1"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-012",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-013",
+      "findFresherFour": { "teamA": ["p6", "p1"], "teamB": ["p4", "p0"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p6", "p1"],
+        "teamB": ["p4", "p0"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-014",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-015",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-016",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-017",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p1", "p2"],
+        "teamB": ["p0", "p8"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-018",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-019",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-020",
+      "findFresherFour": { "teamA": ["p2", "p3"], "teamB": ["p0", "p8"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p0", "p8"],
+        "teamB": ["p3", "p5"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-021",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p0", "p3"],
+        "teamB": ["p1", "p5"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p0", "p3"],
+        "teamB": ["p1", "p5"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-022",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-023",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-024",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-025",
+      "findFresherFour": { "teamA": ["p1", "p5"], "teamB": ["p2", "p4"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p1", "p5"],
+        "teamB": ["p2", "p4"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-026",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-027",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-028",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-029",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-030",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-031",
+      "findFresherFour": { "teamA": ["p0", "p4"], "teamB": ["p1", "p8"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-032",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-033",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-034",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-035",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-036",
+      "findFresherFour": { "teamA": ["p0", "p8"], "teamB": ["p2", "p4"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": {
+        "teamA": ["p0", "p8"],
+        "teamB": ["p4", "p5"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-037",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-038",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-039",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-040",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p6", "p5"],
+        "teamB": ["p3", "p8"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-041",
+      "findFresherFour": { "teamA": ["p0", "p7"], "teamB": ["p1", "p4"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 3 },
+      "findLessRepeatedFour": {
+        "teamA": ["p0", "p7"],
+        "teamB": ["p1", "p4"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-042",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p3", "p2"],
+        "teamB": ["p0", "p4"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-043",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-044",
+      "findFresherFour": { "teamA": ["p1", "p0"], "teamB": ["p8", "p5"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 3 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-045",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-046",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-047",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-048",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-049",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-050",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-051",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-052",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-053",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-054",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-055",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-056",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-057",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-058",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-059",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-060",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-061",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-062",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-063",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-064",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-065",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-066",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-067",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-068",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-069",
+      "findFresherFour": { "teamA": ["p4", "p6"], "teamB": ["p9", "p0"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": {
+        "teamA": ["p4", "p6"],
+        "teamB": ["p9", "p0"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-070",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-071",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-072",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-073",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-074",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-075",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-076",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-077",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-078",
+      "findFresherFour": { "teamA": ["p1", "p4"], "teamB": ["p0", "p7"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": {
+        "teamA": ["p1", "p4"],
+        "teamB": ["p0", "p7"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p1", "p4"],
+        "teamB": ["p0", "p7"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-079",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-080",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-081",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p5", "p0"],
+        "teamB": ["p8", "p3"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-082",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-083",
+      "findFresherFour": { "teamA": ["p4", "p1"], "teamB": ["p2", "p0"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": {
+        "teamA": ["p4", "p1"],
+        "teamB": ["p2", "p0"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p4", "p1"],
+        "teamB": ["p2", "p0"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-084",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-085",
+      "findFresherFour": { "teamA": ["p2", "p1"], "teamB": ["p0", "p4"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-086",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-087",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-088",
+      "findFresherFour": { "teamA": ["p0", "p8"], "teamB": ["p2", "p7"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": {
+        "teamA": ["p0", "p7"],
+        "teamB": ["p2", "p6"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-089",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-090",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-091",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-092",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p3", "p0"],
+        "teamB": ["p2", "p4"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-093",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-094",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-095",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-096",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-097",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-098",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-099",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-100",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-101",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-102",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p1", "p0"],
+        "teamB": ["p4", "p7"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-103",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-104",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-105",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-106",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-107",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-108",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-109",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-110",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-111",
+      "findFresherFour": { "teamA": ["p3", "p9"], "teamB": ["p2", "p7"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 11 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-112",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p0", "p5"],
+        "teamB": ["p3", "p7"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-113",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-114",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-115",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-116",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-117",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-118",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-119",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-120",
+      "findFresherFour": { "teamA": ["p10", "p2"], "teamB": ["p9", "p3"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-121",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-122",
+      "findFresherFour": { "teamA": ["p0", "p1"], "teamB": ["p4", "p2"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": {
+        "teamA": ["p0", "p1"],
+        "teamB": ["p4", "p2"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-123",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-124",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": {
+        "teamA": ["p4", "p8"],
+        "teamB": ["p5", "p2"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p4", "p8"],
+        "teamB": ["p5", "p2"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-125",
+      "findFresherFour": { "teamA": ["p2", "p3"], "teamB": ["p6", "p1"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 3 },
+      "findLessRepeatedFour": {
+        "teamA": ["p4", "p3"],
+        "teamB": ["p6", "p1"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p4", "p3"],
+        "teamB": ["p6", "p1"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-126",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-127",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-128",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-129",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-130",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-131",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-132",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-133",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-134",
+      "findFresherFour": { "teamA": ["p7", "p3"], "teamB": ["p2", "p6"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 5 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p7", "p3"],
+        "teamB": ["p8", "p2"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-135",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-136",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-137",
+      "findFresherFour": { "teamA": ["p8", "p6"], "teamB": ["p0", "p4"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 12 },
+      "findLessRepeatedFour": {
+        "teamA": ["p3", "p6"],
+        "teamB": ["p8", "p0"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-138",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-139",
+      "findFresherFour": { "teamA": ["p3", "p1"], "teamB": ["p5", "p0"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": {
+        "teamA": ["p3", "p1"],
+        "teamB": ["p5", "p0"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-140",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-141",
+      "findFresherFour": { "teamA": ["p3", "p2"], "teamB": ["p8", "p7"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 84, "snakeDraftCalls": 14 },
+      "findLessRepeatedFour": {
+        "teamA": ["p3", "p7"],
+        "teamB": ["p8", "p6"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": {
+        "teamA": ["p3", "p7"],
+        "teamB": ["p8", "p6"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-142",
+      "findFresherFour": { "teamA": ["p5", "p1"], "teamB": ["p4", "p3"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 35, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": {
+        "teamA": ["p5", "p0"],
+        "teamB": ["p6", "p3"],
+        "isMixedLevel": false
+      },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-143",
+      "findFresherFour": { "teamA": ["p1", "p8"], "teamB": ["p6", "p5"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 56, "snakeDraftCalls": 7 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": {
+        "teamA": ["p1", "p8"],
+        "teamB": ["p6", "p5"],
+        "isMixedLevel": false
+      }
+    },
+    {
+      "name": "seed-144",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-145",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-146",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-147",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-148",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-149",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "seed-150",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-pool-too-small",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-n-less-than-3",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 0, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-all-pulled",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-same-four-only",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-served-without-anchor",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 10, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": { "teamA": ["a", "c"], "teamB": ["b", "f"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-served-duplicate",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": { "teamA": ["a", "e"], "teamB": ["c", "d"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-redzone-served",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["rz", "d"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": { "teamA": ["a", "e"], "teamB": ["rz", "d"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-invalid-skill-group",
+      "findFresherFour": { "teamA": ["a", "b"], "teamB": ["d", "e"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-last-partners-all",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-snake-used-cap-override",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-back-to-back",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["b", "d"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 2 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": { "teamA": ["a", "e"], "teamB": ["b", "d"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-L-games-ahead-plus1",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-L-games-ahead-over",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-F-wait-slack-accepted",
+      "findFresherFour": { "teamA": ["a", "gOk"], "teamB": ["eOk", "fOk"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-F-wait-slack-rejected",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-F-overlap-boundary",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-L-overcap-equal",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["f", "g"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-L-cost-tie",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-M-strict-fewer",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-M-strict-equal",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-M-cost-tie",
+      "findFresherFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 4 },
+      "findLessRepeatedFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false },
+      "findLeastRematchFour": { "teamA": ["a", "g"], "teamB": ["e", "f"], "isMixedLevel": false }
+    },
+    {
+      "name": "crafted-M-no-rematch",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["b", "c"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 3 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-diversity-rejection",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-rejected-roster",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-F-rejected-roster",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 0 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-flags-explicit-off",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["b", "c"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 4, "snakeDraftCalls": 3 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-L-staleness-guard",
+      "findFresherFour": null,
+      "findFresherFourDiagnostics": { "triplesEnumerated": 1, "snakeDraftCalls": 1 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-null-wait-metrics",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["b", "c"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": { "triplesEnumerated": 20, "snakeDraftCalls": 19 },
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    },
+    {
+      "name": "crafted-F-no-diagnostics",
+      "findFresherFour": { "teamA": ["a", "e"], "teamB": ["b", "c"], "isMixedLevel": false },
+      "findFresherFourDiagnostics": null,
+      "findLessRepeatedFour": null,
+      "findLeastRematchFour": null
+    }
+  ]
+}

@@ -86,8 +86,7 @@ import {
   deriveLastSides,
   executeMatch,
   fetchPullablePlayers,
-  hasFeedableCapacity,
-  countUnreadyHeldDrafts,
+  readPendingHoldCapacity,
   executeHeldMatch,
 } from "@/lib/matchmaking-db";
 import { isHeldAwaitingReadiness } from "@/lib/cross-court/derive-held-state";
@@ -1101,9 +1100,10 @@ async function runEngineInternal(
     // Cap line — instead of the ordinary 17-minute reach margin. Red Zone and
     // Hard Cap players are never held (`anchorAllowsEscapeHold`).
     // D4: on sessions with ≤2 open courts at most ONE unready escape hold may
-    // exist, so an escape hold is refused when any unready hold already exists
-    // (fail closed on an unreadable count). hasFeedableCapacity keeps the
-    // global cap of 2 and the spare-feedable-match guard, unchanged.
+    // exist, so an escape hold is refused when any unready hold already exists.
+    // The same pending-match read that feeds capacity also supplies
+    // `unreadyHeld`; an unreadable read fails closed as `no_capacity`. The
+    // global cap of 2 and the spare-feedable-match guard are unchanged.
     //
     // Task 4 shares MATCHMAKING_REMATCH_DEFER: with the flag off this is the
     // previous hold trigger and margin exactly (escapeHold is false).
@@ -1113,7 +1113,7 @@ async function runEngineInternal(
     // otherwise DEFER — and that state is read FRESH here, with the same two
     // queries the deferral below uses. Without this gate an escape hold could
     // be created while a court is free and only the fallback four can fill it
-    // (hasFeedableCapacity only proves one spare pending exists, not that it
+    // (the capacity read only proves one spare pending exists, not that it
     // covers every free court), leaving that court idle until the pulled body
     // finishes — a D1 violation and a regression against the Task 3 tip. Read
     // errors fail toward SERVING the fallback (courtNeedsMatch true), as they
@@ -1177,11 +1177,20 @@ async function runEngineInternal(
     let holdSkipReason: HoldSkipReason | null = null;
     let holdCapacityOk = false;
     if (holdWanted && !bypassGate && holdAnchorAllowed) {
-      holdCapacityOk = await hasFeedableCapacity(supabase, sessionId);
+      // One pending-match read supplies BOTH the capacity ratio and D4's
+      // unreadyHeld count. D4 no longer re-reads pending rows, so capacity and
+      // D4 always decide from the same snapshot; an unreadable read is
+      // no_capacity (fail closed), not a D4 refusal.
+      const capacity = await readPendingHoldCapacity(supabase, sessionId);
+      holdCapacityOk = capacity.hasCapacity;
       if (!holdCapacityOk) holdSkipReason = "no_capacity";
       if (holdCapacityOk && escapeEligible && courtCount <= 2) {
-        const unreadyHolds = await countUnreadyHeldDrafts(supabase, sessionId);
-        if (escapeHoldBlockedByD4({ courtCount, unreadyHolds })) {
+        if (
+          escapeHoldBlockedByD4({
+            courtCount,
+            unreadyHolds: capacity.unreadyHeld,
+          })
+        ) {
           holdCapacityOk = false;
           holdSkipReason = "d4";
         }

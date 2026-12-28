@@ -38,21 +38,32 @@ const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
 type MockResponse = { data?: unknown; error?: { message: string } | null };
 
-function makeBuilder(response: MockResponse) {
+function makeBuilder(response: MockResponse, ops: string[] = []) {
   const b: Record<string, unknown> = {};
   b["single"] = () => Promise.resolve(response);
+  b["maybeSingle"] = () => Promise.resolve(response);
   b["then"] = (res: (v: MockResponse) => unknown, rej: (e: unknown) => unknown) =>
     Promise.resolve(response).then(res, rej);
-  for (const m of ["select", "eq", "update", "in", "neq", "order", "limit"]) {
+  for (const m of ["select", "update", "in", "neq", "order", "limit"]) {
     b[m] = (..._args: unknown[]) => b;
   }
+  b["eq"] = (col: string, val: unknown) => {
+    ops.push(`eq:${col}=${String(val)}`);
+    return b;
+  };
+  b["is"] = (col: string, val: unknown) => {
+    ops.push(`is:${col}=${String(val)}`);
+    return b;
+  };
   return b;
 }
 
 /** Service client whose sessions UPDATE…RETURNING resolves to `sessionRow`. */
 function makeServiceClient(sessionRow: MockResponse) {
+  const ops: string[] = [];
   return {
-    from: vi.fn(() => makeBuilder(sessionRow)),
+    ops,
+    from: vi.fn(() => makeBuilder(sessionRow, ops)),
   };
 }
 
@@ -164,11 +175,62 @@ describe("toggleAutoPublish — server action orchestration", () => {
     expect(scheduleEngineForSession).not.toHaveBeenCalled();
   });
 
+  it("TAP-5b: a rejected draft-clear still resolves (never rejects) and skips the engine", async () => {
+    vi.mocked(createServiceClient).mockReturnValue(
+      makeServiceClient({
+        data: { auto_publish: true, is_auto_matchmaking_on: true },
+        error: null,
+      }) as never
+    );
+    vi.mocked(clearAllUnpublishedDrafts).mockRejectedValue(new Error("clear exploded"));
+
+    const result = await toggleAutoPublish(SESSION_ID, true);
+
+    expect(result).toEqual({ success: false, isOn: true, message: "Failed to clear drafts." });
+    expect(scheduleEngineForSession).not.toHaveBeenCalled();
+  });
+
   it("TAP-6: invalid session id → rejected before any auth/DB work", async () => {
     const result = await toggleAutoPublish("not-a-uuid", true);
 
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/invalid session/i);
     expect(createServerSupabaseClient).not.toHaveBeenCalled();
+  });
+
+  it("TAP-7: a closed session is refused atomically — no broadcast, clear, or engine", async () => {
+    const service = makeServiceClient({ data: null, error: null });
+    vi.mocked(createServiceClient).mockReturnValue(service as never);
+
+    const result = await toggleAutoPublish(SESSION_ID, true);
+
+    expect(result).toEqual({ success: false, isOn: false, message: "This session has ended." });
+    expect(service.ops).toContain("eq:is_active=true");
+    expect(service.ops).toContain("is:ended_at=null");
+    expect(broadcastAutoPublishToggled).not.toHaveBeenCalled();
+    expect(clearAllUnpublishedDrafts).not.toHaveBeenCalled();
+    expect(scheduleEngineForSession).not.toHaveBeenCalled();
+  });
+
+  it("TAP-8: an UPDATE transport throw resolves as a failure (never rejects)", async () => {
+    const rejectingClient = {
+      from: vi.fn(() => {
+        const b: Record<string, unknown> = {};
+        for (const m of ["update", "eq", "is", "select"]) b[m] = () => b;
+        b["maybeSingle"] = () => Promise.reject(new Error("socket hang up"));
+        return b;
+      }),
+    };
+    vi.mocked(createServiceClient).mockReturnValue(rejectingClient as never);
+
+    const result = await toggleAutoPublish(SESSION_ID, true);
+
+    expect(result).toEqual({
+      success: false,
+      isOn: false,
+      message: "Couldn't toggle auto-publish. Please try again.",
+    });
+    expect(clearAllUnpublishedDrafts).not.toHaveBeenCalled();
+    expect(scheduleEngineForSession).not.toHaveBeenCalled();
   });
 });

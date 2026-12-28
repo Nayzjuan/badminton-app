@@ -14,7 +14,8 @@
 //               Cap), not the ordinary 17-minute reach margin
 //   EH-D4-*     at most 1 unready escape hold on sessions with <=2 courts;
 //               global cap 2 unchanged; unreadable count fails closed
-//   EH-COUNT-*  countUnreadyHeldDrafts counts what D4 means
+//   EH-COUNT-*  readPendingHoldCapacity counts what D4 means off the
+//               same rows that compute feedable/held capacity
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +31,7 @@ import {
   type ScoredPlayer,
 } from "@/lib/matchmaking-core";
 import { anchorAllowsEscapeHold, escapeHoldBlockedByD4 } from "@/lib/matchmaking-slots";
-import { countUnreadyHeldDrafts } from "@/lib/matchmaking-db";
+import { readPendingHoldCapacity } from "@/lib/matchmaking-db";
 import type { QueueWithWaitTime } from "@/types/database";
 
 const SESSION_ID = "00000000-0000-4000-8000-000000000010";
@@ -214,7 +215,7 @@ describe("EH-D4: at most 1 unready escape hold on sessions with 2 or fewer court
   });
 });
 
-// ── countUnreadyHeldDrafts ──
+// ── readPendingHoldCapacity ──
 
 function makeCountMock(result: {
   data: { is_held: boolean | null; held_ready_at?: string | null }[] | null;
@@ -224,35 +225,64 @@ function makeCountMock(result: {
   for (const op of ["select", "eq"]) chain[op] = vi.fn(() => chain);
   chain["then"] = (resolve: (v: typeof result) => unknown, reject?: (e: unknown) => unknown) =>
     Promise.resolve(result).then(resolve, reject);
-  return { from: vi.fn(() => chain) } as unknown as Parameters<typeof countUnreadyHeldDrafts>[0];
+  return { from: vi.fn(() => chain) } as unknown as Parameters<typeof readPendingHoldCapacity>[0];
 }
 
-describe("EH-COUNT: countUnreadyHeldDrafts", () => {
+describe("EH-COUNT: readPendingHoldCapacity", () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it("EH-COUNT-1: counts only held drafts with held_ready_at null", async () => {
+  it("EH-COUNT-1: counts only held drafts with held_ready_at null, and refuses capacity at the cap", async () => {
     const client = makeCountMock({
       data: [
         { is_held: false, held_ready_at: null }, // feedable — not a hold
+        { is_held: false, held_ready_at: null },
+        { is_held: false, held_ready_at: null },
+        { is_held: null, held_ready_at: null }, // malformed → feedable semantics (CCT-FEED-7)
         { is_held: true, held_ready_at: null }, // unready hold → 1
         { is_held: true, held_ready_at: "2026-08-16T00:00:00.000Z" }, // READY hold
         { is_held: true, held_ready_at: null }, // unready hold → 2
-        { is_held: null, held_ready_at: null }, // malformed → feedable semantics
       ],
       error: null,
     });
-    expect(await countUnreadyHeldDrafts(client, SESSION_ID)).toBe(2);
+    // feedable 4 > held 3 passes the ratio, but unreadyHeld 2 is at the cap.
+    expect(await readPendingHoldCapacity(client, SESSION_ID)).toEqual({
+      hasCapacity: false,
+      unreadyHeld: 2,
+    });
   });
 
-  it("EH-COUNT-2: a read error returns null (the caller fails closed)", async () => {
+  it("EH-COUNT-1b: capacity passes with one unready hold, and reports that same count for D4", async () => {
+    const client = makeCountMock({
+      data: [
+        { is_held: false, held_ready_at: null },
+        { is_held: false, held_ready_at: null },
+        { is_held: false, held_ready_at: null },
+        { is_held: true, held_ready_at: null }, // unready → D4 sees 1
+        { is_held: true, held_ready_at: "2026-08-16T00:00:00.000Z" }, // READY, not counted
+      ],
+      error: null,
+    });
+    expect(await readPendingHoldCapacity(client, SESSION_ID)).toEqual({
+      hasCapacity: true,
+      unreadyHeld: 1,
+    });
+  });
+
+  it("EH-COUNT-2: a read error fails closed: capacity false and unreadyHeld null", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const client = makeCountMock({ data: null, error: { message: "boom" } });
-    expect(await countUnreadyHeldDrafts(client, SESSION_ID)).toBeNull();
+    expect(await readPendingHoldCapacity(client, SESSION_ID)).toEqual({
+      hasCapacity: false,
+      unreadyHeld: null,
+    });
     expect(warn).toHaveBeenCalled();
   });
 
-  it("EH-COUNT-3: null data on a clean read returns null, not 0", async () => {
+  it("EH-COUNT-3: null data on a clean read fails closed, not unreadyHeld 0", async () => {
     const client = makeCountMock({ data: null, error: null });
-    expect(await countUnreadyHeldDrafts(client, SESSION_ID)).toBeNull();
+    expect(await readPendingHoldCapacity(client, SESSION_ID)).toEqual({
+      hasCapacity: false,
+      unreadyHeld: null,
+    });
   });
 });

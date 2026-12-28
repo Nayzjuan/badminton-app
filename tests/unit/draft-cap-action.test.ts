@@ -82,21 +82,32 @@ const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 type MockResponse = { data?: unknown; error?: { message: string } | null };
 
-function makeBuilder(response: MockResponse) {
+function makeBuilder(response: MockResponse, ops: string[] = []) {
   const b: Record<string, unknown> = {};
   b["single"] = () => Promise.resolve(response);
+  b["maybeSingle"] = () => Promise.resolve(response);
   b["then"] = (res: (v: MockResponse) => unknown, rej: (e: unknown) => unknown) =>
     Promise.resolve(response).then(res, rej);
-  for (const m of ["select", "eq", "update", "in", "neq", "order", "limit"]) {
+  for (const m of ["select", "update", "in", "neq", "order", "limit"]) {
     b[m] = (..._args: unknown[]) => b;
   }
+  b["eq"] = (col: string, val: unknown) => {
+    ops.push(`eq:${col}=${String(val)}`);
+    return b;
+  };
+  b["is"] = (col: string, val: unknown) => {
+    ops.push(`is:${col}=${String(val)}`);
+    return b;
+  };
   return b;
 }
 
 /** Service client whose sessions UPDATE…RETURNING resolves to `sessionRow`. */
 function makeServiceClient(sessionRow: MockResponse) {
+  const ops: string[] = [];
   return {
-    from: vi.fn(() => makeBuilder(sessionRow)),
+    ops,
+    from: vi.fn(() => makeBuilder(sessionRow, ops)),
   };
 }
 
@@ -260,6 +271,20 @@ describe("applyDraftCapOverride — gates run before anything emits", () => {
     expect(result.error).toBe("Couldn't save the draft cap. Please try again.");
     expect(broadcastDraftCapPhase).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("DCA-6d: a closed session (UPDATE matches no active row) → clean error, emit-free", async () => {
+    const client = makeServiceClient({ data: null, error: null });
+    vi.mocked(createServiceClient).mockReturnValue(client as never);
+
+    const result = await applyDraftCapOverride(SESSION_ID, 4, OP_ID);
+
+    expect(result).toEqual({ success: false, error: "This session has ended." });
+    expect(client.ops).toContain("eq:is_active=true");
+    expect(client.ops).toContain("is:ended_at=null");
+    expect(broadcastDraftCapPhase).not.toHaveBeenCalled();
+    expect(clearAllUnpublishedDrafts).not.toHaveBeenCalled();
+    expect(runEngineForSession).not.toHaveBeenCalled();
   });
 });
 

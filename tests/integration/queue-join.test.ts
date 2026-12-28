@@ -19,6 +19,7 @@
 //   L-7  Negative: unauthenticated caller      → rejected
 //   L-8  Happy: checkoutPlayer marks status='left' and removes the
 //              player from any unpublished draft they were in
+//   L-9  Negative: closed session is refused by join_queue (no row written)
 //
 // Isolation: Layer B — truncateTracked() in afterEach.
 // ============================================================
@@ -275,6 +276,28 @@ describe("joinQueueAction — Suite L", () => {
         .single();
       // Cleanup RPC cancels the draft when it falls below 4 players.
       expect(matchAfter?.status).toBe("cancelled");
+    } finally {
+      restore();
+    }
+  });
+
+  // ── L-9: closed session refused inside join_queue ─────────
+  it("L-9: closed session is refused by the join RPC and writes no queue row", async () => {
+    const { session } = await seedSession();
+    const player = await makeProfile({ faker });
+    await serviceClient()
+      .from("sessions")
+      .update({ is_active: false, ended_at: new Date().toISOString() })
+      .eq("id", session.id);
+
+    const restore = mockAuthAs(player.id);
+    try {
+      const result = await joinQueueAction(session.id);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/session has ended/i);
+
+      const entry = await readEntry(session.id, player.id);
+      expect(entry).toBeNull();
     } finally {
       restore();
     }

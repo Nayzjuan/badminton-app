@@ -36,12 +36,13 @@ vi.mock("@/app/actions/matchmaking", () => ({
   scheduleEngineForSession: vi.fn().mockResolvedValue(undefined),
 }));
 
-// joinQueueAction now runs isSessionActive() before any join work (the
-// post-close write guard). Left real it would read sessions.is_active off the
-// SAME ordered service-client mock the join steps consume, stealing the
-// existing-row response and failing every case as "This session has ended."
-// Only that one export is replaced — isSessionOrganizer and getActorContext
-// stay real and are still exercised through the DB mock.
+// joinQueueAction runs isSessionActive() only on the fallback path (the
+// join_queue RPC checks the session row under lock). Left real it would read
+// sessions.is_active off the SAME ordered service-client mock the join steps
+// consume, stealing the existing-row response and failing every case as
+// "This session has ended." Only that one export is replaced —
+// isSessionOrganizer and getActorContext stay real and are still exercised
+// through the DB mock.
 vi.mock("@/app/actions/_shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/actions/_shared")>()),
   isSessionActive: vi.fn(async () => true),
@@ -400,6 +401,23 @@ describe("joinQueueAction — closed-session guard", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/session has ended/i);
     // Only the needs_rename gate ran — no existing-row fetch, no insert.
+    expect(mock.from).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates the RPC's closed-session refusal without a separate session query", async () => {
+    const mock = makeMockClient([]);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(mock as never);
+    mockServiceClient.from = mock.from;
+    mockServiceClient.rpc.mockResolvedValueOnce({
+      data: { success: false, error: "This session has ended." },
+      error: null,
+    });
+
+    const result = await joinQueueAction(SESSION_ID);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/session has ended/i);
+    expect(isSessionActive).not.toHaveBeenCalled();
     expect(mock.from).toHaveBeenCalledTimes(1);
   });
 
