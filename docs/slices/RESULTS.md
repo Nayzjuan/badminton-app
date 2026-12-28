@@ -1,6 +1,6 @@
 # How scoring, history, Wrapped, and leaderboards work
 
-Present-tense description of implemented behaviour. **Schema:** `src/types/database.ts` (`Match`, `MatchGame`, `MatchHistory`, `MatchEvent`, `SessionWrappedStats`, `H2HRecord`). **End / cancel / edit:** `src/app/actions/match-lifecycle.ts`. **Score schema:** `src/lib/schemas/match.ts`. **History:** `src/app/actions/history.ts`. **Wrapped:** `src/app/actions/wrapped.ts`. **Leaderboards:** `src/app/actions/leaderboard.ts`. **H2H:** `src/app/actions/h2h.ts`. **Events:** `src/app/actions/match-events.ts`, `src/lib/match-event-log.ts`. Close-time Wrapped **invoke** is slice 2 (`closeSession`). Court refill after score is slice 5. Index: `docs/FEATURE_MAP.md`.
+Present-tense description of implemented behaviour. **Schema:** `src/types/database.ts` (`Match`, `MatchGame`, `MatchHistory`, `MatchEvent`, `SessionWrappedStats`, `H2HRecord`). **End / cancel / edit:** `src/app/actions/match-lifecycle.ts`. **Score schema:** `src/lib/schemas/match.ts`. **History:** `src/app/actions/history.ts`. **Wrapped:** `src/app/actions/wrapped.ts`. **Leaderboards:** `src/app/actions/leaderboard.ts`. **H2H:** `src/app/actions/h2h.ts`. **Events:** `src/app/actions/match-events.ts`, `src/lib/match-event-log.ts`. **Corrections / requests:** `src/app/actions/notifications.ts`, `src/app/actions/fix-player-record.ts`. Close-time Wrapped **invoke** is slice 2 (`closeSession`). Court refill after score is slice 5. Index: `docs/FEATURE_MAP.md`.
 
 This file does not propose changes. It describes the code on this tree.
 
@@ -24,11 +24,11 @@ flowchart TB
 |---|---|
 | `submitMatchScore` | Roster participant (`match_players`); then `endMatchInternal(..., participantVerified: true)` |
 | `endMatchAction` | Organizer **or** player on the roster; `participantVerified: false` (internal re-checks) |
-| `cancelMatchAction` | Organizer. CAS cancel; restore queue via `partitionCancelRestore`; `logMatchEvent(cancelled)` |
+| `cancelMatchAction` | Organizer. CAS cancel → `logMatchEvent(cancelled)`; restore queue via `partitionCancelRestore`; then the slice-5 promote/refill pipeline + engine scheduling; broadcast `match_cancelled`. |
 
-`endMatchInternal`: fetch match → authorize → status pre-check → RPC → requeue → court pipeline (slice 5) → `shouldRefreshLeaderboard` (30s module debounce) → `refresh_alltime_leaderboard`.
+`endMatchInternal`: fetch match → authorize → status pre-check → `getActorContext` → RPC → fetch roster/requeue → court pipeline (slice 5) → `shouldRefreshLeaderboard()` (per-instance 30s pre-gate) → `refresh_alltime_leaderboard` (global 30s + advisory-lock gate in SQL).
 
-RPC `complete_match_with_score` CAS `in_progress` → `completed`, writes scores, emits `scored` via `record_match_event`. `endMatchInternal` maps `already_scored` / `match_cancelled`. `not_completed` is **not** on that path — it is a score-edit (`updateMatchDetails`) against a match that is no longer completed (`MatchActionCode`).
+RPC `complete_match_with_score` CAS `in_progress` → `completed`, writes scores, emits `scored` via `record_match_event`; `endMatchInternal` maps `already_settled` to `match_cancelled` when cancelled and `already_scored` otherwise. The JS status pre-check handles only `completed`/`cancelled`, so a `pending` match still reaches the RPC and its zero-row CAS is reported as `already_scored` (no score is written). `not_completed` is **not** on that path — it is a score-edit (`updateMatchDetails`) against a match that is no longer completed (`MatchActionCode`, `src/app/actions/_shared.ts`).
 
 ---
 
@@ -36,11 +36,13 @@ RPC `complete_match_with_score` CAS `in_progress` → `completed`, writes scores
 
 | Action | Write | Ledgers |
 |---|---|---|
-| `updateMatchDetails` | Organizer: score edit on `matches` + `score_edit` event, **or** `revert_match_to_active` + `revert` | `refreshLedgersAfterMatchCorrection`: `refresh_cross_session_stats` + debounced all-time; if session already closed, `after(() => compute_session_wrapped)` |
-| `fixPlayerRecord` | Organizer completed-roster swap/flip via `fix_record_swap_player` | RPC rebuilds partnerships/rivalries + leaderboard; closed session → Wrapped recompute |
-| `resolveScoreCorrection` | Organizer via `resolve_score_correction` + `logMatchEvent(score_edit, via: score_correction)` | **Does not** refresh ledgers or Wrapped (unlike `updateMatchDetails`) |
+| `updateMatchDetails` | Organizer: score edit on `matches` (CAS `status = completed`) + `score_edit` event, **or** revert via `revert_match_to_active` (JS fallback if RPC missing) + `revert`; both call `closePendingScoreCorrections` (`resolved` on edit, `superseded` on revert) | `refreshLedgersAfterMatchCorrection`: `refresh_cross_session_stats` + JS-gated all-time RPC; if `sessions.is_active` is false, `after(() => compute_session_wrapped)` (non-fatal) |
+| `fixPlayerRecord` | Organizer completed-roster swap/flip via `fix_record_swap_player`; RPC calls `refresh_cross_session_stats` + `refresh_alltime_leaderboard()` | Closed session → `after(compute_session_wrapped)` (non-fatal) |
+| `resolveScoreCorrection` | Organizer via `resolve_score_correction` (updates match + notification) + best-effort `logMatchEvent(score_edit, via: score_correction)` | **Does not** refresh ledgers, leaderboard, or Wrapped (unlike `updateMatchDetails`) |
 
-Player requests: `requestScoreCorrection` (`notifications.ts`) — participant, active session, `scoreSchema`.
+`updateMatchDetails`'s revert arm does not pre-check `match.status === 'completed'`; `revert_match_to_active` locks by id/session and updates any existing row to `in_progress` without a prior-status guard.
+
+Player requests: `requestScoreCorrection` (`notifications.ts`) — participant, completed match, active session, `scoreSchema`; emits one pending notice per match (duplicate rejected).
 
 ---
 
@@ -48,8 +50,8 @@ Player requests: `requestScoreCorrection` (`notifications.ts`) — participant, 
 
 | Surface | Mechanism |
 |---|---|
-| Organizer tab | `useMatchHistory` — client query on `matches` (`completed` / `cancelled`) + players/courts. **Not** `v_match_history`. |
-| Player | `getMatchHistory` / `getAllSessionsHistory` — service-role `v_match_history`, `playerId === user.id`. |
+| Organizer tab | `useMatchHistory` — browser client, four sequential reads: `matches` (`completed` / `cancelled`) → `match_players` → `profiles` → `courts`, plus `subscribeToMatches` realtime refetch. **Not** `v_match_history`. |
+| Player | `getMatchHistory` / `getAllSessionsHistory` — authenticated + `playerId === user.id`; service-role `v_match_history`; `getAllSessionsHistory` also reads `sessions` on the caller client and `session_wrapped_stats`/`clubs` on the service client (three stages). |
 | Wrapped recap list | `getAllSessionsHistory.wrappedSessionIds` from `session_wrapped_stats` presence |
 
 `getMatchEvents`: authenticated + `isSessionOrganizer`; bound on `match_id_snapshot` **and** `session_id_snapshot`. `getSessionProvenance`: same gates; reads **`matches`** for the session (`status = completed`) — it does not query `match_events`.
@@ -60,9 +62,9 @@ Player requests: `requestScoreCorrection` (`notifications.ts`) — participant, 
 
 Primary compute: `closeSession` (slice 2) — `refresh_cross_session_stats` then `compute_session_wrapped`. Secondary: closed-session score/roster corrections above.
 
-`getWrappedData`: service client; session + `session_wrapped_stats` + profile + `v_match_history`. **No auth gate** (shareable, like TV). `dismissWrappedIntro(playerId)` stamps `intro_dismissed_at` on that `playerId` row — the action does not compare to `user.id`; the user-scoped client + RLS is the gate.
+`getWrappedData`: UUID-validates, then uses the service client to fetch session, `session_wrapped_stats`, profile, and `v_match_history` in parallel. **No auth gate** (shareable, like TV). A missing stats row yields `EMPTY_STATS` with `introDismissed: false`; the root page 404s only when the profile is missing, and the club page also 404s on a session↔club mismatch. `dismissWrappedIntro(sessionId, playerId)` updates only rows matching `session_id`, `player_id`, and `intro_dismissed_at IS NULL`; the action does not compare to `user.id` — the caller-scoped client + RLS own-row update policy (`player_id = auth.uid()`) is the gate. Table-level grants let authenticated users update any column of their own row; the action itself writes only `intro_dismissed_at`. No matching row returns `{ success: true, dismissed: false }`. `WrappedShell` invokes it from Done / Back to Lobby; the intro CTA only hides the overlay locally. Both routes skip the intro when `?recap=1`.
 
-UI: `src/components/wrapped/*`. Routes: `/wrapped/...` and `/c/[slug]/wrapped/...`. Award copy: `src/lib/wrapped-awards.ts`.
+UI: `src/components/wrapped/*`. Routes: `/wrapped/[sessionId]/[playerId]` (public), `/wrapped/preview` (static mockup), and `/c/[clubSlug]/wrapped/[sessionId]/[playerId]` (club-namespaced). Award copy: `src/lib/wrapped-awards.ts`.
 
 ---
 
@@ -74,15 +76,17 @@ UI: `src/components/wrapped/*`. Routes: `/wrapped/...` and `/c/[slug]/wrapped/..
 |---|---|---|---|
 | Session | Public per `sessionId` | RPC `get_session_leaderboard_public` | 1 |
 | All-time | Login + `getMyActiveClubIds` | `v_alltime_leaderboard_mat`; movement `get_alltime_snapshot_before` | 10 |
-| Monthly | Authenticated (RLS RPCs) | `get_monthly_leaderboard` / `get_leaderboard_months` | 8 |
+| Monthly | Authenticated via invoker-rights RLS (no action-level auth gate) | `get_monthly_leaderboard` / `get_leaderboard_months`; optional `clubSlug` → `p_club_id` | 8 |
 
-Session and all-time boards merge streaks via `get_player_streaks`. Monthly does **not** — it sets `win_streak: 0` (the streak RPC is not month-scoped). All-time refresh is the debounce in `leaderboard-refresh.ts`, not a per-click rebuild.
+Session and all-time boards merge streaks via `get_player_streaks`. Monthly does **not** — it sets `win_streak: 0` (the streak RPC is not month-scoped). Session streak failure degrades to 0; all-time streak failure fails the board; all-time snapshot failure only suppresses rank movement. All-time refresh is gated twice: a per-instance 30s pre-check in `shouldRefreshLeaderboard()` (`leaderboard-refresh.ts`) used by end-match, correction, and reconnect callers, and the authoritative global 30s + advisory-xact-lock gate inside `refresh_alltime_leaderboard()`. SQL callers (`fix_record_swap_player`, `compute_session_wrapped`) call the RPC directly and only hit the global gate.
+
+Monthly club scope: `getMonthlyLeaderboard`, `getLeaderboardMonths`, and `getPlayerMonthlyStats` resolve `clubSlug` with `getClubBySlug`; a missing/unknown slug becomes `p_club_id = null`, which the RPC treats as all caller-visible clubs (RLS still applies). Unlike `getAllTimeLeaderboard`, the monthly path has no fail-closed check for an unknown slug.
 
 ---
 
 ## 6. H2H
 
-`getH2HRecord` → RPC `get_h2h_record` with `p_club_id` from the session. Gate: authenticated and session member (organizer or a `queue_entries` row). UI: `H2HStrip` on organizer cards (`useH2H`).
+`getH2HRecord` → RPC `get_h2h_record` with `p_club_id` from the session. Gate: authenticated and session member (organizer or a `queue_entries` row). The RPC runs invoker-rights on the caller's client, so `matches`/`match_players`/`sessions` RLS (`session_access_level`: organizer or active club member) is a second, narrower gate; a queue-entry-only non-club-member passes the action gate but receives an all-zero record (one row of zeros), which `H2HStrip` hides. UI: `H2HStrip` on organizer `SortableCard`s (Drafts and On Deck) via `useH2H`.
 
 ---
 
@@ -101,9 +105,9 @@ rg -l 'getSessionLeaderboard|getAllTimeLeaderboard|get_h2h_record' src tests
 ## 8. Invariants
 
 1. Live scores go through `complete_match_with_score` (CAS). Do not `UPDATE matches` to `completed` from the client.
-2. `already_scored` is success-shaped for the racing second submitter — the desired end state is reached.
-3. All-time matview refresh is debounced (30s) and shared with reconnect.
-4. Wrapped rows exist before `session_closed` claims `wrappedReady` (slice 2). A missing row replays the intro forever; a stale ledger must not claim ready.
+2. For a completed row, a racing second submitter gets `success: false` with `code: already_scored`; clients treat that code as settled because the desired end state is reached. (A `pending` row reaching the RPC is also returned as `already_scored`; see §1.)
+3. All-time matview refresh is globally debounced (30s + advisory-lock gate inside `refresh_alltime_leaderboard`) with a per-instance pre-gate in `leaderboard-refresh.ts`; reconnect shares the JS pre-gate.
+4. `closeSession` (slice 2) computes Wrapped before flipping `is_active`/broadcasting and sets `wrappedReady` only when both `refresh_cross_session_stats` and `compute_session_wrapped` succeed; compute upserts rows only for players with `games_played > 0` and does not delete rows when a recompute drops a player to zero, so readiness is session-wide and a stale row can survive a correction. `renotifySessionClosed` (slice 2) re-emits `wrappedReady = (row count > 0)` without rechecking ledger freshness. A direct visit with no stats row renders the empty recap with the intro, and `dismissWrappedIntro` returns `dismissed: false`; the close watcher's `getPlayerSessionStatus` probe sends a no-row viewer to the lobby when the probe succeeds.
 5. Session leaderboard is shareable; all-time is club-scoped to clubs the caller belongs to.
 6. Organizer history and player history are different queries. Do not “fix” one by pointing it at the other.
 
@@ -113,7 +117,7 @@ rg -l 'getSessionLeaderboard|getAllTimeLeaderboard|get_h2h_record' src tests
 
 | Symbol | This slice | Other slices |
 |---|---|---|
-| `endMatchInternal` court refill | Calls slice 5 | Do not inline promote here |
+| `endMatchInternal` / `cancelMatchAction` court pipeline | Calls slice 5 promote/refill + engine scheduling | Do not inline promote here |
 | `compute_session_wrapped` | Semantics + closed-session recompute | Close invoke is slice 2 |
-| `refresh_alltime_leaderboard` | Debounce + end-match | Reconnect (slice 1) also calls it |
+| `refresh_alltime_leaderboard` | Global 30s advisory-lock gate; JS callers also use `shouldRefreshLeaderboard` | Reconnect (slice 1) also calls it |
 | Queue `games_played` / `waiting` | `requeue_finished_players` | Slice 3 owns join/leave |
