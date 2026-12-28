@@ -2,7 +2,8 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
-vi.mock("next/server", () => ({ after: (cb: () => unknown) => cb() }));
+const afterMock = vi.hoisted(() => vi.fn((cb: () => unknown) => cb()));
+vi.mock("next/server", () => ({ after: afterMock }));
 vi.mock("@/lib/notifications/push-server", () => ({
   pushToPlayers: vi.fn().mockResolvedValue({ sent: 0, errors: 0 }),
 }));
@@ -91,6 +92,10 @@ describe("clearUnpublishedDraftsAction — engine schedule", () => {
     expect(result.success).toBe(true);
     expect(scheduleEngineForSession).toHaveBeenCalledOnce();
     expect(scheduleEngineForSession).toHaveBeenCalledWith(SESSION_ID);
+    expect(
+      afterMock,
+      "organizer_intervention was not scheduled through after()"
+    ).toHaveBeenCalledTimes(1);
   });
 
   it("CUD-2: Auto OFF does not schedule the engine", async () => {
