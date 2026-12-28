@@ -12,6 +12,14 @@ const LEAVE_DRAFT = leaveAlert("Alex", true, "leave:alex-draft");
 const PAUSE_15 = pauseAlert("Alex", 1, "alex");
 const PAUSE_30 = pauseAlert("Alex", 2, "alex");
 
+// Derive pause stamps from this module's clock so server prerender and client
+// hydration both see the same relative ages (15 / 30 / 45 minutes) instead of
+// baking months-old labels into static HTML and drifting at the next bucket.
+const SANDBOX_NOW = Date.now();
+const PAUSED_15M = new Date(SANDBOX_NOW - 15 * 60_000).toISOString();
+const PAUSED_30M = new Date(SANDBOX_NOW - 30 * 60_000).toISOString();
+const PAUSED_45M = new Date(SANDBOX_NOW - 45 * 60_000).toISOString();
+
 const PRESETS: { id: string; label: string; alert: OrganizerAlert; remaining: number }[] = [
   { id: "leave", label: "Player left", alert: LEAVE, remaining: 1 },
   { id: "draft", label: "Left + draft cancelled", alert: LEAVE_DRAFT, remaining: 1 },
@@ -51,9 +59,9 @@ export default function SandboxOrganizerCenterAlertPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-400">Match Control badges:</span>
-          <PausedBadge pausedAt="2026-08-16T11:56:00.000Z" />
-          <PausedBadge pausedAt="2026-08-16T11:44:00.000Z" />
-          <PausedBadge pausedAt="2026-08-16T11:29:00.000Z" />
+          <PausedBadge pausedAt={PAUSED_15M} />
+          <PausedBadge pausedAt={PAUSED_30M} />
+          <PausedBadge pausedAt={PAUSED_45M} />
         </div>
       </div>
       <OrganizerCenterAlert
