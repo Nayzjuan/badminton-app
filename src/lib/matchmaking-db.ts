@@ -673,8 +673,12 @@ export type PullableBody = QueueWithWaitTime & {
 };
 
 // ─────────────────────────────────────────────────────────────
-// hasFeedableCapacity — the courts-stay-fed guard
+// readPendingHoldCapacity / hasFeedableCapacity — the courts-stay-fed guard
 // ─────────────────────────────────────────────────────────────
+// One pending-match read feeds BOTH hold-creation bounds: the feedable/held
+// ratio (capacity) and the unready-hold ceiling (the D4 small-session guard
+// consumes the same `unreadyHeld` count — it must not re-read pending matches).
+//
 // A held draft cannot take a court when it is created: it waits for its pulled
 // body to finish and rest. So it must never be the ONLY thing standing between
 // a freeing court and a match, or that court idles until the next engine tick.
@@ -734,7 +738,17 @@ export type PullableBody = QueueWithWaitTime & {
 // and promotable — ordinary on-deck inventory, not a reservation — so it stays
 // on the `held` side of the ratio (it still seats nobody until promoted) but is
 // not part of the reservation budget.
-export async function hasFeedableCapacity(supabase: DbClient, sessionId: string): Promise<boolean> {
+export type PendingHoldCapacity = {
+  /** feedable > held AND unreadyHeld < CROSS_COURT_MAX_UNREADY_HOLDS */
+  hasCapacity: boolean;
+  /** Held pending rows with held_ready_at null; null when the read failed. */
+  unreadyHeld: number | null;
+};
+
+export async function readPendingHoldCapacity(
+  supabase: DbClient,
+  sessionId: string
+): Promise<PendingHoldCapacity> {
   const { data, error } = await supabase
     .from("matches")
     .select("is_held, held_ready_at")
@@ -745,10 +759,10 @@ export async function hasFeedableCapacity(supabase: DbClient, sessionId: string)
   // the cross-court reach costs a slightly staler match; wrongly authorising it
   // costs an idle court, which is the one thing this gate exists to prevent.
   if (error) {
-    console.warn(`[matchmaking] hasFeedableCapacity: read failed — ${error.message}`);
-    return false;
+    console.warn(`[matchmaking] readPendingHoldCapacity: read failed — ${error.message}`);
+    return { hasCapacity: false, unreadyHeld: null };
   }
-  if (!data) return false;
+  if (!data) return { hasCapacity: false, unreadyHeld: null };
 
   let feedable = 0;
   let held = 0;
@@ -793,39 +807,20 @@ export async function hasFeedableCapacity(supabase: DbClient, sessionId: string)
       if (row.held_ready_at === null) unreadyHeld++;
     } else feedable++;
   }
-  return feedable > held && unreadyHeld < CROSS_COURT_MAX_UNREADY_HOLDS;
+  return {
+    hasCapacity: feedable > held && unreadyHeld < CROSS_COURT_MAX_UNREADY_HOLDS,
+    unreadyHeld,
+  };
 }
 
-// ─────────────────────────────────────────────────────────────
-// countUnreadyHeldDrafts — D4's small-session escape-hold budget
-// ─────────────────────────────────────────────────────────────
-// D4 (Task 4): on sessions with 2 or fewer courts, at most ONE unready escape
-// hold may exist. This reads the current number of unready held drafts so the
-// caller can refuse creation when one is already there. The global cap of
-// CROSS_COURT_MAX_UNREADY_HOLDS (2) stays inside hasFeedableCapacity, which is
-// kept as-is; this helper is only consulted for escape holds on small sessions.
-//
-// Returns null on a failed read so the caller fails CLOSED (an unreadable
-// count must not authorise a reservation).
-export async function countUnreadyHeldDrafts(
-  supabase: DbClient,
-  sessionId: string
-): Promise<number | null> {
-  const { data, error } = await supabase
-    .from("matches")
-    .select("is_held, held_ready_at")
-    .eq("session_id", sessionId)
-    .eq("status", "pending");
-  if (error) {
-    console.warn(`[matchmaking] countUnreadyHeldDrafts: read failed — ${error.message}`);
-    return null;
-  }
-  if (data === null) return null;
-  let unready = 0;
-  for (const row of data) {
-    if (row.is_held === true && row.held_ready_at === null) unready++;
-  }
-  return unready;
+/**
+ * Boolean view of the courts-stay-fed guard. Kept as the public predicate used
+ * by callers/tests; the escape-hold path reads `readPendingHoldCapacity` so the
+ * same pending snapshot also supplies D4's `unreadyHeld` count.
+ */
+export async function hasFeedableCapacity(supabase: DbClient, sessionId: string): Promise<boolean> {
+  const { hasCapacity } = await readPendingHoldCapacity(supabase, sessionId);
+  return hasCapacity;
 }
 
 // ─────────────────────────────────────────────────────────────
