@@ -249,11 +249,14 @@ export async function callNextMatch(
     // 1. Try to promote an existing on-deck match.
     let promoted = await promoteOnDeckMatchInternal(service, sessionId, courtId, startedBy);
     if (promoted.success) {
+      // The start RPC has committed. Clear the claim flag BEFORE awaiting the
+      // refill scheduler: a throw from scheduling must not send `finally` to
+      // release a court that now holds an in_progress match.
+      holdsCourtClaim = false;
       // Refill the on-deck slot we just consumed — only if toggle is ON.
       // runEngineForSession checks is_auto_matchmaking_on before running,
       // preventing draft generation when the organizer has paused auto-matchmaking.
       await scheduleEngineForSession(sessionId);
-      holdsCourtClaim = false;
       return promoted;
     }
     if (promoted.code === "start_logging_missing") return promoted;
@@ -1488,7 +1491,7 @@ export async function promoteOnDeckMatchInternal(
   // the court promotion pipeline until the organizer explicitly publishes.
   const { data: pendingAll, error } = await supabase
     .from("matches")
-    .select("*")
+    .select("id, is_held, held_ready_at, is_mixed_level")
     .eq("session_id", sessionId)
     .eq("status", "pending")
     .eq("is_published", true)

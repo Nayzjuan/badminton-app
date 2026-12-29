@@ -236,8 +236,8 @@ describe("publishMatchAction — held guard", () => {
       },
       // 2. match_players — empty roster skips the left/conflict probes
       { data: [], error: null },
-      // 3. matches update
-      { data: null, error: null },
+      // 3. matches update — the guarded flip returned this row
+      { data: [{ id: MATCH_ID }], error: null },
     ]);
     vi.mocked(createServiceClient).mockReturnValue(svc as never);
 

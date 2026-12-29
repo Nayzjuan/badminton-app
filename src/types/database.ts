@@ -318,11 +318,11 @@ export type Match = {
   started_at: string | null;
   completed_at: string | null;
   // ── Cross-Court Diversity Drafting (held drafts) — migration 20260607000000 ──
-  /** Pulled (still-playing) bodies. `[]` = normal draft; exactly one element = held cross-court draft. */
+  /** Pulled (still-playing) bodies. `[]` = normal draft; exactly one element = held cross-court draft (app write contract). `is_held` itself is generated from any non-empty array. */
   pulled_player_ids: string[];
-  /** The live in_progress match the pulled body is finishing; null for non-held matches or once the source is deleted (ON DELETE SET NULL). */
+  /** Source match the pulled body was playing on at hold creation (source must be in_progress then); remains set after the source completes/cancels so readiness can be derived, and is cleared by ON DELETE SET NULL if the source is deleted. */
   pulled_from_match_id: string | null;
-  /** Stamped when the held draft first becomes promotable; null while Holding/Resting. */
+  /** Stamped when the held draft first becomes ready; null while Holding/Resting. Current writers stamp now; promotion also requires the stamp to be due (<= now). */
   held_ready_at: string | null;
   /** GENERATED ALWAYS AS (cardinality(pulled_player_ids) > 0). Read-only — never write. */
   is_held: boolean;
@@ -1342,9 +1342,11 @@ export type Database = {
       // Organizer-initiated publish. Returns 'SUCCESS' | 'NOT_ORGANIZER' |
       // 'NOT_FOUND' | 'NOT_PENDING' | 'ALREADY_PUBLISHED' | 'HELD_NOT_READY' |
       // 'HAS_LEFT_PLAYERS' | 'CONFLICT'. HELD_NOT_READY (20260816000000) means a
-      // cross-court hold whose pulled body is still on court — retryable on its
-      // own, unlike the two roster codes after it. auto_publish_match has no such
-      // code because the engine only calls it once held_ready_at is stamped.
+      // cross-court hold whose held_ready_at is still null — both HOLDING and
+      // RESTING — retryable on its own, unlike the two roster codes after it. It
+      // checks only the null stamp, not due time (promotion enforces due).
+      // auto_publish_match has no such code because the engine only calls it
+      // once held_ready_at is stamped.
       publish_match: {
         Args: { p_match_id: string; p_session_id: string; p_user_id: string };
         Returns: string;

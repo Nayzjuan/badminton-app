@@ -18,9 +18,17 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
-const afterState = vi.hoisted(() => ({ returns: [] as unknown[] }));
+const afterState = vi.hoisted(() => ({
+  returns: [] as unknown[],
+  callCount: 0,
+  throwOnCall: -1,
+}));
 vi.mock("next/server", () => ({
   after: (cb: () => unknown) => {
+    afterState.callCount += 1;
+    if (afterState.callCount === afterState.throwOnCall) {
+      throw new Error("after context unavailable");
+    }
     const result = cb();
     afterState.returns.push(result);
     return result;
@@ -71,6 +79,8 @@ const ORIGINAL_SHARED = process.env.MATCHMAKING_SHARED_GAMES_PREFERENCE;
 beforeEach(() => {
   vi.clearAllMocks();
   afterState.returns.length = 0;
+  afterState.callCount = 0;
+  afterState.throwOnCall = -1;
   process.env.MATCHMAKING_REMATCH_DEFER = "on";
   process.env.MATCHMAKING_NO_IMMEDIATE_REMATCH = "on";
   delete process.env.MATCHMAKING_LEAST_REMATCH_FALLBACK;
@@ -727,6 +737,80 @@ describe("RD-CALLNEXT: Call Next never defers (bypassGate wiring)", () => {
     expect(broadcastCapSaturation).not.toHaveBeenCalled();
     // Retry promotion found nothing in this fixture → the call fails as before.
     expect(result.success).toBe(false);
+  });
+});
+
+// ── RD-CLAIM-KEEP: a successful Call Next keeps its court claim ──
+
+describe("RD-CLAIM-KEEP: a successful Call Next keeps its court claim", () => {
+  it("does not release the claimed court when scheduling the refill throws", async () => {
+    // Call 1 is promote's post-start COURT_CALL push; call 2 is the refill
+    // schedule awaited after a successful promotion.
+    afterState.throwOnCall = 2;
+    const mock = makeMockClient(
+      [
+        { data: { created_by: "test-user", club_id: "club-1" }, error: null }, // 0 organizer
+        { data: null, error: null }, // 1 organizer session_organizers
+        { data: { id: COURT_A }, error: null }, // 2 court ownership gate
+        { data: [{ id: COURT_A }], error: null }, // 3 claim available → in_use
+        { data: { id: COURT_A }, error: null }, // 4 promote ownership gate
+        {
+          data: [
+            {
+              id: "m-ready",
+              is_held: false,
+              held_ready_at: null,
+              is_mixed_level: false,
+            },
+          ],
+          error: null,
+        }, // 5 pending published
+        {
+          data: [
+            { player_id: "p0", team: "a" },
+            { player_id: "p1", team: "a" },
+            { player_id: "p2", team: "b" },
+            { player_id: "p3", team: "b" },
+          ],
+          error: null,
+        }, // 6 roster
+        { count: 0, data: null, error: null }, // 7 left count
+        { data: [], error: null }, // 8 profiles
+      ],
+      [
+        {
+          data: { success: true, match_id: "m-ready", event_id: "evt-start-1" },
+          error: null,
+        }, // start_match_on_court
+      ]
+    );
+    vi.mocked(createServiceClient).mockReturnValue(mock as never);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } }, error: null }),
+      },
+    } as never);
+
+    await expect(callNextMatch(SESSION_ID, COURT_A)).rejects.toThrow("after context unavailable");
+
+    // The start RPC committed. The claim flag was cleared before the schedule
+    // call, so `finally` does not probe for / release the court: the query list
+    // stops at promote's profiles read.
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "start_match_on_court",
+      expect.objectContaining({ p_match_id: "m-ready", p_court_id: COURT_A })
+    );
+    expect(mock.queriedTables).toEqual([
+      "sessions",
+      "session_organizers",
+      "courts",
+      "courts",
+      "courts",
+      "matches",
+      "match_players",
+      "queue_entries",
+      "profiles",
+    ]);
   });
 });
 
