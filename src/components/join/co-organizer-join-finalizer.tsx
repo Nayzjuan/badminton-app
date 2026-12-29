@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { redeemCoOrganizerInvite } from "@/app/actions/sessions";
 import { Spinner } from "@/components/reconnect-modal";
 import { SignOutButton } from "@/components/sign-out-button";
+import { sessionCoOrgShare } from "@/lib/club-paths";
 
 export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
   const router = useRouter();
@@ -49,13 +50,16 @@ export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
 
   if (error) {
     const signIn = /not authenticated/i.test(error);
-    const terminal = signIn || /invalid or expired|unable to load your profile/i.test(error);
+    const invalid = /invalid or expired/i.test(error);
+    // Only a dead invite earns "ask for a fresh QR"; a signed-out caller just
+    // needs to sign in, and the invite stays valid.
+    const signInHref = `/?next=${encodeURIComponent(sessionCoOrgShare(token))}`;
     return (
       <div className="w-full max-w-sm space-y-4 text-center">
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
-        {!terminal && (
+        {!signIn && !invalid && (
           <button
             type="button"
             onClick={() => {
@@ -69,14 +73,14 @@ export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
             Retry
           </button>
         )}
-        {terminal && (
+        {invalid && (
           <p className="text-xs text-cc-t3">
             Ask the session organizer to share a fresh co-organizer QR code or link.
           </p>
         )}
         <div className="flex flex-col items-center gap-3">
           <Link
-            href="/"
+            href={signIn ? signInHref : "/"}
             className="text-xs font-semibold text-cc-accent-text underline underline-offset-2"
           >
             {signIn ? "Go to sign in" : "Go home"}

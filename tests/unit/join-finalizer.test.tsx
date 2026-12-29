@@ -143,7 +143,24 @@ describe("JoinFinalizer", () => {
     render(<JoinFinalizer clubSlug="chillax" sessionId={SID} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/not signed in/i);
     expect(screen.queryByRole("button", { name: /^retry$/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /go to sign in/i })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /go to sign in/i })).toHaveAttribute(
+      "href",
+      "/?next=" + encodeURIComponent("/j/" + SID)
+    );
+  });
+
+  it("JF-8: an unauthenticated club-only join keeps the club join context through sign-in", async () => {
+    vi.mocked(completeRegistrationJoinAction).mockResolvedValue({
+      success: false,
+      error: "Not signed in.",
+      code: "unauthenticated",
+    });
+    render(<JoinFinalizer clubSlug="chillax" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not signed in/i);
+    expect(screen.getByRole("link", { name: /go to sign in/i })).toHaveAttribute(
+      "href",
+      "/?next=" + encodeURIComponent("/c/chillax/join")
+    );
   });
 
   it("JF-7: a thrown action is retryable and still offers a home exit", async () => {

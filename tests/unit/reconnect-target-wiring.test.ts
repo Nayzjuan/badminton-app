@@ -196,6 +196,24 @@ describe("reconnectPlayer club-scoped lookup fallback", () => {
     });
   });
 
+  it("fails closed on a club-scoped read error (never widens to a global match or migrates)", async () => {
+    vi.mocked(getClubBySlug).mockResolvedValue(CLUB as never);
+    const svc = serviceFor([
+      { data: null, error: { message: "scoped query error" } },
+      { data: [{ id: SECOND, needs_rename: false }], error: null },
+    ]);
+
+    const result = await reconnectPlayer("Alice", "4821", "chillax");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Could not check your account/i);
+    expect(pickReconnectTarget).not.toHaveBeenCalled();
+    expect(svc.rpc).not.toHaveBeenCalledWith(
+      "migrate_player_identity",
+      expect.objectContaining({ p_old_user_id: SECOND })
+    );
+  });
+
   it("refuses the fallback when the global match is flagged or ambiguous", async () => {
     vi.mocked(getClubBySlug).mockResolvedValue(CLUB as never);
     serviceFor([

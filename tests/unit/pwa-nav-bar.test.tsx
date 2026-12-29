@@ -30,6 +30,12 @@ describe("PwaNavBar", () => {
     expect(screen.queryByRole("button", { name: /go home/i })).not.toBeInTheDocument();
   });
 
+  it("PN-4: Home is hidden on / (it would bounce via /play back to /)", () => {
+    state.pathname = "/";
+    render(<PwaNavBar />);
+    expect(screen.queryByRole("button", { name: /go home/i })).not.toBeInTheDocument();
+  });
+
   it("PN-3: Home is hidden on /rename (the rename gate would bounce it back)", () => {
     state.pathname = "/rename";
     render(<PwaNavBar />);

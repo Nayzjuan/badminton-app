@@ -32,8 +32,12 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const rawNext = firstParam(rawNextValue);
   const rawError = firstParam(rawErrorValue);
   // Only internal paths are accepted. Missing or unsafe values are dropped so
-  // the login form falls back to its normal post-auth destination.
-  const next = rawNext ? safeNext(rawNext, "") : "";
+  // the login form falls back to its normal post-auth destination. A target of
+  // `/` itself is dropped too — redirecting an authenticated player back to
+  // this page would be a redirect loop.
+  const candidateNext = rawNext ? safeNext(rawNext, "") : "";
+  const next =
+    candidateNext && candidateNext !== "/" && !candidateNext.startsWith("/?") ? candidateNext : "";
   const authError =
     rawError && Object.prototype.hasOwnProperty.call(AUTH_ERROR_MESSAGES, rawError)
       ? AUTH_ERROR_MESSAGES[rawError]

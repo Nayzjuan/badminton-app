@@ -60,6 +60,14 @@ describe("WelcomePage", () => {
     expect(html).toContain("sign-out");
   });
 
+  it("WP-3: profileless stale-cookie state offers the profile recovery link", async () => {
+    supabaseMock(null);
+    const html = renderToStaticMarkup(await WelcomePage());
+    expect(html).toContain("Finish setting up your profile");
+    expect(html).toContain('href="/"');
+    expect(html).toContain("Have a join link?");
+  });
+
   it("WP-2: a player with a primary club is bounced to /play", async () => {
     supabaseMock("Miggy");
     vi.mocked(getPrimaryClubSlug).mockResolvedValue("chillax");

@@ -143,6 +143,14 @@ describe("HomePage", () => {
     expect(html).toContain("Google sign-in");
   });
 
+  it("HP-9: next=/ is dropped so an authenticated player cannot loop back to /", async () => {
+    supabaseMock({ user: false });
+    const unauth = await renderPage({ next: "/" });
+    expect(unauth.html).toContain('data-next=""');
+    supabaseMock({ user: true, profile: true, activeEntry: null });
+    expect(await renderPage({ next: "/" })).toEqual({ redirect: "/play" });
+  });
+
   it("HP-8: authed-but-profileless still sees the form (recovery), with next intact", async () => {
     supabaseMock({ user: true, profile: false });
     const { html } = await renderPage({ next: "/j/" + SID });

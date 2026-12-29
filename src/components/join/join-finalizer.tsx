@@ -14,6 +14,7 @@ import { completeRegistrationJoinAction } from "@/app/actions/registration";
 import { trackRegistration } from "@/lib/registration-analytics";
 import { Spinner } from "@/components/reconnect-modal";
 import { SignOutButton } from "@/components/sign-out-button";
+import { sessionShare, clubJoin } from "@/lib/club-paths";
 
 type Props = {
   clubSlug: string;
@@ -97,6 +98,11 @@ export function JoinFinalizer({ clubSlug, sessionId }: Props) {
   if (error) {
     const retryable = !error.code || RETRYABLE_CODES.has(error.code);
     const signIn = !!error.code && SIGN_IN_CODES.has(error.code);
+    // Preserve the join context through sign-in instead of dropping the player
+    // on /welcome or the session picker.
+    const signInHref = `/?next=${encodeURIComponent(
+      sessionId ? sessionShare(sessionId) : clubJoin(clubSlug)
+    )}`;
     return (
       <div className="w-full max-w-sm space-y-4 text-center">
         <p role="alert" className="text-sm text-destructive">
@@ -118,7 +124,7 @@ export function JoinFinalizer({ clubSlug, sessionId }: Props) {
         )}
         <div className="flex flex-col items-center gap-3">
           <Link
-            href="/"
+            href={signIn ? signInHref : "/"}
             className="text-xs font-semibold text-cc-accent-text underline underline-offset-2"
           >
             {signIn ? "Go to sign in" : "Go home"}

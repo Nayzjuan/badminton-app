@@ -14,6 +14,7 @@
 // two states converge).
 // ============================================================
 
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { QrCode } from "lucide-react";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -61,6 +62,18 @@ export default async function WelcomePage() {
             <span className="font-semibold text-cc-t1">join QR code or link</span> — scan it with
             your phone camera, or paste the link below, to jump straight into their session.
           </p>
+          {!profileRow && (
+            <p className="text-sm leading-relaxed text-cc-t2">
+              Your profile isn&apos;t set up yet.{" "}
+              <Link
+                href="/"
+                className="font-semibold text-cc-accent-text underline underline-offset-2"
+              >
+                Finish setting up your profile
+              </Link>{" "}
+              to continue.
+            </p>
+          )}
         </div>
 
         <WelcomeRecovery />

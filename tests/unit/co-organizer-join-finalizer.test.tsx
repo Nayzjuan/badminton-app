@@ -35,6 +35,32 @@ describe("CoOrganizerJoinFinalizer", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("COJ-4: a profile-load failure is transient and keeps Retry", async () => {
+    vi.mocked(redeemCoOrganizerInvite).mockResolvedValue({
+      success: false,
+      message: "Unable to load your profile. Please try again.",
+    });
+    render(<CoOrganizerJoinFinalizer token={TOKEN} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/unable to load your profile/i);
+    expect(screen.getByRole("button", { name: /^retry$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/fresh co-organizer QR/i)).not.toBeInTheDocument();
+  });
+
+  it("COJ-5: a signed-out caller keeps the co-org invite and sees no fresh-QR copy", async () => {
+    vi.mocked(redeemCoOrganizerInvite).mockResolvedValue({
+      success: false,
+      message: "Not authenticated.",
+    });
+    render(<CoOrganizerJoinFinalizer token={TOKEN} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not authenticated/i);
+    expect(screen.queryByRole("button", { name: /^retry$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/fresh co-organizer QR/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /go to sign in/i })).toHaveAttribute(
+      "href",
+      "/?next=" + encodeURIComponent("/o/" + TOKEN)
+    );
+  });
+
   it("COJ-2: a transient failure keeps Retry and offers Go home", async () => {
     vi.mocked(redeemCoOrganizerInvite).mockResolvedValue({
       success: false,

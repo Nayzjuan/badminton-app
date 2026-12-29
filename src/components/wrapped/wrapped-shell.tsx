@@ -89,7 +89,17 @@ export function WrappedShell({
     if (isDismissing) return;
     setIsDismissing(true);
     setDismissError(null);
-    const result = await dismissWrappedIntro(sessionId, playerId);
+    let result: Awaited<ReturnType<typeof dismissWrappedIntro>>;
+    try {
+      result = await dismissWrappedIntro(sessionId, playerId);
+    } catch (err) {
+      // A transport/network rejection must not leave isDismissing stuck true
+      // (which would make every later Done click a silent no-op).
+      console.error("[WrappedShell] dismissWrappedIntro threw:", err);
+      setDismissError("Couldn't save this recap just now. Please try again.");
+      setIsDismissing(false);
+      return;
+    }
     if (!result.success) {
       console.error("[WrappedShell] dismissWrappedIntro failed:", result.error);
       setDismissError("Couldn't save this recap just now. Please try again.");

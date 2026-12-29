@@ -408,9 +408,11 @@ export async function reconnectPlayer(
   // non-flagged profiles (a flagged duplicate keeps its old name until it
   // renames, see dup-name.ts), and PINs are a short numeric code with
   // limited entropy, so an unscoped global lookup could match a different
-  // player in another club who coincidentally shares both. Mirrors the
-  // sessions!inner(...) nested-join filter pattern used elsewhere in this
-  // function (Phase 1/3 queue_entries lookups below).
+  // player in another club who coincidentally shares both. A unique
+  // non-flagged global fallback below still lets a returning player who is
+  // new to this club reconnect. Mirrors the sessions!inner(...) nested-join
+  // filter pattern used elsewhere in this function (Phase 1/3 queue_entries
+  // lookups below).
   //
   // club_members has TWO foreign keys to profiles (player_id, invited_by),
   // so the embed must be disambiguated with the FK constraint name — a bare
@@ -423,6 +425,12 @@ export async function reconnectPlayer(
       .ilike("display_name", escapeLike(name))
       .eq("pin", pinResult.data)
       .eq("club_members.club_id", club.id);
+    if (scoped.error) {
+      // A failed read must fail closed — never widen a transient club-scoped
+      // error into a global name+PIN match and identity migration.
+      console.error("[reconnectPlayer] club-scoped lookup failed:", scoped.error.message);
+      return { success: false, error: "Could not check your account. Please try again." };
+    }
     profiles = scoped.data;
   } else {
     const global = await service

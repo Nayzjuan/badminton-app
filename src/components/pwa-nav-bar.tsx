@@ -62,10 +62,12 @@ export function PwaNavBar() {
   if (pathname.includes("/wrapped/")) return null;
 
   // Home would bounce straight back here on these routes:
-  //   /welcome  → /play → /welcome (no primary club)
-  //   /rename   → /play → /rename?next=/play (rename gate)
+  //   /          → /play → / (unauthenticated)
+  //   /welcome   → /play → /welcome (no primary club)
+  //   /rename    → /play → /rename?next=/play (rename gate)
   // Hide it rather than offering a no-op loop.
-  const homeWouldLoop = pathname === "/welcome" || pathname.startsWith("/rename");
+  const homeWouldLoop =
+    pathname === "/" || pathname === "/welcome" || pathname.startsWith("/rename");
 
   // The full URL shown in the bar when not editing.
   const displayUrl = origin ? `${origin}${pathname}` : pathname;
