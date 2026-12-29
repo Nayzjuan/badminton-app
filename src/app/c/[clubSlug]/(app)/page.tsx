@@ -17,8 +17,10 @@ export default async function ClubLobbyPage({ params }: { params: Promise<{ club
   if (!club) notFound();
 
   const sessions = await getClubSessions(club.id);
-  const active = sessions.filter((s) => s.is_active);
-  const past = sessions.filter((s) => !s.is_active);
+  // Close-in-flight sessions (ended_at set, is_active still true) are not
+  // joinable and read as past, matching lookup_active_session/join_queue.
+  const active = sessions.filter((s) => s.is_active && !s.ended_at);
+  const past = sessions.filter((s) => !s.is_active || s.ended_at);
 
   return (
     <div className="space-y-6">

@@ -80,7 +80,7 @@ Session pages cross-check `session.club_id === club.id` (404 on mismatch). Close
 
 A failed enroll **write** (`write_failed` / `club_not_found`) diverts to `/play`. A failed enroll **read** (`read_failed`) still forwards — diverting would bounce a real member on a blip. Shims match `reason` by name (allowlist), so a new reason forwards until it opts in. Tests: `tests/unit/tenancy-session-binding.test.ts`, `tests/unit/ensure-club-membership.test.ts`.
 
-QR / share: `/j/[sessionId]` (`sessionShare`). In-app browsers that encode `?` are repaired in `src/middleware.ts` via `resolveJoinRedirect`. Anon session resolve without leaking `organizer_passcode`: RPC `lookup_active_session` (`src/lib/resolve-session-join.ts`, `lookupActiveJoinSession`).
+QR / share: `/j/[sessionId]` (`sessionShare`). In-app browsers that encode `?` are repaired in `src/middleware.ts` via `resolveJoinRedirect`. Anon session resolve without leaking `organizer_passcode`: RPC `lookup_active_session` (`src/lib/resolve-session-join.ts`, `lookupActiveJoinSession`). It returns only `is_active = true AND ended_at IS NULL` rows (close-in-flight excluded, matching `join_queue`); `is_hidden` is intentionally not filtered (listing-only flag).
 
 Authenticated join writer: `completeRegistrationJoinAction` (`src/app/actions/registration.ts`). The check order is load-bearing: authenticate → validate → start the independent club, active-session and profile reads together, then check them in order (resolve club; bind session ownership — `session_club_mismatch` fails; profile) → rename gate → `ensureClubMembership` → `joinQueueAction`. Destinations come from resolved records, not raw client strings after lookup.
 

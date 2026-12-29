@@ -24,7 +24,8 @@ export default async function ClubLeaderboardPage({
     id: s.id,
     name: s.name,
     created_at: s.created_at,
-    is_active: s.is_active,
+    // Close-in-flight (ended_at set) is not an active session for players.
+    is_active: s.is_active && !s.ended_at,
   }));
 
   return (

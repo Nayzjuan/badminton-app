@@ -17,20 +17,14 @@
 
 ---
 
-## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits
+## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
 
-- Root `/` now consumes a validated `?next=` (via `safeNext`) and known `?error=` (`oauth`/`already_linked`); `/clubs/join?invite=` survives signup, PIN reconnect and Google; `/auth/callback` preserves safe next on error redirects; root active-session lookup filters `sessions.is_active`.
-- Dead links: `/j/[sessionId]` and `ClubJoinScreen` render `JoinLinkInvalid` (Go home/Sign out) instead of redirecting or silently doing a club-only join; malformed `/c/[slug]/join?session=` also invalid. `/welcome` has `WelcomeRecovery` (paste join link, `parseJoinLinkInput` allowlist) and `PwaNavBar` hides Home on `/`, `/welcome` and `/rename`.
-- `JoinFinalizer`/`CoOrganizerJoinFinalizer` classify retryable vs terminal failures (Retry only for `temporary`/`profile_unavailable`/`membership_failed`/`queue_failed`/throws); terminal exits are Go home / Sign out, and "Go to sign in" preserves `/?next=…` for the live join/invite. `completeRegistrationJoinAction` returns failures for rejected lookups instead of throwing. `/o/[token]` invalid page has Go home; `RenameScreen` has Sign out; Wrapped dismiss failure shows an alert.
-- Reconnect: QR PIN reconnect keeps the club-scoped lookup then falls back to one unambiguous non-flagged global match; club-only reconnect re-enters `/c/[slug]/join` so `JoinFinalizer` enrolls (never pushes a foreign session path).
-- Guardrails: `/` drops a `next` of `/` or `/?…` (self-loop); `/clubs/join` routes a signed-in profileless stale cookie to root recovery with the invite preserved and shows Sign out; `WelcomePage` links a profileless user to `/`; root's active-session redirect filters `sessions.is_active`.
-- Tests: new suites for join-link, welcome-recovery, home-page, auth-callback, pwa-nav-bar, join-link-invalid, co-organizer-join-finalizer, welcome-page, clubs-join-page; extended club-join-screen, join-finalizer, join-shims, login-form, complete-registration-join, reconnect-target-wiring.
-- **OPEN (product decision, unchanged):** `lookup_active_session` still checks only `is_active` (not `ended_at`, not `is_hidden`); `join_queue` also rejects `ended_at`. Hidden sessions remain direct-QR-joinable; ended-but-active rows fall to the terminal JoinFinalizer state ("This session has ended.").
-- **Review:** Home guard on `/`; fail-closed reconnect reads; context-preserving sign-in exits; retryable lookups; Wrapped rejection catch.
-
-## 2026-12-26 — feature-slice partner docs
-
-`docs/FEATURE_MAP.md` + `docs/slices/` (slice 4: `docs/MATCHMAKING_ENGINE.md`). PIN lookup not on this tree.
+- Root `/` consumes validated `?next=`/`?error=` (`safeNext`; drops `/` self-loop); `/clubs/join?invite=` survives signup/reconnect/Google; `/auth/callback` preserves safe next on errors; `/clubs/join` sends a signed-in profileless stale cookie to root recovery (invite kept) and shows Sign out.
+- `/j/[sessionId]` + `ClubJoinScreen` render `JoinLinkInvalid` (Go home/Sign out; transient RPC error → "couldn't check" + Try again) instead of silent redirect/club-only downgrade; malformed `/c/[slug]/join?session=` invalid too. `/welcome` has `WelcomeRecovery` (paste join link via `parseJoinLinkInput` allowlist) + profileless setup link; `PwaNavBar` hides Home on `/`, `/welcome`, `/rename`.
+- Finalizers: Retry only for `temporary`/`profile_unavailable`/`membership_failed`/`queue_failed`/throws; terminal exits Go home/Sign out; "Go to sign in" keeps `/?next=…`. `completeRegistrationJoinAction` returns `temporary`/`profile_unavailable` instead of throwing; failed invite/session checks are retryable. `/o/[token]` invalid has Go home; RenameScreen has Sign out and pushes `next` WITHOUT `router.refresh()` (race stuck on "Saving…"; guard test `rename-screen.test.tsx`); Wrapped dismiss failure shows alert.
+- Reconnect: club-scoped lookup first, then one unambiguous non-flagged global match; fails closed on read errors; club-only reconnect re-enters `/c/[slug]/join` so JoinFinalizer enrolls (never pushes a foreign session).
+- **JOINABILITY:** `lookup_active_session` requires `is_active AND ended_at IS NULL` (migration `20261229000000_lookup_active_session_reject_ended`, stamp `20261229062220`), matching `join_queue`; `/play`/lobby/`getMyClubs`/leaderboard lists filter `ended_at` too. `is_hidden` intentionally NOT filtered — listing concern only (E2E sandbox driven by id).
+- **Runtime (local dev + Supabase):** 19 browser scenarios + 9 cookie-authed + 2 profileless; LAS integration 7/7. Supabase anonymous-signup 429 throttled registrations; remaining checks used injected sessions. Plan/results: `docs/plans/ONBOARDING_RECOVERY_RUNTIME_TEST_PLAN.md`.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
 
@@ -143,6 +137,7 @@ Resolve a suspected gap file by file, never by count — and check that doc befo
 
 | Applied | Stamp |
 |---|---|
+| `20261229000000_lookup_active_session_reject_ended` | `20261229062220` |
 | `20261223000000_engine_events` | `20261223000000` |
 | `20261105000000_migrate_identity_reconnect_fkeys` | `20261105153258` |
 | `20261018000000_fix_record_rebuild_ledgers` | `20261017165116` |

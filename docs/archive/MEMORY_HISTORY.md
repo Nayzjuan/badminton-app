@@ -15,6 +15,10 @@
 
 ## Archived from MEMORY.md on 2026-12-29 (file over the 40 KB cap)
 
+## 2026-12-26 — feature-slice partner docs
+
+`docs/FEATURE_MAP.md` + `docs/slices/` (slice 4: `docs/MATCHMAKING_ENGINE.md`). PIN lookup not on this tree.
+
 ## 2026-12-23 — engine_events APPLIED; after() waits; holdSkipReason
 
 Applied on `usxftpexoimletqmrggb` stamp `20261223000000`. Kinds: `engine_run`, `least_rematch_refresh`, `escape_hold`, `rematch_deferred` (`payload.holdSkipReason`: `no_capacity` | `d4` | `no_body` | `no_clean_four` | `held_still_rematch` | `missing_source` | `execute_failed`), `rematch_fallback_committed`, `late_seat`. `logEngineEvent` returns the insert promise to Next `after()`. Query: `select kind, payload->>'holdSkipReason', created_at from engine_events where session_id = $1 order by created_at`.

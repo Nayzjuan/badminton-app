@@ -130,8 +130,10 @@ export function RenameScreen({ mode, currentName, next, currentSkill }: RenameSc
     startTransition(async () => {
       const result = await renamePlayer(value, isConfirm ? skill : undefined);
       if (result.success) {
+        // Navigate only. Calling router.refresh() immediately after push
+        // raced the navigation (the refresh targets the OLD route) and left
+        // this screen stuck on "Saving…" with the URL unchanged.
         router.push(next);
-        router.refresh();
         return;
       }
       if (result.code === "taken" || result.code === "reused" || result.code === "invalid") {

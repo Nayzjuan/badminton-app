@@ -68,6 +68,10 @@ export default async function PlayPage() {
             .select(PUBLIC_SESSION_COLUMNS)
             .eq("is_active", true)
             .eq("is_hidden", false)
+            // Close-in-flight sessions keep is_active=true briefly while
+            // ended_at is set; they are not joinable (lookup_active_session
+            // and join_queue agree), so don't offer them as active.
+            .is("ended_at", null)
             .in("club_id", clubIds)
             .order("created_at", { ascending: false })
         ).data ?? []);
