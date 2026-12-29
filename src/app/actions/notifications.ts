@@ -9,6 +9,7 @@
 // ============================================================
 
 import { pushToPlayers, type NotificationType } from "@/lib/notifications/push-server";
+import { after } from "next/server";
 import { createServiceClient } from "@/utils/supabase/service";
 import {
   getAuthenticatedUser,
@@ -371,17 +372,19 @@ export async function resolveScoreCorrection(
         created_at: existing.created_at,
       } as SessionNotification);
 
-  await broadcastQueueNotice(existing.session_id, {
-    kind: "score_correction",
-    playerId: existing.subject_player_id,
-    playerName: existing.payload.playerName ?? "A player",
-    cancelledDraft: false,
-    actorId: actor.id,
-    actorName: actor.name,
-    matchId: existing.match_id ?? undefined,
-    interrupt: false,
-    notification: resolvedRow,
-  });
+  after(() =>
+    broadcastQueueNotice(existing.session_id, {
+      kind: "score_correction",
+      playerId: existing.subject_player_id,
+      playerName: existing.payload.playerName ?? "A player",
+      cancelledDraft: false,
+      actorId: actor.id,
+      actorName: actor.name,
+      matchId: existing.match_id ?? undefined,
+      interrupt: false,
+      notification: resolvedRow,
+    })
+  );
 
   return { success: true, message: "Scores updated." };
 }

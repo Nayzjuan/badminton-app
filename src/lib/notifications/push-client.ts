@@ -134,11 +134,16 @@ export async function unsubscribeAndRemove(userId: string): Promise<boolean> {
       await subscription.unsubscribe();
 
       const supabase = createBrowserSupabaseClient();
-      await supabase
+      const { error } = await supabase
         .from("push_subscriptions")
         .delete()
         .eq("user_id", userId)
         .eq("endpoint", endpoint);
+
+      if (error) {
+        console.error("[push-client] Failed to remove subscription:", error);
+        return false;
+      }
     }
     return true;
   } catch (err) {

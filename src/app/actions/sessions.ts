@@ -14,6 +14,7 @@
 
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
+import { after } from "next/server";
 import { runEngineForSession, scheduleEngineForSession } from "@/app/actions/matchmaking";
 import {
   broadcastSessionClosed,
@@ -709,10 +710,9 @@ export async function toggleAutoMatchmaking(
   // Uses Broadcast (not postgres_changes) so it bypasses the sessions
   // table RLS SELECT policy — co-organizers (non-creators) would
   // otherwise never receive the Realtime UPDATE event.
-  // Fire-and-forget: broadcast failure does not affect the DB result.
-  broadcastAutoMatchmakingToggled(sessionId, newValue).catch((err) => {
-    console.warn("[toggleAutoMatchmaking] broadcast failed (non-fatal):", err);
-  });
+  // Fire-and-forget: after() keeps the invocation alive for the emit without
+  // delaying the response. The sender itself never rejects.
+  after(() => broadcastAutoMatchmakingToggled(sessionId, newValue));
 
   return {
     success: true,
@@ -1077,10 +1077,9 @@ export async function toggleAutoPublish(
   const autoMmOn = updatedSession.is_auto_matchmaking_on ?? false;
 
   // Broadcast the new state to co-organizers regardless of the path taken.
-  // Fire-and-forget: broadcast failure never affects the DB result.
-  broadcastAutoPublishToggled(sessionId, enabled).catch((err) => {
-    console.warn("[toggleAutoPublish] broadcast failed (non-fatal):", err);
-  });
+  // Fire-and-forget: after() keeps the invocation alive for the emit without
+  // delaying the response. The sender itself never rejects.
+  after(() => broadcastAutoPublishToggled(sessionId, enabled));
 
   if (!enabled) {
     // OFF flip (D4): leave live on-deck matches alone, engine drafts going forward.
@@ -1698,18 +1697,17 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
     return { success: false, message: "Session is already closed.", alreadyClosed: true };
   }
 
-  // ── 2. Broadcast session_closed to all connected players ───
-  // Emitted the instant the session row is committed. Retried once inside the
-  // helper; `delivered` is reported back so the organizer's UI can say so
-  // rather than claiming a clean close that no phone heard.
-  const closer = await closerPromise;
-  const delivered = await broadcastSessionClosed(sessionId, wrappedReady, closer);
-
-  // ── 3. Independent cleanups (different tables, no interdependency) run
-  //       in parallel: cancel lingering matches, mark queue entries "left"
-  //       (preserving history), and close courts. Direct filtered UPDATEs —
-  //       skipping the SELECTs avoids the gap where new rows could be
-  //       inserted between SELECT and UPDATE. 3 serial round trips → 1.
+  // ── 2. Broadcast session_closed + start independent cleanups ─
+  // The broadcast is retried once inside the helper and `delivered` is
+  // reported back so the organizer's UI can say whether any phone heard it.
+  // It stays awaited (not after()) so that result remains truthful. Teardown
+  // now runs concurrently: the committed sessions.is_active=false row UPDATE
+  // is the guaranteed "session over" signal (useSessionClosedWatcher path 2);
+  // the broadcast is the fast path and may land after row events when slow.
+  //
+  // Cleanups are independent (different tables): cancel lingering matches,
+  // mark queue entries "left" (preserving history), and close courts. Direct
+  // filtered UPDATEs avoid the SELECT-to-UPDATE gap. 3 serial round trips → 1.
   const runTeardown = async (
     label: string,
     update: PromiseLike<{ error: { message: string } | null; count?: number | null }>
@@ -1726,30 +1724,33 @@ export async function closeSession(sessionId: string): Promise<CloseSessionResul
     }
   };
 
-  const [cancelledCount] = await Promise.all([
-    runTeardown(
-      "cancel matches",
-      supabase
-        .from("matches")
-        .update({ status: "cancelled" as const }, { count: "exact" })
-        .eq("session_id", sessionId)
-        .in("status", ["pending", "in_progress"])
-    ),
-    runTeardown(
-      "mark queue left",
-      supabase
-        .from("queue_entries")
-        .update({ status: "left" as const })
-        .eq("session_id", sessionId)
-        .in("status", ["waiting", "drafted", "on_deck", "playing"])
-    ),
-    runTeardown(
-      "close courts",
-      supabase
-        .from("courts")
-        .update({ status: "closed" as const })
-        .eq("session_id", sessionId)
-    ),
+  const [delivered, [cancelledCount]] = await Promise.all([
+    closerPromise.then((closer) => broadcastSessionClosed(sessionId, wrappedReady, closer)),
+    Promise.all([
+      runTeardown(
+        "cancel matches",
+        supabase
+          .from("matches")
+          .update({ status: "cancelled" as const }, { count: "exact" })
+          .eq("session_id", sessionId)
+          .in("status", ["pending", "in_progress"])
+      ),
+      runTeardown(
+        "mark queue left",
+        supabase
+          .from("queue_entries")
+          .update({ status: "left" as const })
+          .eq("session_id", sessionId)
+          .in("status", ["waiting", "drafted", "on_deck", "playing"])
+      ),
+      runTeardown(
+        "close courts",
+        supabase
+          .from("courts")
+          .update({ status: "closed" as const })
+          .eq("session_id", sessionId)
+      ),
+    ]),
   ]);
 
   return {

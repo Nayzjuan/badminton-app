@@ -73,8 +73,30 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
   // and the fetchQueueSeq pattern in use-organizer-data.ts.
   const fetchMyMatchSeq = useRef(0);
 
+  // ── Held-reservation badge guard ─────────────────────────────
+  // `getUpcomingHeldDraft` is its own request, triggered by the queue stream
+  // and by each in-progress full fetch. `upcomingHeldSeq` drops stale badge
+  // responses; `inProgressRef` records the last committed match status so a
+  // queue event can short-circuit when there is nothing to badge (and so a
+  // response that lands after leaving the court cannot resurrect the badge).
+  const upcomingHeldSeq = useRef(0);
+  const inProgressRef = useRef(false);
+
+  const fetchUpcomingHeld = useCallback(async () => {
+    if (!inProgressRef.current) return;
+
+    const mySeq = ++upcomingHeldSeq.current;
+    const res = await getUpcomingHeldDraft(sessionId);
+
+    if (mySeq !== upcomingHeldSeq.current) return;
+    if (!inProgressRef.current) return;
+    setUpcomingHeld(res.success ? res.upcoming : null);
+  }, [sessionId]);
+
   const fetchMyMatch = useCallback(async () => {
     const mySeq = ++fetchMyMatchSeq.current;
+    // A newer full fetch supersedes any in-flight badge response.
+    upcomingHeldSeq.current += 1;
 
     // Find match_players rows for this player in this session's active matches.
     // P1-6: Scope by session_id via a join filter so we don't pull stale
@@ -110,6 +132,8 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
         console.warn("[usePlayerMatch] empty assignments without auth — holding state");
         return;
       }
+      inProgressRef.current = false;
+      upcomingHeldSeq.current += 1;
       setCurrentMatch(null);
       setUpcomingHeld(null);
       setLoading(false);
@@ -145,6 +169,8 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
         console.warn("[usePlayerMatch] no active match without auth — holding state");
         return;
       }
+      inProgressRef.current = false;
+      upcomingHeldSeq.current += 1;
       setCurrentMatch(null);
       setUpcomingHeld(null);
       setLoading(false);
@@ -248,6 +274,7 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
       }
     }
 
+    inProgressRef.current = match.status === "in_progress";
     setCurrentMatch({
       match,
       court,
@@ -265,28 +292,54 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
     // unpublished is_held match), so resolve it via a server action
     // scoped to this player's own id. When not in_progress, clear it.
     if (match.status === "in_progress") {
-      const res = await getUpcomingHeldDraft(sessionId);
-      if (mySeq !== fetchMyMatchSeq.current) return;
-      setUpcomingHeld(res.success ? res.upcoming : null);
+      await fetchUpcomingHeld();
     } else {
+      upcomingHeldSeq.current += 1;
       setUpcomingHeld(null);
     }
-  }, [supabase, sessionId, playerId]);
+  }, [supabase, sessionId, playerId, fetchUpcomingHeld]);
+
+  // ── Ref-based callbacks ──────────────────────────────────────
+  // Subscription callbacks outlive renders; refs keep them pointing at the
+  // current player/session fetch without rebuilding channels.
+  const fetchMyMatchRef = useRef(fetchMyMatch);
+  useEffect(() => {
+    fetchMyMatchRef.current = fetchMyMatch;
+  }, [fetchMyMatch]);
+
+  const fetchUpcomingHeldRef = useRef(fetchUpcomingHeld);
+  useEffect(() => {
+    fetchUpcomingHeldRef.current = fetchUpcomingHeld;
+  }, [fetchUpcomingHeld]);
 
   // Auth recovery → refetch, so the alert reappears (or appears for the first
   // time, on a cold start that raced auth hydration) the moment the session
   // is restored.
   useAuthRecoveryRefetch(supabase, fetchMyMatch);
 
-  // Initial fetch + real-time subscriptions.
+  // Initial fetch on mount and whenever the player/session identity changes.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchMyMatch(); // initial load stays immediate
+    void fetchMyMatch();
+  }, [fetchMyMatch]);
 
-    // Both streams target the same fetch → one shared trailing debouncer, so an
-    // engine burst (matches UPDATE + ~8 match_players rows) collapses into a
-    // single fetchMyMatch. The internal fetchSeq guard still drops stale results.
-    const matchDeb = trailingDebounce(() => fetchMyMatch(), REALTIME_REFETCH_DEBOUNCE_MS);
+  // Real-time subscriptions. Stable across player/session-fetch identity
+  // changes; the refs above route callbacks to the latest fetchers.
+  useEffect(() => {
+    // matches + match_players target the same full fetch → one shared trailing
+    // debouncer, so an engine burst (matches UPDATE + ~8 match_players rows)
+    // collapses into a single fetchMyMatch. The internal fetchSeq guard still
+    // drops stale results.
+    const matchDeb = trailingDebounce(
+      () => void fetchMyMatchRef.current(),
+      REALTIME_REFETCH_DEBOUNCE_MS
+    );
+    // The queue stream drives ONLY the held-reservation badge: its own
+    // debouncer, so a three-row drafted burst collapses into one badge action.
+    const heldDeb = trailingDebounce(
+      () => void fetchUpcomingHeldRef.current(),
+      REALTIME_REFETCH_DEBOUNCE_MS
+    );
     const unsubMatches = subscribeToMatches(supabase, sessionId, matchDeb.run);
     const unsubPlayers = subscribeToMatchPlayers(supabase, sessionId, matchDeb.run);
     // Third stream, for the held-reservation badge only. A held cross-court
@@ -297,16 +350,17 @@ export function usePlayerMatch(sessionId: string, playerId: string): UsePlayerMa
     // `create_held_cross_court_match` flips exactly three `queue_entries` rows to
     // 'drafted' in the same transaction, and queue_entries is not firewalled, so
     // this is the one event the pulled player is guaranteed to receive. Shares
-    // the debouncer above, so a queue burst still collapses to one fetch.
-    const unsubQueue = subscribeToQueue(supabase, sessionId, matchDeb.run, "player-match");
+    // none of the full-fetch work: the handler only refreshes the badge.
+    const unsubQueue = subscribeToQueue(supabase, sessionId, heldDeb.run, "player-match");
 
     return () => {
       matchDeb.cancel();
+      heldDeb.cancel();
       unsubMatches();
       unsubPlayers();
       unsubQueue();
     };
-  }, [supabase, sessionId, fetchMyMatch]);
+  }, [supabase, sessionId]);
 
   return { currentMatch, upcomingHeld, loading, refresh: fetchMyMatch };
 }

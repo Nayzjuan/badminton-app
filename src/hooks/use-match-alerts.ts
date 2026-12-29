@@ -85,6 +85,18 @@ export function useMatchAlerts({
     };
   }, []);
 
+  // ── Latest audioEnabled, read by the stable fireAlert callback ──
+  // fireAlert is captured by the subscription handlers, which must keep a
+  // stable identity across renders (the subscription effect deliberately
+  // excludes audioEnabled from its deps). Mirroring the prop into a ref lets
+  // a mute/unmute toggle take effect on the NEXT alert without rebuilding the
+  // channels; reading `audioEnabled` directly in fireAlert would freeze the
+  // value from the render that created the callback.
+  const audioEnabledRef = useRef(audioEnabled);
+  useEffect(() => {
+    audioEnabledRef.current = audioEnabled;
+  }, [audioEnabled]);
+
   // ── Fire alert (IN-APP AUDIO ONLY) ───────────────────────────
   // This hook owns the low-latency in-app beep that plays while the
   // app is OPEN. The Web Push notification (OS-level sound + vibration
@@ -94,20 +106,17 @@ export function useMatchAlerts({
   // live swaps). Keeping push server-side is what makes it fire when
   // this hook isn't even running (app closed / websocket suspended),
   // and removing the client push here prevents a double notification.
-  const fireAlert = useCallback(
-    async (type: AlertType) => {
-      // play* functions are async and await ctx.resume() internally
-      // so they work correctly on Android Chrome.
-      if (audioEnabled) {
-        if (type === "ON_DECK_WARNING") {
-          await playWarningBeep();
-        } else {
-          await playCourtCall();
-        }
+  const fireAlert = useCallback(async (type: AlertType) => {
+    // play* functions are async and await ctx.resume() internally
+    // so they work correctly on Android Chrome.
+    if (audioEnabledRef.current) {
+      if (type === "ON_DECK_WARNING") {
+        await playWarningBeep();
+      } else {
+        await playCourtCall();
       }
-    },
-    [audioEnabled]
-  );
+    }
+  }, []);
 
   // ── Initial state bootstrap ──────────────────────────────────
   // Seeds the lastQueueStatus / lastMatchStatus refs so the first

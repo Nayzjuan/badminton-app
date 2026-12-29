@@ -1051,10 +1051,12 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
   //    cancelActor (computed above for the audit log) also lets co-organizers
   //    see "{actor} cancelled a match" while the actor's client skips its own.
   if (playerIds.length > 0) {
-    await broadcastOrganizerIntervention(match.session_id, "match_cancelled", playerIds, {
-      id: cancelActor.id,
-      name: cancelActor.name,
-    });
+    after(() =>
+      broadcastOrganizerIntervention(match.session_id, "match_cancelled", playerIds, {
+        id: cancelActor.id,
+        name: cancelActor.name,
+      })
+    );
   }
 
   return { success: true, message: "Match cancelled. Players returned to queue." };

@@ -9,6 +9,8 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { subscribeToCourts } from "@/lib/realtime";
+import { trailingDebounce } from "@/lib/trailing-debounce";
+import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import { updateSessionSettings } from "@/app/actions/sessions";
 import { addCourtAction, updateCourtStatusAction, removeCourtAction } from "@/app/actions/courts";
 import type { Court, Session } from "@/types/database";
@@ -49,6 +51,9 @@ export function useOrganizerCourts(
   // Stable ref always mirroring courts state — used inside fetchActiveMatches
   // (via useOrganizerMatches) so that callback doesn't need courts in its dep array.
   const courtsRef = useRef<Court[]>([]);
+  // Monotonic guard: realtime, action success and visibility refresh can
+  // overlap; only the latest-started fetch may commit.
+  const fetchCourtsSeq = useRef(0);
 
   // Captures the last confirmed time limit for revert on optimistic-update failure.
   const prevTimeLimitRef = useRef<number | null>(null);
@@ -58,11 +63,13 @@ export function useOrganizerCourts(
   }, [courts]);
 
   const fetchCourts = useCallback(async () => {
+    const mySeq = ++fetchCourtsSeq.current;
     const { data, error } = await supabase
       .from("courts")
       .select("*")
       .eq("session_id", sessionId)
       .order("created_at", { ascending: true });
+    if (mySeq !== fetchCourtsSeq.current) return;
     if (error) {
       console.error("[useOrganizerCourts] fetchCourts error:", error);
     }
@@ -83,14 +90,15 @@ export function useOrganizerCourts(
 
   // ── Realtime subscription ─────────────────────────────────────
   useEffect(() => {
-    const unsub = subscribeToCourts(
-      supabase,
-      sessionId,
-      () => fetchCourtsRef.current(),
-      undefined,
-      onChannelStatus
+    const courtDeb = trailingDebounce(
+      () => void fetchCourtsRef.current(),
+      REALTIME_REFETCH_DEBOUNCE_MS
     );
-    return unsub;
+    const unsub = subscribeToCourts(supabase, sessionId, courtDeb.run, undefined, onChannelStatus);
+    return () => {
+      courtDeb.cancel();
+      unsub();
+    };
   }, [supabase, sessionId, onChannelStatus]);
 
   // ── Court actions ─────────────────────────────────────────────

@@ -37,6 +37,14 @@ let realtimeAuthReady: Promise<void> | null = null;
 // Set once the eager hydration above settles, so whenRealtimeAuthReady() can
 // return a already-resolved promise instead of arming a timeout on every call.
 let realtimeAuthSettled = false;
+// True only when the bounded wait fell back to anon because eager hydration
+// missed the 3s timeout. Any later token must recycle once: channels created
+// during that wait joined with an anon-bound RLS filter and setAuth alone
+// cannot re-bind them.
+let realtimeAuthTimedOut = false;
+// One bounded wait shared by every cold-start subscriber; the timer is cleared
+// when eager hydration wins the race.
+let realtimeAuthReadyBounded: Promise<void> | null = null;
 // Whether the realtime socket's auth last carried a REAL session (vs anon).
 // null = unknown until the eager hydration below resolves. Drives the
 // recycle-on-recovery logic: channels that joined during a no-session window
@@ -114,9 +122,18 @@ export function createBrowserSupabaseClient() {
     realtimeAuthReady = client.auth
       .getSession()
       .then(({ data }) => {
-        realtimeHadSession = Boolean(data.session?.access_token);
-        if (data.session?.access_token) {
-          client.realtime.setAuth(data.session.access_token);
+        const token = data.session?.access_token;
+        realtimeHadSession = Boolean(token);
+        if (token) {
+          client.realtime.setAuth(token);
+          // Clear the timeout flag on EVERY late token, even when there are no
+          // channels yet: a routine TOKEN_REFRESHED after that point must not
+          // see a stale true flag and spuriously recycle a healthy socket.
+          const shouldRecycle = realtimeAuthTimedOut && client.getChannels().length > 0;
+          realtimeAuthTimedOut = false;
+          if (shouldRecycle) {
+            void recycleRealtimeSocket(client);
+          }
         }
       })
       .catch(() => {
@@ -148,10 +165,15 @@ export function createBrowserSupabaseClient() {
     client.auth.onAuthStateChange((_event, session) => {
       if (session?.access_token) {
         client.realtime.setAuth(session.access_token);
-        if (realtimeHadSession === false && client.getChannels().length > 0) {
+        const shouldRecycle =
+          client.getChannels().length > 0 && (realtimeHadSession === false || realtimeAuthTimedOut);
+        // Clear before starting the async recycle: whichever token path lands
+        // first owns the single recycle; the other sees the flag already false.
+        realtimeHadSession = true;
+        realtimeAuthTimedOut = false;
+        if (shouldRecycle) {
           void recycleRealtimeSocket(client);
         }
-        realtimeHadSession = true;
       } else {
         realtimeHadSession = false;
       }
@@ -182,10 +204,29 @@ export function createBrowserSupabaseClient() {
  */
 export function whenRealtimeAuthReady(): Promise<void> {
   if (!realtimeAuthReady || realtimeAuthSettled) return Promise.resolve();
-  return Promise.race([
-    realtimeAuthReady,
-    new Promise<void>((resolve) => setTimeout(resolve, REALTIME_AUTH_READY_TIMEOUT_MS)),
-  ]);
+  if (realtimeAuthReadyBounded) return realtimeAuthReadyBounded;
+
+  realtimeAuthReadyBounded = new Promise<void>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      // Only a timeout that actually wins must trigger late-auth recovery. If
+      // an auth event already delivered a token, channels joined with it.
+      if (realtimeHadSession !== true) {
+        realtimeAuthTimedOut = true;
+      }
+      resolve();
+    }, REALTIME_AUTH_READY_TIMEOUT_MS);
+
+    void realtimeAuthReady!.then(() => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  return realtimeAuthReadyBounded;
 }
 
 /**

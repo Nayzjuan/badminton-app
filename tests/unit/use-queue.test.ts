@@ -54,6 +54,7 @@ function makeEntry(
 // ── Mock Supabase client ──────────────────────────────────────
 
 let mockQueueRows: QueueEntry[] = [];
+let queueFetchCount = 0;
 let mockAuthSession: { access_token: string } | null = { access_token: "test-jwt" };
 let authChangeCallback: ((event: string) => void) | null = null;
 
@@ -67,8 +68,10 @@ function buildMockClient() {
           or: () => chain,
           order: () => chain,
           limit: () => chain,
-          then: (onFulfilled: (v: unknown) => unknown) =>
-            Promise.resolve({ data: mockQueueRows, error: null }).then(onFulfilled),
+          then: (onFulfilled: (v: unknown) => unknown) => {
+            queueFetchCount += 1;
+            return Promise.resolve({ data: mockQueueRows, error: null }).then(onFulfilled);
+          },
         };
         return chain;
       },
@@ -143,6 +146,7 @@ vi.mock("next/navigation", () => ({
 describe("useQueue — Unit Suite", () => {
   beforeEach(() => {
     mockQueueRows = [];
+    queueFetchCount = 0;
     mockAuthSession = { access_token: "test-jwt" };
     authChangeCallback = null;
     queueCallback = null;
@@ -394,5 +398,39 @@ describe("useQueue — Unit Suite", () => {
     });
 
     await waitFor(() => expect(result.current.queue).toHaveLength(2));
+  });
+
+  // ── Q-DEB ───────────────────────────────────────────────────
+  it("Q-DEB-1: a queue burst collapses to one trailing refetch", async () => {
+    mockQueueRows = [makeEntry(PLAYER_ID, "waiting")];
+    const { result } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const before = queueFetchCount;
+
+    act(() => {
+      queueCallback?.();
+      queueCallback?.();
+      queueCallback?.();
+    });
+
+    // No leading edge: the burst must not fire a fetch immediately.
+    expect(queueFetchCount).toBe(before);
+    await waitFor(() => expect(queueFetchCount).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(queueFetchCount).toBe(before + 1);
+  });
+
+  it("Q-DEB-2: unmount cancels a pending debounced refetch", async () => {
+    mockQueueRows = [makeEntry(PLAYER_ID, "waiting")];
+    const { result, unmount } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const before = queueFetchCount;
+
+    act(() => {
+      queueCallback?.();
+    });
+    unmount();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(queueFetchCount).toBe(before);
   });
 });

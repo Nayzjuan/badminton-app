@@ -294,6 +294,42 @@ describe("realtime refetch debounce — Unit Suite", () => {
     expect(captured.unsubs).toBeGreaterThanOrEqual(2);
   });
 
+  it("RRD-9: a stale TV refresh response cannot overwrite a newer one", async () => {
+    const pending: Array<(value: unknown) => void> = [];
+    tv.getTvData
+      .mockImplementationOnce(() => new Promise((resolve) => pending.push(resolve)) as never)
+      .mockImplementationOnce(() => new Promise((resolve) => pending.push(resolve)) as never);
+
+    const { result } = renderHook(() => useTvBoard("s1", []));
+    await flush();
+
+    act(() => {
+      captured.matches[0](evt({ id: "m1" }));
+    });
+    await tick();
+    expect(pending).toHaveLength(1);
+
+    act(() => {
+      captured.matches[0](evt({ id: "m2" }));
+    });
+    await tick();
+    expect(pending).toHaveLength(2);
+
+    await act(async () => {
+      pending[1]({ session: { id: "s1" }, matches: [{ id: "newer", status: "in_progress" }] });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(result.current.inProgress[0]?.id).toBe("newer");
+
+    await act(async () => {
+      pending[0]({ session: { id: "s1" }, matches: [{ id: "older", status: "in_progress" }] });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(result.current.inProgress[0]?.id).toBe("newer");
+  });
+
   // ───────────────────────────────────────────────────────────
   // useMatchAlerts — the ordering-critical one
   // ───────────────────────────────────────────────────────────

@@ -5,8 +5,8 @@
 // Covers src/lib/notifications/push-server.ts:
 //   PS-1 No-op on an empty id list (no web-push, no DB)
 //   PS-2 De-dupes user ids before querying subscriptions
-//   PS-3 COURT_CALL sends with { urgency:high, TTL:600, topic:court-call }
-//   PS-4 ON_DECK_WARNING sends with { urgency:high, TTL:300, topic:on-deck }
+//   PS-3 COURT_CALL sends with { urgency:high, TTL:600, topic:court-call, timeout:8000 }
+//   PS-4 ON_DECK_WARNING sends with { urgency:high, TTL:300, topic:on-deck, timeout:8000 }
 //   PS-5 Payload carries the type + title/body; no sessionId → /clubs fallback
 //   PS-6 Prunes 410/404 (expired) endpoints; counts the rest
 //   PS-7 sessionId resolves to a club → deep-links to /c/<slug>/play/<sessionId>
@@ -15,6 +15,8 @@
 //        pushToPlayers still resolves (never-throws contract preserved)
 //   PS-10 Missing VAPID keys no-op (no send, no throw, no subscription query)
 //   PS-11 Malformed nonempty VAPID keys no-op (setVapidDetails throws)
+//   PS-12 A non-410 send rejection increments errors and remaining sends continue
+//   PS-13 Stale-endpoint prune delete error logs a warning but does not reject
 //
 // Strategy: mock web-push, the service client, resolveSessionClubSlug, and
 // server-only. VAPID env vars are set so ensureVapid() passes.
@@ -38,6 +40,7 @@ vi.mock("web-push", () => ({
 type Sub = { endpoint: string; p256dh: string; auth_key: string };
 let subscriptions: Sub[] = [];
 let selectError: { message: string } | null = null;
+let pruneError: { message: string } | null = null;
 let lastSelectInUserIds: string[] | null = null;
 let deletedEndpoints: string[] | null = null;
 
@@ -60,7 +63,7 @@ function makeClient() {
             return Promise.resolve({ data: subscriptions, error: selectError });
           }
           deletedEndpoints = vals;
-          return Promise.resolve({ data: null, error: null });
+          return Promise.resolve({ data: null, error: pruneError });
         },
       };
       return chain;
@@ -108,6 +111,7 @@ describe("pushToPlayers — server push core", () => {
     process.env.VAPID_MAILTO = "mailto:test@example.com";
     subscriptions = [];
     selectError = null;
+    pruneError = null;
     lastSelectInUserIds = null;
     deletedEndpoints = null;
     sendNotificationMock.mockReset();
@@ -134,20 +138,30 @@ describe("pushToPlayers — server push core", () => {
   });
 
   // ── PS-3 ────────────────────────────────────────────────────
-  it("PS-3: COURT_CALL sets urgency:high, TTL:600, topic:court-call", async () => {
+  it("PS-3: COURT_CALL sets urgency:high, TTL:600, topic:court-call, timeout:8000", async () => {
     subscriptions = [SUB_A];
     await pushToPlayers(["u1"], "COURT_CALL");
     expect(sendNotificationMock).toHaveBeenCalledTimes(1);
     const [, , options] = sendNotificationMock.mock.calls[0];
-    expect(options).toEqual({ urgency: "high", TTL: 600, topic: "court-call" });
+    expect(options).toEqual({
+      urgency: "high",
+      TTL: 600,
+      topic: "court-call",
+      timeout: 8000,
+    });
   });
 
   // ── PS-4 ────────────────────────────────────────────────────
-  it("PS-4: ON_DECK_WARNING sets urgency:high, TTL:300, topic:on-deck", async () => {
+  it("PS-4: ON_DECK_WARNING sets urgency:high, TTL:300, topic:on-deck, timeout:8000", async () => {
     subscriptions = [SUB_A];
     await pushToPlayers(["u1"], "ON_DECK_WARNING");
     const [, , options] = sendNotificationMock.mock.calls[0];
-    expect(options).toEqual({ urgency: "high", TTL: 300, topic: "on-deck" });
+    expect(options).toEqual({
+      urgency: "high",
+      TTL: 300,
+      topic: "on-deck",
+      timeout: 8000,
+    });
   });
 
   // ── PS-5 ────────────────────────────────────────────────────
@@ -241,5 +255,44 @@ describe("pushToPlayers — server push core", () => {
     expect(res).toEqual({ sent: 0, errors: 0 });
     expect(sendNotificationMock).not.toHaveBeenCalled();
     expect(lastSelectInUserIds).toBeNull();
+  });
+
+  // ── PS-12 ───────────────────────────────────────────────────
+  it("PS-12: a non-410 send rejection increments errors and remaining sends continue", async () => {
+    subscriptions = [SUB_A, SUB_B];
+    sendNotificationMock.mockImplementation((sub: { endpoint: string }) => {
+      if (sub.endpoint === SUB_A.endpoint) {
+        return Promise.reject(new Error("push service unavailable"));
+      }
+      return Promise.resolve(undefined);
+    });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await pushToPlayers(["u1", "u2"], "COURT_CALL");
+
+    expect(res).toEqual({ sent: 1, errors: 1 });
+    expect(sendNotificationMock).toHaveBeenCalledTimes(2);
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+
+  // ── PS-13 ───────────────────────────────────────────────────
+  it("PS-13: stale-endpoint prune delete error logs a warning but does not reject", async () => {
+    subscriptions = [SUB_A, SUB_B];
+    pruneError = { message: "database unavailable" };
+    sendNotificationMock.mockImplementation((sub: { endpoint: string }) => {
+      if (sub.endpoint === SUB_B.endpoint) {
+        return Promise.reject({ statusCode: 410 });
+      }
+      return Promise.resolve(undefined);
+    });
+    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = await pushToPlayers(["u1", "u2"], "COURT_CALL");
+
+    expect(res).toEqual({ sent: 1, errors: 0 });
+    expect(deletedEndpoints).toEqual([SUB_B.endpoint]);
+    expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+    consoleWarnSpy.mockRestore();
   });
 });

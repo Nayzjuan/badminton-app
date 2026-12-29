@@ -996,19 +996,24 @@ async function runEngineInternal(
       // was the reason no match formed. The broadcast is fire-and-forget.
       if (capSaturation) {
         const anchor = workingPool[0];
-        broadcastCapSaturation(sessionId, {
-          // isRedZonePlayer, not a score test: CapSaturationPayload documents
-          // "red_zone" as "anchor has waited >= CRITICAL_WAIT_MINUTES" and the
-          // UI copy in sortable-card.tsx says "waiting over 20 min", so a score
-          // test made the payload disagree with both (a wait-22 / 3-games anchor
-          // scores 998 and was broadcast as "general").
-          type: isRedZonePlayer(anchor) ? "red_zone" : "general",
-          anchorPlayerId: anchor.player_id,
-          anchorPlayerName: anchor.display_name,
-          reason: result.capSaturationReason ?? "session_cap",
-        }).catch((err) => {
-          console.warn("[matchmaking] broadcastCapSaturation failed (non-fatal):", err);
-        });
+        // Capture the decision-time values before after() defers the send.
+        // isRedZonePlayer, not a score test: CapSaturationPayload documents
+        // "red_zone" as "anchor has waited >= CRITICAL_WAIT_MINUTES" and the
+        // UI copy in sortable-card.tsx says "waiting over 20 min", so a score
+        // test made the payload disagree with both (a wait-22 / 3-games anchor
+        // scores 998 and was broadcast as "general").
+        const anchorType = isRedZonePlayer(anchor) ? "red_zone" : "general";
+        const anchorPlayerId = anchor.player_id;
+        const anchorPlayerName = anchor.display_name;
+        const capReason = result.capSaturationReason ?? "session_cap";
+        after(() =>
+          broadcastCapSaturation(sessionId, {
+            type: anchorType,
+            anchorPlayerId,
+            anchorPlayerName,
+            reason: capReason,
+          })
+        );
       } else {
         console.error(
           `[matchmaking] runEngineInternal: slot ${i + 1}/${slotsAvailable} — ` +
@@ -1355,9 +1360,9 @@ async function runEngineInternal(
             holdSkipReason,
           },
         });
-        void broadcastRematchDeferred(sessionId, { at: new Date().toISOString() }).catch((err) => {
-          console.warn("[matchmaking] broadcastRematchDeferred failed (non-fatal):", err);
-        });
+        // `at` is the decision instant, not the after-response time.
+        const deferredAt = new Date().toISOString();
+        after(() => broadcastRematchDeferred(sessionId, { at: deferredAt }));
         break;
       }
     }

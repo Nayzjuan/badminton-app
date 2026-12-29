@@ -183,10 +183,9 @@ export async function swapPlayerInActiveMatch(
     return { success: false, message: `Swap failed: ${msg}` };
   }
 
-  await broadcastOrganizerIntervention(sessionId, "active_roster_changed", [
-    outPlayerId,
-    inPlayerId,
-  ]);
+  after(() =>
+    broadcastOrganizerIntervention(sessionId, "active_roster_changed", [outPlayerId, inPlayerId])
+  );
 
   // Court call: the incoming queue player was just dropped into a live match
   // (waiting → playing). Ping them to head to the court now.
@@ -282,7 +281,9 @@ export async function swapTeamsInActiveMatch(
     return { success: false, message: `Swap failed: ${msg}` };
   }
 
-  await broadcastOrganizerIntervention(sessionId, "active_roster_changed", [playerAId, playerBId]);
+  after(() =>
+    broadcastOrganizerIntervention(sessionId, "active_roster_changed", [playerAId, playerBId])
+  );
 
   return {
     success: true,
@@ -398,11 +399,13 @@ export async function swapActiveFromOnDeck(
   const outTeam = row?.o_out_team ?? "a";
   const onDeckTeam = row?.o_ondeck_team ?? "a";
 
-  await broadcastOrganizerIntervention(sessionId, "active_roster_changed", [
-    outPlayerId,
-    onDeckPlayerId,
-    fillPlayerId,
-  ]);
+  after(() =>
+    broadcastOrganizerIntervention(sessionId, "active_roster_changed", [
+      outPlayerId,
+      onDeckPlayerId,
+      fillPlayerId,
+    ])
+  );
 
   // Two pings: the on-deck player was promoted into the live match
   // (on_deck → playing = court call). The fill player is pinged only when
@@ -513,10 +516,12 @@ export async function undoLiveSwap(ctx: LiveSwapUndoContext): Promise<{ success:
       p_session_id: match.session_id,
     });
     if (!error) {
-      await broadcastOrganizerIntervention(match.session_id, "active_roster_changed", [
-        ctx.playerAId,
-        ctx.playerBId,
-      ]);
+      after(() =>
+        broadcastOrganizerIntervention(match.session_id, "active_roster_changed", [
+          ctx.playerAId,
+          ctx.playerBId,
+        ])
+      );
     }
     return { success: !error };
   }
@@ -543,10 +548,12 @@ export async function undoLiveSwap(ctx: LiveSwapUndoContext): Promise<{ success:
       p_is_undo: true,
     });
     if (!error) {
-      await broadcastOrganizerIntervention(ctx.sessionId, "active_roster_changed", [
-        ctx.outPlayerId,
-        ctx.inPlayerId,
-      ]);
+      after(() =>
+        broadcastOrganizerIntervention(ctx.sessionId, "active_roster_changed", [
+          ctx.outPlayerId,
+          ctx.inPlayerId,
+        ])
+      );
       await recomputeHeldReadiness(db, ctx.sessionId);
     }
     return { success: !error };
@@ -571,11 +578,13 @@ export async function undoLiveSwap(ctx: LiveSwapUndoContext): Promise<{ success:
       p_actor_name: actor.name,
     });
     if (!error) {
-      await broadcastOrganizerIntervention(ctx.sessionId, "active_roster_changed", [
-        ctx.outPlayerId,
-        ctx.onDeckPlayerId,
-        ctx.fillPlayerId,
-      ]);
+      after(() =>
+        broadcastOrganizerIntervention(ctx.sessionId, "active_roster_changed", [
+          ctx.outPlayerId,
+          ctx.onDeckPlayerId,
+          ctx.fillPlayerId,
+        ])
+      );
       await recomputeHeldReadiness(db, ctx.sessionId);
     }
     return { success: !error };

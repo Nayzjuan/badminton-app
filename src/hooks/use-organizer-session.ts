@@ -16,10 +16,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
-import { subscribeToOrganizerBroadcast } from "@/lib/realtime";
-import { whenRealtimeAuthReady } from "@/utils/supabase/client";
+import { subscribeToOrganizerBroadcast, subscribeToSessionSettings } from "@/lib/realtime";
 import { getSessionForOrganizer } from "@/app/actions/sessions";
 import type {
   AutoMatchmakingToggledPayload,
@@ -262,31 +261,13 @@ export function useOrganizerSession(
     // socket's role at join time, and the club-scoped sessions SELECT policy
     // rejects `anon`, so joining before the organizer's JWT propagates would
     // silently deliver zero events. The 15s poll below is the fallback.
-    let sessionChannel: RealtimeChannel | null = null;
-    let sessionChannelCancelled = false;
-
-    void whenRealtimeAuthReady().then(() => {
-      if (sessionChannelCancelled) return;
-      sessionChannel = supabase
-        .channel(`session-settings:${sessionId}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "UPDATE",
-            schema: "public",
-            table: "sessions",
-            filter: `id=eq.${sessionId}`,
-          },
-          (payload) => {
-            // Apply all session field changes EXCEPT is_auto_matchmaking_on and
-            // auto_publish. Those are synced via Broadcast so co-organizers (who
-            // are blocked by the sessions RLS SELECT policy) also receive them.
-            const next = payload.new as Partial<Session>;
-            const { is_auto_matchmaking_on: _a, auto_publish: _p, ...rest } = next;
-            setSession((prev) => ({ ...prev, ...rest }));
-          }
-        )
-        .subscribe();
+    const unsubSessionSettings = subscribeToSessionSettings(supabase, sessionId, (payload) => {
+      // Apply all session field changes EXCEPT is_auto_matchmaking_on and
+      // auto_publish. Those are synced via Broadcast so co-organizers also
+      // receive them; the split is kept for the faster broadcast path.
+      const next = payload.new as Partial<Session>;
+      const { is_auto_matchmaking_on: _a, auto_publish: _p, ...rest } = next;
+      setSession((prev) => ({ ...prev, ...rest }));
     });
 
     // Auto-matchmaking toggle sync via Broadcast (bypasses RLS).
@@ -437,8 +418,7 @@ export function useOrganizerSession(
     });
 
     return () => {
-      sessionChannelCancelled = true;
-      if (sessionChannel) supabase.removeChannel(sessionChannel);
+      unsubSessionSettings();
       // Drop any armed lease so it cannot fire after unmount.
       if (capLockTimerRef.current) {
         clearTimeout(capLockTimerRef.current);

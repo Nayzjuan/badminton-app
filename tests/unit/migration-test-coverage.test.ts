@@ -142,7 +142,6 @@ const GRANDFATHERED: string[] = [
   "is_session_organizer",
   "leaderboard_refresh_state",
   "player_renames",
-  "push_subscriptions",
   "realtime_topic_session_id",
   "reorder_on_deck_matches",
   "requeue_finished_players",
