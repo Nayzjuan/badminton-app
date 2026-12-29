@@ -94,13 +94,7 @@ export function useOrganizerCourts(
       () => void fetchCourtsRef.current(),
       REALTIME_REFETCH_DEBOUNCE_MS
     );
-    const unsub = subscribeToCourts(
-      supabase,
-      sessionId,
-      courtDeb.run,
-      undefined,
-      onChannelStatus
-    );
+    const unsub = subscribeToCourts(supabase, sessionId, courtDeb.run, undefined, onChannelStatus);
     return () => {
       courtDeb.cancel();
       unsub();

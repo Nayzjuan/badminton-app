@@ -106,20 +106,17 @@ export function useMatchAlerts({
   // live swaps). Keeping push server-side is what makes it fire when
   // this hook isn't even running (app closed / websocket suspended),
   // and removing the client push here prevents a double notification.
-  const fireAlert = useCallback(
-    async (type: AlertType) => {
-      // play* functions are async and await ctx.resume() internally
-      // so they work correctly on Android Chrome.
-      if (audioEnabledRef.current) {
-        if (type === "ON_DECK_WARNING") {
-          await playWarningBeep();
-        } else {
-          await playCourtCall();
-        }
+  const fireAlert = useCallback(async (type: AlertType) => {
+    // play* functions are async and await ctx.resume() internally
+    // so they work correctly on Android Chrome.
+    if (audioEnabledRef.current) {
+      if (type === "ON_DECK_WARNING") {
+        await playWarningBeep();
+      } else {
+        await playCourtCall();
       }
-    },
-    []
-  );
+    }
+  }, []);
 
   // ── Initial state bootstrap ──────────────────────────────────
   // Seeds the lastQueueStatus / lastMatchStatus refs so the first

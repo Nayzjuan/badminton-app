@@ -165,7 +165,13 @@ describe("deferred subscription lifecycle", () => {
   it("RD-5: an old subscription's late CLOSED cannot clear a newer same-name subscription", async () => {
     const oldClient = makeFakeClient();
     const oldStatus = vi.fn();
-    const unsubOld = subscribeToCourts(oldClient.client as never, SESSION, vi.fn(), undefined, oldStatus);
+    const unsubOld = subscribeToCourts(
+      oldClient.client as never,
+      SESSION,
+      vi.fn(),
+      undefined,
+      oldStatus
+    );
     releaseAuth();
     await flush();
     const oldHandler = oldClient.status();
@@ -174,7 +180,13 @@ describe("deferred subscription lifecycle", () => {
 
     const newClient = makeFakeClient();
     const newStatus = vi.fn();
-    const unsubNew = subscribeToCourts(newClient.client as never, SESSION, vi.fn(), undefined, newStatus);
+    const unsubNew = subscribeToCourts(
+      newClient.client as never,
+      SESSION,
+      vi.fn(),
+      undefined,
+      newStatus
+    );
     await flush();
     const newHandler = newClient.status();
     newHandler?.("SUBSCRIBED");
