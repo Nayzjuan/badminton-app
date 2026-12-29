@@ -6,6 +6,7 @@
 // to /play before enroll. Token is not the session UUID.
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { lookupCoOrganizerInvite } from "@/lib/resolve-co-organizer-invite";
 import { sessionCoOrgShare } from "@/lib/club-paths";
@@ -42,8 +43,17 @@ export default async function CoOrganizerInvitePage({ params }: PageProps) {
   if (!found.ok) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-start bg-cc-bg px-4 py-8 sm:justify-center">
-        <div className="w-full max-w-sm rounded-lg border border-cc-border bg-cc-bg-2 px-4 py-8 text-center">
+        <div className="w-full max-w-sm space-y-4 rounded-lg border border-cc-border bg-cc-bg-2 px-4 py-8 text-center">
           <p className="text-sm text-cc-t1">This invite is invalid or expired.</p>
+          <p className="text-xs text-cc-t3">
+            Ask the session organizer to share a fresh co-organizer QR code or link.
+          </p>
+          <Link
+            href="/"
+            className="text-xs font-semibold text-cc-accent-text underline underline-offset-2"
+          >
+            Go home
+          </Link>
         </div>
       </main>
     );

@@ -8,12 +8,12 @@
 // ============================================================
 
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { getClubBySlug } from "@/lib/clubs";
 import { sessionShare } from "@/lib/club-paths";
 import { joinPageMetadata } from "@/lib/join-metadata";
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
 import { ClubJoinScreen } from "@/components/join/club-join-screen";
+import { JoinLinkInvalid } from "@/components/join/join-link-invalid";
 
 interface ShortJoinPageProps {
   params: Promise<{ sessionId: string }>;
@@ -33,6 +33,6 @@ export async function generateMetadata({ params }: ShortJoinPageProps): Promise<
 export default async function ShortJoinPage({ params }: ShortJoinPageProps) {
   const { sessionId } = await params;
   const found = await lookupActiveJoinSession(sessionId);
-  if (!found.ok) redirect("/play");
+  if (!found.ok) return <JoinLinkInvalid />;
   return <ClubJoinScreen clubSlug={found.clubSlug} sessionId={found.sessionId} />;
 }

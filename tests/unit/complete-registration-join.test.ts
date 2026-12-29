@@ -229,4 +229,48 @@ describe("completeRegistrationJoinAction", () => {
     const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
     expect(result).toMatchObject({ success: false, code: "club_inactive" });
   });
+
+  it("RJ-13: a rejected club lookup returns a retryable failure instead of throwing", async () => {
+    authClient({
+      user: true,
+      profile: { needs_rename: false, needs_name_confirm: false },
+    });
+    vi.mocked(getClubBySlug).mockRejectedValue(new Error("club lookup exploded"));
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "temporary" });
+    expect(joinQueueAction).not.toHaveBeenCalled();
+  });
+
+  it("RJ-14: a rejected session lookup returns a retryable failure instead of throwing", async () => {
+    authClient({
+      user: true,
+      profile: { needs_rename: false, needs_name_confirm: false },
+    });
+    vi.mocked(lookupActiveJoinSession).mockRejectedValue(new Error("session lookup exploded"));
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "temporary" });
+    expect(joinQueueAction).not.toHaveBeenCalled();
+  });
+
+  it("RJ-15: a rejected profile read returns profile_unavailable instead of throwing", async () => {
+    vi.mocked(createServerSupabaseClient).mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: UID } } }) },
+      from: vi.fn(() => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("profile lookup exploded");
+            },
+          }),
+        }),
+      })),
+    } as never);
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "profile_unavailable" });
+    expect(ensureClubMembership).not.toHaveBeenCalled();
+    expect(joinQueueAction).not.toHaveBeenCalled();
+  });
 });

@@ -13,6 +13,18 @@
 
 ---
 
+## Archived from MEMORY.md on 2026-12-29 (file over the 40 KB cap)
+
+## 2026-12-23 — engine_events APPLIED; after() waits; holdSkipReason
+
+Applied on `usxftpexoimletqmrggb` stamp `20261223000000`. Kinds: `engine_run`, `least_rematch_refresh`, `escape_hold`, `rematch_deferred` (`payload.holdSkipReason`: `no_capacity` | `d4` | `no_body` | `no_clean_four` | `held_still_rematch` | `missing_source` | `execute_failed`), `rematch_fallback_committed`, `late_seat`. `logEngineEvent` returns the insert promise to Next `after()`. Query: `select kind, payload->>'holdSkipReason', created_at from engine_events where session_id = $1 order by created_at`.
+
+## 2026-12-23 — rotation freshness Tasks 0–4 shipped; `MATCHMAKING_REMATCH_DEFER` ON in prod
+
+PRs #108–#112 on main; plan archived (`docs/archive/ROTATION_FRESHNESS_IMPLEMENTATION.md`). Task 1 `MATCHMAKING_LEAST_REMATCH_FALLBACK` (unset=on) and Task 2 manual fresher-four callout are live. **`MATCHMAKING_REMATCH_DEFER=on` is now set in Vercel Production (config) and production was redeployed** — the flag-on session-night trial for Tasks 3+4: deferral + `rematch_deferred` toast, late seat / court claim / “Publish & start”, escape holds (trigger rematchFallback, deferral state only — no free-court idling; baseRematchPairs; D3 anchor <20; D4 ≤2 courts max 1 unready hold; `hasFeedableCapacity` unchanged). Code default remains off. After the night: review the agreed idle limit (auto-publish 0 added court-idle; draft one organiser tap; max wait +3 min), then engine vs manual over ≥4 Thursdays. Rollback: set env `off` + redeploy.
+Tests: `escape-holds.test.ts` (14), `escape-holds-realdb.test.ts` (9); unit 165 files / 2549 pass | 1 skipped; integration 36 files / 386 pass.
+Fixed in PR #113 (`fix/freshness-gate-and-smoke`): `npm run test:freshness-gate` exits 0 — G-2 Oct 3 uses non-inferiority ≤ baseline+1 (`OCT3_NEAR_IDENTICAL_MARGIN`; #103 + Task 1 moved Oct 3 12.2→12.8; 24 seeds paired diff +0.375, SD 1.35, never negative; old strict `<` failed 20/20 K=5 blocks), gate pins pair-rule flags on, new G-12 requires refresh successes > 0 (no-op candidate fails). Post-Deploy Smoke: added 6 Actions secrets (`TEST_SESSION_ID`, Supabase URL + service key, `TEST_ORGANIZER_EMAIL/PASSWORD/PIN`), pinned smoke + e2e-regression runners to `ubuntu-24.04` (ubuntu-latest → 26.04; Playwright 1.59.1 unsupported), production-scoped smoke concurrency group (preview events were cancelling it); workflow_dispatch run 51216717002 passed. Do not use ubuntu-latest for Playwright jobs.
+
 ## 2026-12-23 — live E2E holes from the rotation trial pass
 
 Archived from `MEMORY.md` after `engine_events` (file over the 40 KB cap). Production click-through (dusky-six, flag on) left four red specs, none an engine deadlock. I-10a seeds two on-deck fours then double-clicks one court. Scenario P: last-game is the primary chip (`deriveCandidateMarkers`); tapRow identifies the row by `Select ${name}` then clicks `td.font-medium`; P-3 clicks “Create anyway”; P-4 counts 2 Completed rows in each of 2 lists (`pairKey`). `pushToPlayers` no-ops with one log when VAPID is unset or unusable. Replay still cannot model Task 3/4 holds/deferral.

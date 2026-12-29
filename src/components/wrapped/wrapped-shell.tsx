@@ -63,6 +63,7 @@ export function WrappedShell({
   const [introVisible, setIntroVisible] = useState(!introDismissed);
   // Guard against double-click: set true before the async action, reset on error.
   const [isDismissing, setIsDismissing] = useState(false);
+  const [dismissError, setDismissError] = useState<string | null>(null);
   const router = useRouter();
   // Resolves to the club slug when rendered under /c/[clubSlug]/wrapped/... and
   // null on the root /wrapped/... route — same pathname-derived pattern as
@@ -87,9 +88,11 @@ export function WrappedShell({
   const handleDone = useCallback(async () => {
     if (isDismissing) return;
     setIsDismissing(true);
+    setDismissError(null);
     const result = await dismissWrappedIntro(sessionId, playerId);
     if (!result.success) {
       console.error("[WrappedShell] dismissWrappedIntro failed:", result.error);
+      setDismissError("Couldn't save this recap just now. Please try again.");
       setIsDismissing(false); // let player retry
       return;
     }
@@ -195,6 +198,20 @@ export function WrappedShell({
           <WrappedMatchRecap matchHistory={matchHistory} />
 
           {/* ── Footer: share + done ──────────────────── */}
+          {dismissError && (
+            <p
+              role="alert"
+              style={{
+                padding: "0 1.25rem",
+                margin: 0,
+                color: "#FCA5A5",
+                fontSize: "0.8rem",
+                textAlign: "center",
+              }}
+            >
+              {dismissError}
+            </p>
+          )}
           <div
             style={{
               padding: "1rem 1.25rem",

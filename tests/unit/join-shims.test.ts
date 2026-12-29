@@ -31,6 +31,9 @@ vi.mock("@/lib/clubs", () => ({
 vi.mock("@/components/join/club-join-screen", () => ({
   ClubJoinScreen: vi.fn(() => null),
 }));
+vi.mock("@/components/join/join-link-invalid", () => ({
+  JoinLinkInvalid: vi.fn(() => null),
+}));
 
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
 import JoinShim from "@/app/play/join/page";
@@ -88,10 +91,10 @@ describe("join shims", () => {
     );
   });
 
-  it("JS-5: /j/<id> with a dead session redirects to /play", async () => {
+  it("JS-5: /j/<id> with a dead session renders the explicit invalid-link state (no silent redirect)", async () => {
     vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false });
     expect(await dest(() => ShortJoinPage({ params: Promise.resolve({ sessionId: SID }) }))).toBe(
-      "REDIRECT:/play"
+      "FELL_THROUGH"
     );
   });
 

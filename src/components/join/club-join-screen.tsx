@@ -5,6 +5,7 @@ import { getClubBySlug } from "@/lib/clubs";
 import { isValidUUID } from "@/lib/validate";
 import { LoginForm } from "@/components/login-form";
 import { JoinFinalizer } from "@/components/join/join-finalizer";
+import { JoinLinkInvalid } from "@/components/join/join-link-invalid";
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
 
 /**
@@ -25,6 +26,10 @@ export async function ClubJoinScreen({
   const validSessionId = sessionId && isValidUUID(sessionId) ? sessionId : undefined;
   const sessionLookup = validSessionId ? await lookupActiveJoinSession(validSessionId) : null;
   const bound = sessionLookup?.ok && sessionLookup.clubSlug === club.slug ? sessionLookup : null;
+  // A URL that names a session must resolve to THAT live session. If it
+  // doesn't (ended, malformed, another club) show an explicit dead-link
+  // state — never silently fall back to a club-only join.
+  if (sessionId && !bound) return <JoinLinkInvalid />;
   const sessionName = bound?.name;
   const boundSessionId = bound?.sessionId;
 

@@ -24,11 +24,11 @@ After a context compaction, do **not** re-read any of this.
 | `MATCHMAKING.md` | 21 KB | Older standalone narrative of the matchmaking engine. |
 | `docs/MATCHMAKING_ENGINE.md` | 33 KB | Present-tense description of the implemented matchmaking engine. |
 | `docs/FEATURE_MAP.md` | 4 KB | Thin feature-slice index. Skim, then open one partner doc — do not read every slice. |
-| `src/types/database.ts` | 54 KB | SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`. |
+| `src/types/database.ts` | 55 KB | SOURCE OF TRUTH for schema. Read whole. Row types are `type`, never `interface`. |
 
 ---
 
-## `APP_MANIFEST.md` — 442 KB
+## `APP_MANIFEST.md` — 444 KB
 
 | Section | Lines | Read with |
 |---|---|---|
@@ -91,73 +91,73 @@ After a context compaction, do **not** re-read any of this.
 | **3.7.1 One-time milestone awards (migrations `20260811000000` + `20260811000001`)** | 1157–1234 | `sed -n '1157,1234p' APP_MANIFEST.md` |
 | **3.7.2 A wrap is as of its own session (migration `20260820000000`)** | 1235–1261 | `sed -n '1235,1261p' APP_MANIFEST.md` |
 | **3.7.3 A hidden session is nobody's previous night (migration `20260821000000`)** | 1262–1279 | `sed -n '1262,1279p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.8 Player Identity Reconnect | 1280–1296 | `sed -n '1280,1296p' APP_MANIFEST.md` |
-| **Club PIN lookup (owner/admin recovery)** | 1297–1304 | `sed -n '1297,1304p' APP_MANIFEST.md` |
-| **Queue-status audit (`queue_status_events`)** | 1305–1310 | `sed -n '1305,1310p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.8a Credential-guessing rate limits | 1311–1332 | `sed -n '1311,1332p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.8b Duplicate-Name Resolution (forced rename on next login) | 1333–1366 | `sed -n '1333,1366p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.8c Google OAuth — Sign-in & Account Upgrade | 1367–1437 | `sed -n '1367,1437p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.8d Leaderboard read lockdown | 1438–1463 | `sed -n '1438,1463p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.9 Leaderboard | 1464–1485 | `sed -n '1464,1485p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.10 QR-Code Session Join | 1486–1502 | `sed -n '1486,1502p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.11 H2H (Head-to-Head) Strip | 1503–1516 | `sed -n '1503,1516p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.12 TV Scoreboard | 1517–1524 | `sed -n '1517,1524p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.13 Pocket Ping (Push Notifications) | 1525–1560 | `sed -n '1525,1560p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.14 Step Out / Soft Pause | 1561–1575 | `sed -n '1561,1575p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.14b Queue — List / By-Skill view toggle | 1576–1592 | `sed -n '1576,1592p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.15 Player Self-Scoring | 1593–1602 | `sed -n '1593,1602p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.16 My Session History | 1603–1616 | `sed -n '1603,1616p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.17 Stateless Organizer Auth / Session Auto-Discovery | 1617–1624 | `sed -n '1617,1624p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.18 UUID Input Validation (Cross-cutting) | 1625–1641 | `sed -n '1625,1641p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.19 Checkout / Leave Session | 1642–1669 | `sed -n '1642,1669p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.20 Wait-time Monitor (Bottleneck Detection) | 1670–1693 | `sed -n '1670,1693p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.21 Fix Player Record (Historical Roster Correction) | 1694–1734 | `sed -n '1694,1734p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.22 Live Match Player Swap (Active Court Roster Correction) | 1735–1775 | `sed -n '1735,1775p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.22a RPC execute lockdown + live-swap session binding | 1776–1812 | `sed -n '1776,1812p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.23–3.44 Incident write-ups (moved out of this file) | 1813–1840 | `sed -n '1813,1840p' APP_MANIFEST.md` |
-| **4. UI/UX Conventions (Impeccable Standards)** | 1841–1842 | `sed -n '1841,1842p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.1 Design System — "Court Nights" Theme | 1843–1846 | `sed -n '1843,1846p' APP_MANIFEST.md` |
-| **Font Stack — 4 typefaces, 4 roles** | 1847–1857 | `sed -n '1847,1857p' APP_MANIFEST.md` |
-| **Color Space — OKLCH (perceptually uniform)** | 1858–1861 | `sed -n '1858,1861p' APP_MANIFEST.md` |
-| **Semantic tokens — Light mode (`:root`)** | 1862–1878 | `sed -n '1862,1878p' APP_MANIFEST.md` |
-| **Semantic tokens — Dark mode (`.dark`)** | 1879–1893 | `sed -n '1879,1893p' APP_MANIFEST.md` |
-| **Organizer Command-Center Token Namespace (`cc-*`)** | 1894–1915 | `sed -n '1894,1915p' APP_MANIFEST.md` |
-| **Key components added in the revamp** | 1916–1925 | `sed -n '1916,1925p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.2 Color Semantic Language | 1926–1940 | `sed -n '1926,1940p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.3 Typography Hierarchy | 1941–1955 | `sed -n '1941,1955p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.4 Spacing Conventions | 1956–1964 | `sed -n '1956,1964p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.5 The "No Box-in-a-Box" Rule | 1965–1974 | `sed -n '1965,1974p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.6 Anti-Pattern Prohibitions | 1975–1990 | `sed -n '1975,1990p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.7 Animations & Transitions | 1991–2004 | `sed -n '1991,2004p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;4.8 Component Patterns | 2005–2050 | `sed -n '2005,2050p' APP_MANIFEST.md` |
-| **5. Realtime Architecture** | 2051–2078 | `sed -n '2051,2078p' APP_MANIFEST.md` |
-| **6. Architectural Patterns & Rules** | 2079–2080 | `sed -n '2079,2080p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Server Action Convention | 2081–2128 | `sed -n '2081,2128p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;dnd-kit Isolation | 2129–2139 | `sed -n '2129,2139p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;TypeScript Convention | 2140–2146 | `sed -n '2140,2146p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Service Client Rule | 2147–2150 | `sed -n '2147,2150p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;PostgREST Gotchas | 2151–2155 | `sed -n '2151,2155p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Null-guard on Draft Functions | 2156–2161 | `sed -n '2156,2161p' APP_MANIFEST.md` |
-| **7. Testing** | 2162–2163 | `sed -n '2162,2163p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Unit Tests (Vitest) | 2164–2287 | `sed -n '2164,2287p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;E2E Tests (Playwright) | 2288–2319 | `sed -n '2288,2319p' APP_MANIFEST.md` |
-| **Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)** | 2320–2363 | `sed -n '2320,2363p' APP_MANIFEST.md` |
-| **Nightly E2E regression (`.github/workflows/e2e-regression.yml`)** | 2364–2376 | `sed -n '2364,2376p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Integration Tests (Vitest — live Supabase) | 2377–2421 | `sed -n '2377,2421p' APP_MANIFEST.md` |
-| **The migration set must replay from scratch** | 2422–2504 | `sed -n '2422,2504p' APP_MANIFEST.md` |
-| **`after()` in integration tests** | 2505–2531 | `sed -n '2505,2531p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Test Helpers & Fixtures | 2532–2546 | `sed -n '2532,2546p' APP_MANIFEST.md` |
-| **8. File Map** | 2547–2883 | `sed -n '2547,2883p' APP_MANIFEST.md` |
-| **9. Known Gotchas** | 2884–2920 | `sed -n '2884,2920p' APP_MANIFEST.md` |
-| **10. Digital Twin — Interactive Architecture Documentation** | 2921–2926 | `sed -n '2921,2926p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Purpose | 2927–2930 | `sed -n '2927,2930p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Pages | 2931–2953 | `sed -n '2931,2953p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Key Architecture Decisions | 2954–2972 | `sed -n '2954,2972p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Known Dev-Mode Quirk | 2973–2976 | `sed -n '2973,2976p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;Build & Dev Commands | 2977–2989 | `sed -n '2977,2989p' APP_MANIFEST.md` |
-| **11. Multi-Tenant (Clubs)** | 2990–3151 | `sed -n '2990,3151p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;11.1–11.8 Multi-tenant incident write-ups (moved out of this file) | 3152–3168 | `sed -n '3152,3168p' APP_MANIFEST.md` |
-| &nbsp;&nbsp;&nbsp;&nbsp;3.39–3.44 (late incident write-ups, formerly appended below §11) | 3169–3184 | `sed -n '3169,3184p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.8 Player Identity Reconnect | 1280–1297 | `sed -n '1280,1297p' APP_MANIFEST.md` |
+| **Club PIN lookup (owner/admin recovery)** | 1298–1305 | `sed -n '1298,1305p' APP_MANIFEST.md` |
+| **Queue-status audit (`queue_status_events`)** | 1306–1311 | `sed -n '1306,1311p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.8a Credential-guessing rate limits | 1312–1333 | `sed -n '1312,1333p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.8b Duplicate-Name Resolution (forced rename on next login) | 1334–1367 | `sed -n '1334,1367p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.8c Google OAuth — Sign-in & Account Upgrade | 1368–1438 | `sed -n '1368,1438p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.8d Leaderboard read lockdown | 1439–1464 | `sed -n '1439,1464p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.9 Leaderboard | 1465–1486 | `sed -n '1465,1486p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.10 QR-Code Session Join | 1487–1506 | `sed -n '1487,1506p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.11 H2H (Head-to-Head) Strip | 1507–1520 | `sed -n '1507,1520p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.12 TV Scoreboard | 1521–1528 | `sed -n '1521,1528p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.13 Pocket Ping (Push Notifications) | 1529–1564 | `sed -n '1529,1564p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.14 Step Out / Soft Pause | 1565–1579 | `sed -n '1565,1579p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.14b Queue — List / By-Skill view toggle | 1580–1596 | `sed -n '1580,1596p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.15 Player Self-Scoring | 1597–1606 | `sed -n '1597,1606p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.16 My Session History | 1607–1620 | `sed -n '1607,1620p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.17 Stateless Organizer Auth / Session Auto-Discovery | 1621–1628 | `sed -n '1621,1628p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.18 UUID Input Validation (Cross-cutting) | 1629–1645 | `sed -n '1629,1645p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.19 Checkout / Leave Session | 1646–1673 | `sed -n '1646,1673p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.20 Wait-time Monitor (Bottleneck Detection) | 1674–1697 | `sed -n '1674,1697p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.21 Fix Player Record (Historical Roster Correction) | 1698–1738 | `sed -n '1698,1738p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.22 Live Match Player Swap (Active Court Roster Correction) | 1739–1779 | `sed -n '1739,1779p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.22a RPC execute lockdown + live-swap session binding | 1780–1816 | `sed -n '1780,1816p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.23–3.44 Incident write-ups (moved out of this file) | 1817–1844 | `sed -n '1817,1844p' APP_MANIFEST.md` |
+| **4. UI/UX Conventions (Impeccable Standards)** | 1845–1846 | `sed -n '1845,1846p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.1 Design System — "Court Nights" Theme | 1847–1850 | `sed -n '1847,1850p' APP_MANIFEST.md` |
+| **Font Stack — 4 typefaces, 4 roles** | 1851–1861 | `sed -n '1851,1861p' APP_MANIFEST.md` |
+| **Color Space — OKLCH (perceptually uniform)** | 1862–1865 | `sed -n '1862,1865p' APP_MANIFEST.md` |
+| **Semantic tokens — Light mode (`:root`)** | 1866–1882 | `sed -n '1866,1882p' APP_MANIFEST.md` |
+| **Semantic tokens — Dark mode (`.dark`)** | 1883–1897 | `sed -n '1883,1897p' APP_MANIFEST.md` |
+| **Organizer Command-Center Token Namespace (`cc-*`)** | 1898–1919 | `sed -n '1898,1919p' APP_MANIFEST.md` |
+| **Key components added in the revamp** | 1920–1929 | `sed -n '1920,1929p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.2 Color Semantic Language | 1930–1944 | `sed -n '1930,1944p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.3 Typography Hierarchy | 1945–1959 | `sed -n '1945,1959p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.4 Spacing Conventions | 1960–1968 | `sed -n '1960,1968p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.5 The "No Box-in-a-Box" Rule | 1969–1978 | `sed -n '1969,1978p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.6 Anti-Pattern Prohibitions | 1979–1994 | `sed -n '1979,1994p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.7 Animations & Transitions | 1995–2008 | `sed -n '1995,2008p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;4.8 Component Patterns | 2009–2054 | `sed -n '2009,2054p' APP_MANIFEST.md` |
+| **5. Realtime Architecture** | 2055–2082 | `sed -n '2055,2082p' APP_MANIFEST.md` |
+| **6. Architectural Patterns & Rules** | 2083–2084 | `sed -n '2083,2084p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Server Action Convention | 2085–2132 | `sed -n '2085,2132p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;dnd-kit Isolation | 2133–2143 | `sed -n '2133,2143p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;TypeScript Convention | 2144–2150 | `sed -n '2144,2150p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Service Client Rule | 2151–2154 | `sed -n '2151,2154p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;PostgREST Gotchas | 2155–2159 | `sed -n '2155,2159p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Null-guard on Draft Functions | 2160–2165 | `sed -n '2160,2165p' APP_MANIFEST.md` |
+| **7. Testing** | 2166–2167 | `sed -n '2166,2167p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Unit Tests (Vitest) | 2168–2291 | `sed -n '2168,2291p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;E2E Tests (Playwright) | 2292–2323 | `sed -n '2292,2323p' APP_MANIFEST.md` |
+| **Post-deploy smoke (`.github/workflows/post-deploy-smoke.yml`)** | 2324–2367 | `sed -n '2324,2367p' APP_MANIFEST.md` |
+| **Nightly E2E regression (`.github/workflows/e2e-regression.yml`)** | 2368–2380 | `sed -n '2368,2380p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Integration Tests (Vitest — live Supabase) | 2381–2425 | `sed -n '2381,2425p' APP_MANIFEST.md` |
+| **The migration set must replay from scratch** | 2426–2508 | `sed -n '2426,2508p' APP_MANIFEST.md` |
+| **`after()` in integration tests** | 2509–2535 | `sed -n '2509,2535p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Test Helpers & Fixtures | 2536–2550 | `sed -n '2536,2550p' APP_MANIFEST.md` |
+| **8. File Map** | 2551–2887 | `sed -n '2551,2887p' APP_MANIFEST.md` |
+| **9. Known Gotchas** | 2888–2924 | `sed -n '2888,2924p' APP_MANIFEST.md` |
+| **10. Digital Twin — Interactive Architecture Documentation** | 2925–2930 | `sed -n '2925,2930p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Purpose | 2931–2934 | `sed -n '2931,2934p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Pages | 2935–2957 | `sed -n '2935,2957p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Key Architecture Decisions | 2958–2976 | `sed -n '2958,2976p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Known Dev-Mode Quirk | 2977–2980 | `sed -n '2977,2980p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;Build & Dev Commands | 2981–2993 | `sed -n '2981,2993p' APP_MANIFEST.md` |
+| **11. Multi-Tenant (Clubs)** | 2994–3155 | `sed -n '2994,3155p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;11.1–11.8 Multi-tenant incident write-ups (moved out of this file) | 3156–3172 | `sed -n '3156,3172p' APP_MANIFEST.md` |
+| &nbsp;&nbsp;&nbsp;&nbsp;3.39–3.44 (late incident write-ups, formerly appended below §11) | 3173–3188 | `sed -n '3173,3188p' APP_MANIFEST.md` |
 
 ---
 
@@ -207,13 +207,13 @@ Index and prompting rules: `docs/FEATURE_MAP.md`.
 
 | File | Size |
 |---|---|
-| `docs/slices/CLUB_IDENTITY.md` | 25 KB |
-| `docs/slices/COURTS_HELD.md` | 10 KB |
+| `docs/slices/CLUB_IDENTITY.md` | 28 KB |
+| `docs/slices/COURTS_HELD.md` | 13 KB |
 | `docs/slices/DIGITAL_TWIN.md` | 4 KB |
-| `docs/slices/QUEUE.md` | 8 KB |
-| `docs/slices/REALTIME.md` | 6 KB |
-| `docs/slices/RESULTS.md` | 7 KB |
-| `docs/slices/SESSION_LIFECYCLE.md` | 13 KB |
+| `docs/slices/QUEUE.md` | 10 KB |
+| `docs/slices/REALTIME.md` | 10 KB |
+| `docs/slices/RESULTS.md` | 11 KB |
+| `docs/slices/SESSION_LIFECYCLE.md` | 17 KB |
 | `docs/slices/SURFACES.md` | 5 KB |
 
 ---
@@ -289,7 +289,7 @@ reader treats it as a gap to close and reintroduces the design that was delibera
 | `docs/archive/LEADERBOARD_UI_SPEC.md` | 23 KB |
 | `docs/archive/MATCHMAKING_ENGINE_AUDIT_2026-08-12.md` | 12 KB |
 | `docs/archive/MATCH_PROVENANCE_AUDIT_PLAN.md` | 33 KB |
-| `docs/archive/MEMORY_HISTORY.md` | 633 KB |
+| `docs/archive/MEMORY_HISTORY.md` | 635 KB |
 | `docs/archive/MIGRATION_CHECKLIST.md` | 1021 B |
 | `docs/archive/MONTHLY_LEADERBOARD_PLAN.md` | 22 KB |
 | `docs/archive/MULTI_TENANT_PHASE2_PLAN.md` | 8 KB |

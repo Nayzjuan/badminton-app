@@ -38,8 +38,24 @@ export async function GET(request: Request): Promise<Response> {
   const code = url.searchParams.get("code");
   const errorCode = url.searchParams.get("error_code");
   const intent = url.searchParams.get("intent");
-  const next = safeNext(url.searchParams.get("next"));
+  const rawNext = url.searchParams.get("next");
+  const next = safeNext(rawNext);
+  // Preserve an explicit, safe return target across OAuth failures so a
+  // QR/invite scan doesn't lose its context. The default fallback (`/clubs`)
+  // is intentionally not forwarded.
+  const preservedNext = rawNext ? safeNext(rawNext, "") : "";
   const clubSlug = url.searchParams.get("club");
+
+  const redirectRootError = (error: string): NextResponse => {
+    const params = new URLSearchParams({ error });
+    if (preservedNext) params.set("next", preservedNext);
+    return NextResponse.redirect(`${origin}/?${params.toString()}`);
+  };
+  const redirectWithError = (path: string, error: string): NextResponse => {
+    const dest = new URL(path, origin);
+    dest.searchParams.set("error", error);
+    return NextResponse.redirect(dest.toString());
+  };
 
   if (errorCode === "identity_already_exists") {
     if (intent === "link") {
@@ -63,18 +79,19 @@ export async function GET(request: Request): Promise<Response> {
         return res;
       }
     }
-    const returnPath = intent === "link" ? next : "/";
-    return NextResponse.redirect(`${origin}${returnPath}?error=already_linked`);
+    return intent === "link" && preservedNext
+      ? redirectWithError(preservedNext, "already_linked")
+      : redirectRootError("already_linked");
   }
 
   if (url.searchParams.get("error") || !code) {
-    return NextResponse.redirect(`${origin}/?error=oauth`);
+    return redirectRootError("oauth");
   }
 
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    return NextResponse.redirect(`${origin}/?error=oauth`);
+    return redirectRootError("oauth");
   }
 
   if (intent === "link") {

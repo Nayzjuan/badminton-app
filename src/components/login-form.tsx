@@ -15,7 +15,7 @@ import { signInAnonymously, reconnectPlayer } from "@/app/actions/auth";
 import type { SkillLevel } from "@/types/database";
 import { Spinner } from "./reconnect-modal";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
-import { clubPlay, clubBase, sessionShare, clubJoin } from "@/lib/club-paths";
+import { sessionShare, clubJoin } from "@/lib/club-paths";
 import { SkillLevelPicker } from "@/components/player/skill-level-picker";
 import { displayNameSchema, pinSchema, skillLevelSchema } from "@/lib/schemas/auth";
 import { trackRegistration, type RegistrationEntry } from "@/lib/registration-analytics";
@@ -231,12 +231,19 @@ export function LoginForm({ sessionId, clubSlug, next }: LoginFormProps = {}) {
         router.replace(sessionShare(sessionId));
         return;
       }
+      if (clubSlug) {
+        // A club-only join page must still run JoinFinalizer so the
+        // returning player is actually enrolled in this club. Pushing a
+        // session id from another club here would 404 inside /c/<slug>.
+        router.replace(clubJoin(clubSlug));
+        return;
+      }
       if (result.wrappedUrl) {
         router.push(result.wrappedUrl);
       } else if (result.sessionId) {
-        router.push(clubSlug ? clubPlay(clubSlug, result.sessionId) : `/play/${result.sessionId}`);
+        router.push(`/play/${result.sessionId}`);
       } else {
-        router.push(clubSlug ? clubBase(clubSlug) : "/play");
+        router.push("/play");
       }
     });
   }
@@ -444,7 +451,7 @@ export function LoginForm({ sessionId, clubSlug, next }: LoginFormProps = {}) {
             {newIsPending && <Spinner />}
             {newIsPending ? pendingLabel(entry) : submitLabel(entry)}
           </button>
-          {entry === "direct" && (
+          {entry === "direct" && !next && (
             <p className="text-center text-xs text-cc-t2">
               This creates your profile. Scan a session QR next to join the queue.
             </p>

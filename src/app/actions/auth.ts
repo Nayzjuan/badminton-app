@@ -415,18 +415,40 @@ export async function reconnectPlayer(
   // club_members has TWO foreign keys to profiles (player_id, invited_by),
   // so the embed must be disambiguated with the FK constraint name — a bare
   // `club_members!inner(...)` throws PGRST201 (ambiguous relationship).
-  const { data: profiles } = club
-    ? await service
-        .from("profiles")
-        .select("id, club_members!club_members_player_id_fkey!inner(club_id)")
-        .ilike("display_name", escapeLike(name))
-        .eq("pin", pinResult.data)
-        .eq("club_members.club_id", club.id)
-    : await service
-        .from("profiles")
-        .select("id")
-        .ilike("display_name", escapeLike(name))
-        .eq("pin", pinResult.data);
+  let profiles: { id: string }[] | null;
+  if (club) {
+    const scoped = await service
+      .from("profiles")
+      .select("id, club_members!club_members_player_id_fkey!inner(club_id)")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data)
+      .eq("club_members.club_id", club.id);
+    profiles = scoped.data;
+  } else {
+    const global = await service
+      .from("profiles")
+      .select("id")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data);
+    profiles = global.data;
+  }
+
+  // A returning player who has played at another club can legitimately be
+  // scanning this club's QR. The club-scoped read above is preferred (it
+  // disambiguates coincidental same-name+same-PIN duplicates), but when it
+  // finds nothing fall back to the same unscoped name+PIN lookup the home
+  // page uses — and only for a single unambiguous non-flagged profile.
+  // Flagged duplicates keep the scoped-only behaviour.
+  if (club && (!profiles || profiles.length === 0)) {
+    const { data: globalProfiles } = await service
+      .from("profiles")
+      .select("id, needs_rename")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data);
+    if (globalProfiles && globalProfiles.length === 1 && globalProfiles[0].needs_rename === false) {
+      profiles = [{ id: globalProfiles[0].id }];
+    }
+  }
 
   if (!profiles || profiles.length === 0) {
     // Wrong name/PIN: the pessimistic failure row stands and counts.

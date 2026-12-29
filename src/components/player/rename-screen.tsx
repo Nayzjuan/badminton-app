@@ -18,6 +18,7 @@ import { normalizeName } from "@/lib/normalize-name";
 import { evaluateRenameSync } from "@/lib/rename-decision";
 import { checkNameAvailable, renamePlayer } from "@/app/actions/rename";
 import { SkillLevelPicker } from "@/components/player/skill-level-picker";
+import { SignOutButton } from "@/components/sign-out-button";
 import type { SkillLevel } from "@/types/database";
 
 type Phase = "reused" | "invalid" | "checking" | "taken" | "ok";
@@ -300,6 +301,10 @@ export function RenameScreen({ mode, currentName, next, currentSkill }: RenameSc
             </p>
           )}
         </form>
+
+        <div className="flex justify-center pt-1">
+          <SignOutButton variant="text" />
+        </div>
       </div>
     </main>
   );
