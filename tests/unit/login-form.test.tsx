@@ -243,4 +243,51 @@ describe("LoginForm", () => {
     expect(replace).not.toHaveBeenCalledWith(expect.stringContaining("/j/"));
     expect(push).not.toHaveBeenCalled();
   });
+
+  it("LF-14: an invited player's next survives Google + reconnect and hides the scan-QR hint", async () => {
+    const invitePath = "/clubs/join?invite=0123456789abcdef0123456789abcdef";
+    vi.mocked(reconnectPlayer).mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    render(<LoginForm next={invitePath} />);
+    expect(screen.getByTestId("google-next")).toHaveTextContent(invitePath);
+    const form = screen.getByRole("button", { name: /create player profile/i }).closest("form");
+    expect(form?.querySelector('input[name="next"]')).toHaveValue(invitePath);
+    expect(screen.queryByText(/scan a session qr next to join the queue/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /returning/i }));
+    await user.type(screen.getByLabelText(/your name/i), "Miggy");
+    await user.type(screen.getByLabelText(/your pin/i), "1234");
+    await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
+    await vi.waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(invitePath);
+    });
+  });
+
+  it("LF-15: returning player on a club-only join re-enters JoinFinalizer instead of pushing a foreign session", async () => {
+    vi.mocked(reconnectPlayer).mockResolvedValue({ success: true, sessionId: SID });
+    const user = userEvent.setup();
+    render(<LoginForm clubSlug="chillax" />);
+    await user.click(screen.getByRole("tab", { name: /returning/i }));
+    await user.type(screen.getByLabelText(/your name/i), "Miggy");
+    await user.type(screen.getByLabelText(/your pin/i), "1234");
+    await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
+    await vi.waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/c/chillax/join");
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("LF-16: returning player on a session QR returns to /j/<id> so JoinFinalizer enrolls and queues", async () => {
+    vi.mocked(reconnectPlayer).mockResolvedValue({ success: true, sessionId: SID });
+    const user = userEvent.setup();
+    render(<LoginForm clubSlug="chillax" sessionId={SID} />);
+    await user.click(screen.getByRole("tab", { name: /returning/i }));
+    await user.type(screen.getByLabelText(/your name/i), "Miggy");
+    await user.type(screen.getByLabelText(/your pin/i), "1234");
+    await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
+    await vi.waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(`/j/${SID}`);
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
 });

@@ -18,6 +18,13 @@ function siteUrl(requestUrl: URL): string {
   return process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? requestUrl.origin;
 }
 
+/** Append the error flag without corrupting a return path that already has a query. */
+function withError(origin: string, path: string, error: string): string {
+  const dest = new URL(path, origin);
+  dest.searchParams.set("error", error);
+  return dest.toString();
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const next = safeNext(url.searchParams.get("next"));
@@ -25,11 +32,11 @@ export async function GET(request: Request): Promise<Response> {
   const token = jar.get(OAUTH_MERGE_COOKIE)?.value;
 
   if (!readMergeToken(token)) {
-    return NextResponse.redirect(`${url.origin}${next}?error=already_linked`);
+    return NextResponse.redirect(withError(url.origin, next, "already_linked"));
   }
 
   if (process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED !== "true") {
-    return NextResponse.redirect(`${url.origin}${next}?error=oauth`);
+    return NextResponse.redirect(withError(url.origin, next, "oauth"));
   }
 
   const supabase = await createServerSupabaseClient();
@@ -40,7 +47,7 @@ export async function GET(request: Request): Promise<Response> {
   });
 
   if (error || !data?.url) {
-    return NextResponse.redirect(`${url.origin}${next}?error=oauth`);
+    return NextResponse.redirect(withError(url.origin, next, "oauth"));
   }
 
   return NextResponse.redirect(data.url);

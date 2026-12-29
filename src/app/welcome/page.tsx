@@ -14,11 +14,13 @@
 // two states converge).
 // ============================================================
 
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { QrCode } from "lucide-react";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { getPrimaryClubSlug } from "@/lib/clubs";
 import { SignOutButton } from "@/components/sign-out-button";
+import { WelcomeRecovery } from "@/components/join/welcome-recovery";
 import { enforceRenameGate } from "@/lib/rename-gate";
 import { IdentityReadyBeacon } from "@/components/analytics/identity-ready-beacon";
 
@@ -57,10 +59,24 @@ export default async function WelcomePage() {
           </h1>
           <p className="text-sm leading-relaxed text-cc-t2">
             You&apos;re not part of a club yet. Ask your session organizer for the{" "}
-            <span className="font-semibold text-cc-t1">join QR code</span> — scan it to jump
-            straight into their session.
+            <span className="font-semibold text-cc-t1">join QR code or link</span> — scan it with
+            your phone camera, or paste the link below, to jump straight into their session.
           </p>
+          {!profileRow && (
+            <p className="text-sm leading-relaxed text-cc-t2">
+              Your profile isn&apos;t set up yet.{" "}
+              <Link
+                href="/"
+                className="font-semibold text-cc-accent-text underline underline-offset-2"
+              >
+                Finish setting up your profile
+              </Link>{" "}
+              to continue.
+            </p>
+          )}
         </div>
+
+        <WelcomeRecovery />
 
         <p className="text-xs text-cc-t3">
           Once you join a club, you&apos;ll go straight to its sessions next time you sign in.

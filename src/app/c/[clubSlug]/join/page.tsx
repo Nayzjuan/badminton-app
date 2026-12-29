@@ -12,6 +12,7 @@ import { clubJoin } from "@/lib/club-paths";
 import { joinPageMetadata } from "@/lib/join-metadata";
 import { isValidUUID } from "@/lib/validate";
 import { ClubJoinScreen } from "@/components/join/club-join-screen";
+import { JoinLinkInvalid } from "@/components/join/join-link-invalid";
 
 interface ClubJoinPageProps {
   params: Promise<{ clubSlug: string }>;
@@ -34,8 +35,11 @@ export async function generateMetadata({
 export default async function ClubJoinPage({ params, searchParams }: ClubJoinPageProps) {
   const { clubSlug } = await params;
   const { session: sessionId } = await searchParams;
-  if (sessionId && isValidUUID(sessionId)) {
-    permanentRedirect(clubJoin(clubSlug, sessionId));
+  if (sessionId) {
+    if (isValidUUID(sessionId)) permanentRedirect(clubJoin(clubSlug, sessionId));
+    // A session query that is not a session id is a broken join link — do
+    // not silently turn it into a club-only join.
+    return <JoinLinkInvalid />;
   }
   return <ClubJoinScreen clubSlug={clubSlug} />;
 }

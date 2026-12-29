@@ -61,6 +61,14 @@ export function PwaNavBar() {
   // variant at /c/[clubSlug]/wrapped/...
   if (pathname.includes("/wrapped/")) return null;
 
+  // Home would bounce straight back here on these routes:
+  //   /          → /play → / (unauthenticated)
+  //   /welcome   → /play → /welcome (no primary club)
+  //   /rename    → /play → /rename?next=/play (rename gate)
+  // Hide it rather than offering a no-op loop.
+  const homeWouldLoop =
+    pathname === "/" || pathname === "/welcome" || pathname.startsWith("/rename");
+
   // The full URL shown in the bar when not editing.
   const displayUrl = origin ? `${origin}${pathname}` : pathname;
 
@@ -176,7 +184,7 @@ export function PwaNavBar() {
           <ArrowRight className="h-3.5 w-3.5" />
           Go
         </button>
-      ) : (
+      ) : homeWouldLoop ? null : (
         <button
           onClick={() => router.push(clubSlug ? clubBase(clubSlug) : "/play")}
           aria-label="Go home"

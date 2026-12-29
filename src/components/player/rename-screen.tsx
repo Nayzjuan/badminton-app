@@ -18,6 +18,7 @@ import { normalizeName } from "@/lib/normalize-name";
 import { evaluateRenameSync } from "@/lib/rename-decision";
 import { checkNameAvailable, renamePlayer } from "@/app/actions/rename";
 import { SkillLevelPicker } from "@/components/player/skill-level-picker";
+import { SignOutButton } from "@/components/sign-out-button";
 import type { SkillLevel } from "@/types/database";
 
 type Phase = "reused" | "invalid" | "checking" | "taken" | "ok";
@@ -129,8 +130,10 @@ export function RenameScreen({ mode, currentName, next, currentSkill }: RenameSc
     startTransition(async () => {
       const result = await renamePlayer(value, isConfirm ? skill : undefined);
       if (result.success) {
+        // Navigate only. Calling router.refresh() immediately after push
+        // raced the navigation (the refresh targets the OLD route) and left
+        // this screen stuck on "Saving…" with the URL unchanged.
         router.push(next);
-        router.refresh();
         return;
       }
       if (result.code === "taken" || result.code === "reused" || result.code === "invalid") {
@@ -300,6 +303,10 @@ export function RenameScreen({ mode, currentName, next, currentSkill }: RenameSc
             </p>
           )}
         </form>
+
+        <div className="flex justify-center pt-1">
+          <SignOutButton variant="text" />
+        </div>
       </div>
     </main>
   );

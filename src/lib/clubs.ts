@@ -91,7 +91,10 @@ export async function getMyClubs(userId: string): Promise<MyClub[]> {
       .select("club_id")
       .in("club_id", clubIds)
       .eq("is_active", true)
-      .eq("is_hidden", false),
+      .eq("is_hidden", false)
+      // Close-in-flight (ended_at set while is_active is still true) is not
+      // joinable and is not counted as an active session.
+      .is("ended_at", null),
   ]);
   if (cErr) throw new Error(`getMyClubs clubs: ${cErr.message}`);
   if (sErr) throw new Error(`getMyClubs sessions: ${sErr.message}`);

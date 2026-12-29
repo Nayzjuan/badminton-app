@@ -408,25 +408,61 @@ export async function reconnectPlayer(
   // non-flagged profiles (a flagged duplicate keeps its old name until it
   // renames, see dup-name.ts), and PINs are a short numeric code with
   // limited entropy, so an unscoped global lookup could match a different
-  // player in another club who coincidentally shares both. Mirrors the
-  // sessions!inner(...) nested-join filter pattern used elsewhere in this
-  // function (Phase 1/3 queue_entries lookups below).
+  // player in another club who coincidentally shares both. A unique
+  // non-flagged global fallback below still lets a returning player who is
+  // new to this club reconnect. Mirrors the sessions!inner(...) nested-join
+  // filter pattern used elsewhere in this function (Phase 1/3 queue_entries
+  // lookups below).
   //
   // club_members has TWO foreign keys to profiles (player_id, invited_by),
   // so the embed must be disambiguated with the FK constraint name — a bare
   // `club_members!inner(...)` throws PGRST201 (ambiguous relationship).
-  const { data: profiles } = club
-    ? await service
-        .from("profiles")
-        .select("id, club_members!club_members_player_id_fkey!inner(club_id)")
-        .ilike("display_name", escapeLike(name))
-        .eq("pin", pinResult.data)
-        .eq("club_members.club_id", club.id)
-    : await service
-        .from("profiles")
-        .select("id")
-        .ilike("display_name", escapeLike(name))
-        .eq("pin", pinResult.data);
+  let profiles: { id: string }[] | null;
+  if (club) {
+    const scoped = await service
+      .from("profiles")
+      .select("id, club_members!club_members_player_id_fkey!inner(club_id)")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data)
+      .eq("club_members.club_id", club.id);
+    if (scoped.error) {
+      // A failed read must fail closed — never widen a transient club-scoped
+      // error into a global name+PIN match and identity migration.
+      console.error("[reconnectPlayer] club-scoped lookup failed:", scoped.error.message);
+      return { success: false, error: "Could not check your account. Please try again." };
+    }
+    profiles = scoped.data;
+  } else {
+    const global = await service
+      .from("profiles")
+      .select("id")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data);
+    profiles = global.data;
+  }
+
+  // A returning player who has played at another club can legitimately be
+  // scanning this club's QR. The club-scoped read above is preferred (it
+  // disambiguates coincidental same-name+same-PIN duplicates), but when it
+  // finds nothing fall back to the same unscoped name+PIN lookup the home
+  // page uses — and only for a single unambiguous non-flagged profile.
+  // Flagged duplicates keep the scoped-only behaviour.
+  if (club && (!profiles || profiles.length === 0)) {
+    const { data: globalProfiles, error: globalError } = await service
+      .from("profiles")
+      .select("id, needs_rename")
+      .ilike("display_name", escapeLike(name))
+      .eq("pin", pinResult.data);
+    if (globalError) {
+      // Do not report a transient read failure as "No match found" — that
+      // counts against the caller's lockout window and misleads the player.
+      console.error("[reconnectPlayer] global fallback lookup failed:", globalError.message);
+      return { success: false, error: "Could not check your account. Please try again." };
+    }
+    if (globalProfiles && globalProfiles.length === 1 && globalProfiles[0].needs_rename === false) {
+      profiles = [{ id: globalProfiles[0].id }];
+    }
+  }
 
   if (!profiles || profiles.length === 0) {
     // Wrong name/PIN: the pessimistic failure row stands and counts.

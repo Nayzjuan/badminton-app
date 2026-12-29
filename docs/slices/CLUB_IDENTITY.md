@@ -80,7 +80,7 @@ Session pages cross-check `session.club_id === club.id` (404 on mismatch). Close
 
 A failed enroll **write** (`write_failed` / `club_not_found`) diverts to `/play`. A failed enroll **read** (`read_failed`) still forwards — diverting would bounce a real member on a blip. Shims match `reason` by name (allowlist), so a new reason forwards until it opts in. Tests: `tests/unit/tenancy-session-binding.test.ts`, `tests/unit/ensure-club-membership.test.ts`.
 
-QR / share: `/j/[sessionId]` (`sessionShare`). In-app browsers that encode `?` are repaired in `src/middleware.ts` via `resolveJoinRedirect`. Anon session resolve without leaking `organizer_passcode`: RPC `lookup_active_session` (`src/lib/resolve-session-join.ts`, `lookupActiveJoinSession`).
+QR / share: `/j/[sessionId]` (`sessionShare`). In-app browsers that encode `?` are repaired in `src/middleware.ts` via `resolveJoinRedirect`. Anon session resolve without leaking `organizer_passcode`: RPC `lookup_active_session` (`src/lib/resolve-session-join.ts`, `lookupActiveJoinSession`). It returns only `is_active = true AND ended_at IS NULL` rows (close-in-flight excluded, matching `join_queue`); `is_hidden` is intentionally not filtered (listing-only flag).
 
 Authenticated join writer: `completeRegistrationJoinAction` (`src/app/actions/registration.ts`). The check order is load-bearing: authenticate → validate → start the independent club, active-session and profile reads together, then check them in order (resolve club; bind session ownership — `session_club_mismatch` fails; profile) → rename gate → `ensureClubMembership` → `joinQueueAction`. Destinations come from resolved records, not raw client strings after lookup.
 
@@ -128,7 +128,7 @@ Name checks are **PIN-blind** and share one `NAME_TAKEN_MESSAGE`. Registration i
 
 Already-authed (stale cookie / profileless): service-role upsert on `id` (PIN column is locked down for the anon client). Fresh signup: `signInAnonymously` with metadata → `handle_new_user` trigger → safety-net upsert with PIN. `23505` maps to the same name-taken message (fresh signup may instead fail the auth call itself; still PIN-independent).
 
-Post-success `redirect` to `safeNext(next)` or session share / club join / `/welcome`.
+Post-success `redirect` to `safeNext(next)` or session share / club join / `/welcome`. The root page consumes a validated `?next=` (`safeNext`) and passes it to `LoginForm`, so a signed-out club-invite visitor returns to `/clubs/join?invite=…` after registration, PIN reconnect, or Google; known `?error=` codes (`oauth`, `already_linked`) render on the root page.
 
 ### 5.2 Reconnect — `reconnectPlayer`
 
@@ -136,7 +136,7 @@ Credential is **display name + PIN**. PIN space is 9000 (`generatePin`: 1000–9
 
 Keyed on **normalized name being attacked** (caller is anonymous and can mint users) plus IP. RPC `reconnect_record_and_check` is atomic and fail-closed. Constants in `auth.ts`: 10 failures / name / 15 min; 60 / IP / 15 min; spray alert at 300 scope-wide failures (logged, **never denies** — a global counter was a platform-wide login kill switch). Over-limit attempts are **not** recorded, so the window can drain. Success flips the pessimistic row via `auth_attempt_mark_succeeded`.
 
-Lookup: `.ilike(display_name)` + `.eq("pin", …)`. When `clubSlug` is passed, inner-join `club_members!club_members_player_id_fkey` (bare `club_members` is PGRST201 — two FKs to profiles). PIN is **global**; the join only disambiguates coincidental same-name/same-PIN across clubs.
+Lookup: `.ilike(display_name)` + `.eq("pin", …)`. When `clubSlug` is passed, inner-join `club_members!club_members_player_id_fkey` (bare `club_members` is PGRST201 — two FKs to profiles) first. If that finds nothing, fall back to the unscoped name+PIN lookup only when there is exactly one match and it is non-flagged (`needs_rename=false`) — a returning player can scan another club's QR; flagged duplicates keep the scoped-only behaviour. PIN is **global**; the club join only disambiguates coincidental same-name/same-PIN across clubs.
 
 Best-profile pick among matches: (1) a `queue_entries` row in `waiting|drafted|on_deck|playing`, (2) a `match_players` row on a `pending|in_progress` match, (3) most recent queue history. The embeds select `sessions(is_active)` but no `.eq("sessions.is_active", true)` filter is applied, and phase 2 embeds only the match, so the chosen `sessionId` can belong to an ended session. Else `profiles[0]`.
 

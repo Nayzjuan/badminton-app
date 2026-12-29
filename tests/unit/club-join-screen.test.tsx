@@ -53,6 +53,12 @@ vi.mock("@/components/join/join-finalizer", () => ({
   ),
 }));
 
+vi.mock("@/components/join/join-link-invalid", () => ({
+  JoinLinkInvalid: (props: { transient?: boolean }) => (
+    <div data-testid="join-link-invalid" data-transient={props.transient ? "1" : ""} />
+  ),
+}));
+
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
 import { getClubBySlug, ensureClubMembership } from "@/lib/clubs";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -154,7 +160,7 @@ describe("ClubJoinScreen", () => {
     expect(html).not.toContain("join-finalizer");
   });
 
-  it("CJS-5: a cross-club session is dropped so LoginForm does not inherit it", async () => {
+  it("CJS-5: a cross-club session renders the invalid-link state, never a club-only join", async () => {
     supabaseMock({ user: false, profile: false });
     vi.mocked(lookupActiveJoinSession).mockResolvedValue({
       ok: true,
@@ -165,8 +171,31 @@ describe("ClubJoinScreen", () => {
     const html = renderToStaticMarkup(
       await ClubJoinScreen({ clubSlug: "chillax", sessionId: SID })
     );
-    expect(html).toContain("login-form");
-    expect(html).toContain('data-session=""');
+    expect(html).toContain("join-link-invalid");
+    expect(html).not.toContain("login-form");
+    expect(html).not.toContain("join-finalizer");
     expect(html).not.toContain("Other club night");
+  });
+
+  it("CJS-7: a transient lookup failure renders the retryable unavailable state", async () => {
+    supabaseMock({ user: true, profile: true });
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false, unavailable: true });
+    const html = renderToStaticMarkup(
+      await ClubJoinScreen({ clubSlug: "chillax", sessionId: SID })
+    );
+    expect(html).toContain('data-transient="1"');
+    expect(html).not.toContain("join-finalizer");
+    expect(html).not.toContain("login-form");
+  });
+
+  it("CJS-6: an ended/missing session renders invalid-link even for an authenticated profile", async () => {
+    supabaseMock({ user: true, profile: true });
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false });
+    const html = renderToStaticMarkup(
+      await ClubJoinScreen({ clubSlug: "chillax", sessionId: SID })
+    );
+    expect(html).toContain("join-link-invalid");
+    expect(html).not.toContain("join-finalizer");
+    expect(html).not.toContain("login-form");
   });
 });

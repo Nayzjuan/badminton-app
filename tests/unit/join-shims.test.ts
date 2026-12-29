@@ -31,6 +31,9 @@ vi.mock("@/lib/clubs", () => ({
 vi.mock("@/components/join/club-join-screen", () => ({
   ClubJoinScreen: vi.fn(() => null),
 }));
+vi.mock("@/components/join/join-link-invalid", () => ({
+  JoinLinkInvalid: vi.fn(() => null),
+}));
 
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
 import JoinShim from "@/app/play/join/page";
@@ -88,11 +91,17 @@ describe("join shims", () => {
     );
   });
 
-  it("JS-5: /j/<id> with a dead session redirects to /play", async () => {
+  it("JS-5: /j/<id> with a dead session renders the explicit invalid-link state (no silent redirect)", async () => {
     vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false });
     expect(await dest(() => ShortJoinPage({ params: Promise.resolve({ sessionId: SID }) }))).toBe(
-      "REDIRECT:/play"
+      "FELL_THROUGH"
     );
+  });
+
+  it("JS-7: /j/<id> with a transient lookup failure returns the retryable invalid state", async () => {
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false, unavailable: true });
+    const el = await ShortJoinPage({ params: Promise.resolve({ sessionId: SID }) });
+    expect((el as { props: { transient?: boolean } }).props.transient).toBe(true);
   });
 
   it("JS-6: /c/<slug>/join?session=<uuid> permanently redirects to the path form", async () => {

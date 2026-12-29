@@ -30,7 +30,8 @@ export type CompleteJoinCode =
   | "session_club_mismatch"
   | "profile_unavailable"
   | "membership_failed"
-  | "queue_failed";
+  | "queue_failed"
+  | "temporary";
 
 export type CompleteJoinResult =
   | {
@@ -76,7 +77,14 @@ export async function completeRegistrationJoinAction(input: {
       .maybeSingle(),
   ]);
 
-  if (clubResult.status === "rejected") throw clubResult.reason;
+  if (clubResult.status === "rejected") {
+    console.error("[completeRegistrationJoinAction] club lookup failed:", clubResult.reason);
+    return {
+      success: false,
+      error: "Could not load this club. Please try again.",
+      code: "temporary",
+    };
+  }
   const club = clubResult.value;
   if (!club) {
     return { success: false, error: "Club not found.", code: "club_not_found" };
@@ -87,9 +95,32 @@ export async function completeRegistrationJoinAction(input: {
 
   let resolvedSessionId: string | undefined;
   if (sessionId) {
-    if (lookupResult.status === "rejected") throw lookupResult.reason;
+    if (lookupResult.status === "rejected") {
+      console.error("[completeRegistrationJoinAction] session lookup failed:", lookupResult.reason);
+      return {
+        success: false,
+        error: "Could not check this session. Please try again.",
+        code: "temporary",
+      };
+    }
     const lookup = lookupResult.value;
-    if (!lookup || !lookup.ok) {
+    if (!lookup) {
+      return {
+        success: false,
+        error: "This session has ended or the link is invalid.",
+        code: "session_invalid",
+      };
+    }
+    if (!lookup.ok) {
+      // A transient lookup failure is retryable; do not present it as a
+      // dead/ended session.
+      if (lookup.unavailable) {
+        return {
+          success: false,
+          error: "Could not check this session. Please try again.",
+          code: "temporary",
+        };
+      }
       return {
         success: false,
         error: "This session has ended or the link is invalid.",
@@ -111,7 +142,14 @@ export async function completeRegistrationJoinAction(input: {
     ? clubPlay(club.slug, resolvedSessionId)
     : clubBase(club.slug);
 
-  if (profileResult.status === "rejected") throw profileResult.reason;
+  if (profileResult.status === "rejected") {
+    console.error("[completeRegistrationJoinAction] profile lookup failed:", profileResult.reason);
+    return {
+      success: false,
+      error: "Unable to load your profile. Please try again.",
+      code: "profile_unavailable",
+    };
+  }
   const { data: profile, error: profileError } = profileResult.value;
   if (profileError || !profile) {
     return {

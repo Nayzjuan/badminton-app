@@ -9,8 +9,40 @@
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { LoginForm } from "@/components/login-form";
+import { safeNext } from "@/lib/safe-next";
 
-export default async function HomePage() {
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth: "Google sign-in didn't complete. Try again, or use your name and PIN below.",
+  already_linked:
+    "That Google account is already linked to another player. Try signing in with your name and PIN, or use a different Google account.",
+};
+
+type SearchParamValue = string | string[] | undefined;
+
+interface HomePageProps {
+  searchParams: Promise<{ next?: SearchParamValue; error?: SearchParamValue }>;
+}
+
+function firstParam(value: SearchParamValue): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const { next: rawNextValue, error: rawErrorValue } = await searchParams;
+  const rawNext = firstParam(rawNextValue);
+  const rawError = firstParam(rawErrorValue);
+  // Only internal paths are accepted. Missing or unsafe values are dropped so
+  // the login form falls back to its normal post-auth destination. A target of
+  // `/` itself is dropped too — redirecting an authenticated player back to
+  // this page would be a redirect loop.
+  const candidateNext = rawNext ? safeNext(rawNext, "") : "";
+  const next =
+    candidateNext && candidateNext !== "/" && !candidateNext.startsWith("/?") ? candidateNext : "";
+  const authError =
+    rawError && Object.prototype.hasOwnProperty.call(AUTH_ERROR_MESSAGES, rawError)
+      ? AUTH_ERROR_MESSAGES[rawError]
+      : null;
+
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
@@ -29,11 +61,18 @@ export default async function HomePage() {
       .maybeSingle();
 
     if (profileExists) {
+      // A validated return target (club invite, join link) beats the default
+      // landing so the player finishes what they followed the link for.
+      if (next) redirect(next);
+
       // Check if the player is actively in a session (queued or playing).
+      // session.is_active is filtered so a stale entry in an ended session
+      // does not bounce them into the dead-session branch.
       const { data: activeEntry } = await supabase
         .from("queue_entries")
         .select("session_id, sessions!inner(is_active)")
         .eq("player_id", user.id)
+        .eq("sessions.is_active", true)
         .in("status", ["waiting", "drafted", "on_deck", "playing"])
         .limit(1)
         .single();
@@ -67,8 +106,17 @@ export default async function HomePage() {
           </p>
         </div>
 
+        {authError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {authError}
+          </p>
+        )}
+
         {/* Login Form */}
-        <LoginForm />
+        <LoginForm next={next || undefined} />
       </div>
     </main>
   );
