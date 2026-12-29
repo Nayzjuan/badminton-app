@@ -214,6 +214,24 @@ describe("reconnectPlayer club-scoped lookup fallback", () => {
     );
   });
 
+  it("fails closed when the global fallback read errors (never reports 'No match found')", async () => {
+    vi.mocked(getClubBySlug).mockResolvedValue(CLUB as never);
+    const svc = serviceFor([
+      { data: [], error: null },
+      { data: null, error: { message: "fallback exploded" } },
+    ]);
+
+    const result = await reconnectPlayer("Alice", "4821", "chillax");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Could not check your account/i);
+    expect(pickReconnectTarget).not.toHaveBeenCalled();
+    expect(svc.rpc).not.toHaveBeenCalledWith(
+      "migrate_player_identity",
+      expect.objectContaining({ p_old_user_id: SECOND })
+    );
+  });
+
   it("refuses the fallback when the global match is flagged or ambiguous", async () => {
     vi.mocked(getClubBySlug).mockResolvedValue(CLUB as never);
     serviceFor([

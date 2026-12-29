@@ -61,6 +61,17 @@ describe("CoOrganizerJoinFinalizer", () => {
     );
   });
 
+  it("COJ-6: a transient invite-check failure keeps Retry (not fresh-QR copy)", async () => {
+    vi.mocked(redeemCoOrganizerInvite).mockResolvedValue({
+      success: false,
+      message: "Could not check this invite. Please try again.",
+    });
+    render(<CoOrganizerJoinFinalizer token={TOKEN} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not check this invite/i);
+    expect(screen.getByRole("button", { name: /^retry$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/fresh co-organizer QR/i)).not.toBeInTheDocument();
+  });
+
   it("COJ-2: a transient failure keeps Retry and offers Go home", async () => {
     vi.mocked(redeemCoOrganizerInvite).mockResolvedValue({
       success: false,

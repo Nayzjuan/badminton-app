@@ -58,4 +58,11 @@ describe("lookupActiveJoinSession", () => {
     mockRpc(null);
     await expect(lookupActiveJoinSession(SID)).resolves.toEqual({ ok: false });
   });
+
+  it("LSJ-4: an RPC error is marked unavailable (retryable), not a dead session", async () => {
+    createServerSupabaseClient.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "rpc exploded" } }),
+    });
+    await expect(lookupActiveJoinSession(SID)).resolves.toEqual({ ok: false, unavailable: true });
+  });
 });

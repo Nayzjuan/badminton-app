@@ -33,6 +33,14 @@ describe("JoinLinkInvalid", () => {
     expect(html).not.toContain("sign-out");
   });
 
+  it("JLI-3: transient lookups get a Try again action, not a dead-link claim", async () => {
+    supabaseMock(false);
+    const html = renderToStaticMarkup(await JoinLinkInvalid({ transient: true }));
+    expect(html).toContain("We couldn&#x27;t check this join link right now");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("no longer active");
+  });
+
   it("JLI-2: signed-in visitor gets Go home + sign out", async () => {
     supabaseMock(true);
     const html = renderToStaticMarkup(await JoinLinkInvalid());

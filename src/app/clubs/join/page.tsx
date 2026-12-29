@@ -8,12 +8,16 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { JoinClubPanel } from "@/components/clubs/join-club-panel";
 import { SignOutButton } from "@/components/sign-out-button";
 
+type SearchParamValue = string | string[] | undefined;
+
 export default async function JoinClubPage({
   searchParams,
 }: {
-  searchParams: Promise<{ invite?: string }>;
+  searchParams: Promise<{ invite?: SearchParamValue }>;
 }) {
-  const { invite } = await searchParams;
+  const { invite: rawInvite } = await searchParams;
+  // Repeated query params arrive as an array; take the first string.
+  const invite = Array.isArray(rawInvite) ? rawInvite[0] : rawInvite;
 
   const supabase = await createServerSupabaseClient();
   const {

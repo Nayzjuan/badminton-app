@@ -54,7 +54,9 @@ vi.mock("@/components/join/join-finalizer", () => ({
 }));
 
 vi.mock("@/components/join/join-link-invalid", () => ({
-  JoinLinkInvalid: () => <div data-testid="join-link-invalid" />,
+  JoinLinkInvalid: (props: { transient?: boolean }) => (
+    <div data-testid="join-link-invalid" data-transient={props.transient ? "1" : ""} />
+  ),
 }));
 
 import { lookupActiveJoinSession } from "@/lib/resolve-session-join";
@@ -173,6 +175,17 @@ describe("ClubJoinScreen", () => {
     expect(html).not.toContain("login-form");
     expect(html).not.toContain("join-finalizer");
     expect(html).not.toContain("Other club night");
+  });
+
+  it("CJS-7: a transient lookup failure renders the retryable unavailable state", async () => {
+    supabaseMock({ user: true, profile: true });
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false, unavailable: true });
+    const html = renderToStaticMarkup(
+      await ClubJoinScreen({ clubSlug: "chillax", sessionId: SID })
+    );
+    expect(html).toContain('data-transient="1"');
+    expect(html).not.toContain("join-finalizer");
+    expect(html).not.toContain("login-form");
   });
 
   it("CJS-6: an ended/missing session renders invalid-link even for an authenticated profile", async () => {

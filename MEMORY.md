@@ -26,6 +26,7 @@
 - Guardrails: `/` drops a `next` of `/` or `/?…` (self-loop); `/clubs/join` routes a signed-in profileless stale cookie to root recovery with the invite preserved and shows Sign out; `WelcomePage` links a profileless user to `/`; root's active-session redirect filters `sessions.is_active`.
 - Tests: new suites for join-link, welcome-recovery, home-page, auth-callback, pwa-nav-bar, join-link-invalid, co-organizer-join-finalizer, welcome-page, clubs-join-page; extended club-join-screen, join-finalizer, join-shims, login-form, complete-registration-join, reconnect-target-wiring.
 - **OPEN (product decision, unchanged):** `lookup_active_session` still checks only `is_active` (not `ended_at`, not `is_hidden`); `join_queue` also rejects `ended_at`. Hidden sessions remain direct-QR-joinable; ended-but-active rows fall to the terminal JoinFinalizer state ("This session has ended.").
+- **Review:** Home guard on `/`; fail-closed reconnect reads; context-preserving sign-in exits; retryable lookups; Wrapped rejection catch.
 
 ## 2026-12-26 — feature-slice partner docs
 

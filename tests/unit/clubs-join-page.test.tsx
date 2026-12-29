@@ -47,7 +47,7 @@ function supabaseMock(opts: { user: boolean; profile?: boolean }) {
   } as never);
 }
 
-async function call(invite?: string) {
+async function call(invite?: string | string[]) {
   try {
     const el = await JoinClubPage({ searchParams: Promise.resolve({ invite }) });
     return { html: renderToStaticMarkup(el) };
@@ -79,6 +79,12 @@ describe("/clubs/join", () => {
     expect(await call(INVITE)).toEqual({
       redirect: "/?next=" + encodeURIComponent("/clubs/join?invite=" + INVITE),
     });
+  });
+
+  it("CJ-5: duplicate invite params take the first string without crashing", async () => {
+    supabaseMock({ user: true, profile: true });
+    const { html } = await call([INVITE, "second-token"]);
+    expect(html).toContain(`data-token="${INVITE}"`);
   });
 
   it("CJ-4: signed-in with no token shows the no-token state", async () => {

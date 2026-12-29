@@ -254,6 +254,19 @@ describe("completeRegistrationJoinAction", () => {
     expect(joinQueueAction).not.toHaveBeenCalled();
   });
 
+  it("RJ-16: an unavailable session lookup is retryable (temporary), not a dead session", async () => {
+    authClient({
+      user: true,
+      profile: { needs_rename: false, needs_name_confirm: false },
+    });
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false, unavailable: true });
+
+    const result = await completeRegistrationJoinAction({ clubSlug: "chillax", sessionId: SID });
+    expect(result).toMatchObject({ success: false, code: "temporary" });
+    expect(ensureClubMembership).not.toHaveBeenCalled();
+    expect(joinQueueAction).not.toHaveBeenCalled();
+  });
+
   it("RJ-15: a rejected profile read returns profile_unavailable instead of throwing", async () => {
     vi.mocked(createServerSupabaseClient).mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: UID } } }) },

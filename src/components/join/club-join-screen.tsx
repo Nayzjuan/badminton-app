@@ -26,10 +26,16 @@ export async function ClubJoinScreen({
   const validSessionId = sessionId && isValidUUID(sessionId) ? sessionId : undefined;
   const sessionLookup = validSessionId ? await lookupActiveJoinSession(validSessionId) : null;
   const bound = sessionLookup?.ok && sessionLookup.clubSlug === club.slug ? sessionLookup : null;
-  // A URL that names a session must resolve to THAT live session. If it
-  // doesn't (ended, malformed, another club) show an explicit dead-link
-  // state — never silently fall back to a club-only join.
-  if (sessionId && !bound) return <JoinLinkInvalid />;
+  // A URL that names a session must resolve to THAT live session. If the
+  // lookup itself failed, offer a retry; if it genuinely doesn't resolve
+  // (ended, malformed, another club) show an explicit dead-link state —
+  // never silently fall back to a club-only join.
+  if (sessionId) {
+    if (sessionLookup && !sessionLookup.ok && sessionLookup.unavailable) {
+      return <JoinLinkInvalid transient />;
+    }
+    if (!bound) return <JoinLinkInvalid />;
+  }
   const sessionName = bound?.name;
   const boundSessionId = bound?.sessionId;
 

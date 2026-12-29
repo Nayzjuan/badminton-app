@@ -604,7 +604,8 @@ export async function redeemCoOrganizerInvite(
     .maybeSingle();
   if (error) {
     console.error("[redeemCoOrganizerInvite] lookup failed:", error.message);
-    return { success: false, message: INVITE_INVALID };
+    // A transient lookup failure is retryable — do not present it as a dead invite.
+    return { success: false, message: "Could not check this invite. Please try again." };
   }
   if (!session || !session.is_active || session.ended_at || session.is_hidden) {
     return { success: false, message: INVITE_INVALID };

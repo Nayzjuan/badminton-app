@@ -33,6 +33,6 @@ export async function generateMetadata({ params }: ShortJoinPageProps): Promise<
 export default async function ShortJoinPage({ params }: ShortJoinPageProps) {
   const { sessionId } = await params;
   const found = await lookupActiveJoinSession(sessionId);
-  if (!found.ok) return <JoinLinkInvalid />;
+  if (!found.ok) return <JoinLinkInvalid transient={found.unavailable} />;
   return <ClubJoinScreen clubSlug={found.clubSlug} sessionId={found.sessionId} />;
 }

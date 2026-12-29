@@ -104,7 +104,23 @@ export async function completeRegistrationJoinAction(input: {
       };
     }
     const lookup = lookupResult.value;
-    if (!lookup || !lookup.ok) {
+    if (!lookup) {
+      return {
+        success: false,
+        error: "This session has ended or the link is invalid.",
+        code: "session_invalid",
+      };
+    }
+    if (!lookup.ok) {
+      // A transient lookup failure is retryable; do not present it as a
+      // dead/ended session.
+      if (lookup.unavailable) {
+        return {
+          success: false,
+          error: "Could not check this session. Please try again.",
+          code: "temporary",
+        };
+      }
       return {
         success: false,
         error: "This session has ended or the link is invalid.",

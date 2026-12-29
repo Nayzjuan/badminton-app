@@ -543,6 +543,22 @@ describe("COI-REDEEM: redeemCoOrganizerInvite", () => {
     expect(svc.rpc).not.toHaveBeenCalled();
   });
 
+  it("COI-REDEEM-7: a transient session lookup error is retryable, not a dead invite", async () => {
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(
+      authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
+    );
+    const svc = serviceClient([{ data: null, error: { message: "lookup exploded" } }]);
+    vi.mocked(createServiceClient).mockReturnValue(
+      svc as unknown as ReturnType<typeof createServiceClient>
+    );
+
+    const r = await redeemCoOrganizerInvite(TOKEN);
+    expect(r.success).toBe(false);
+    expect(r.message).toMatch(/could not check this invite/i);
+    expect(r.message).not.toMatch(/invalid or expired/i);
+    expect(svc.rpc).not.toHaveBeenCalled();
+  });
+
   it("COI-REDEEM-6: admit_session_organizer false refuses close-in-flight after the preview lookup", async () => {
     vi.mocked(createServerSupabaseClient).mockResolvedValue(
       authedAs(CALLER) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>

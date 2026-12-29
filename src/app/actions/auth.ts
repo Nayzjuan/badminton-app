@@ -448,11 +448,17 @@ export async function reconnectPlayer(
   // page uses — and only for a single unambiguous non-flagged profile.
   // Flagged duplicates keep the scoped-only behaviour.
   if (club && (!profiles || profiles.length === 0)) {
-    const { data: globalProfiles } = await service
+    const { data: globalProfiles, error: globalError } = await service
       .from("profiles")
       .select("id, needs_rename")
       .ilike("display_name", escapeLike(name))
       .eq("pin", pinResult.data);
+    if (globalError) {
+      // Do not report a transient read failure as "No match found" — that
+      // counts against the caller's lockout window and misleads the player.
+      console.error("[reconnectPlayer] global fallback lookup failed:", globalError.message);
+      return { success: false, error: "Could not check your account. Please try again." };
+    }
     if (globalProfiles && globalProfiles.length === 1 && globalProfiles[0].needs_rename === false) {
       profiles = [{ id: globalProfiles[0].id }];
     }

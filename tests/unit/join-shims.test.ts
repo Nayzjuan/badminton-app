@@ -98,6 +98,12 @@ describe("join shims", () => {
     );
   });
 
+  it("JS-7: /j/<id> with a transient lookup failure returns the retryable invalid state", async () => {
+    vi.mocked(lookupActiveJoinSession).mockResolvedValue({ ok: false, unavailable: true });
+    const el = await ShortJoinPage({ params: Promise.resolve({ sessionId: SID }) });
+    expect((el as { props: { transient?: boolean } }).props.transient).toBe(true);
+  });
+
   it("JS-6: /c/<slug>/join?session=<uuid> permanently redirects to the path form", async () => {
     expect(
       await dest(() =>
