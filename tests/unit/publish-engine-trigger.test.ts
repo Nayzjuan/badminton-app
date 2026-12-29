@@ -40,6 +40,7 @@ import { scheduleEngineForSession } from "@/app/actions/matchmaking";
 import { getAuthenticatedUser, isSessionOrganizer, getActorContext } from "@/app/actions/_shared";
 import { publishMatchAction, publishAllDraftMatchesAction } from "@/app/actions/match-drafts";
 import { broadcastDraftsPublished } from "@/lib/broadcast";
+import { pushToPlayers } from "@/lib/notifications/push-server";
 
 // ── Valid UUIDs ────────────────────────────────────────────────
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
@@ -85,9 +86,12 @@ function makeBuilder(response: MockResponse) {
  */
 function makeServiceClient(rpcResponse: MockResponse, fromResponses: MockResponse[] = []) {
   let idx = 0;
+  const tables: string[] = [];
   return {
+    tables,
     rpc: vi.fn().mockResolvedValue(rpcResponse),
-    from: vi.fn((_table: string) => {
+    from: vi.fn((table: string) => {
+      tables.push(table);
       const res = fromResponses[idx++] ?? { data: null, error: null };
       return makeBuilder(res);
     }),
@@ -201,8 +205,8 @@ describe("publishMatchAction — engine trigger", () => {
       { data: { session_id: SESSION_ID, status: "pending", is_published: false }, error: null },
       // 2. match_players fetch
       { data: [], error: null },
-      // 3. matches update (is_published=true) — no conflict check since playerIds empty
-      { data: null, error: null },
+      // 3. matches update (is_published=true) — one row flipped
+      { data: [{ id: MATCH_ID }], error: null },
     ]);
     vi.mocked(createServiceClient).mockReturnValue(svcClient as never);
 
@@ -210,6 +214,71 @@ describe("publishMatchAction — engine trigger", () => {
 
     expect(result.success).toBe(true);
     expect(scheduleEngineForSession).toHaveBeenCalledOnce();
+  });
+
+  it("PE-7: fallback zero-row flip is ALREADY_PUBLISHED — no schedule, no push", async () => {
+    const serverClient = makeServerClient([{ data: { session_id: SESSION_ID }, error: null }]);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(serverClient as never);
+
+    const PGRST202 = { message: "Could not find the function", code: "PGRST202" };
+    const svcClient = makeServiceClient({ data: null, error: PGRST202 }, [
+      { data: { session_id: SESSION_ID, status: "pending", is_published: false }, error: null },
+      { data: [], error: null },
+      // Guarded UPDATE lost the race: zero rows.
+      { data: null, error: null },
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(svcClient as never);
+
+    const result = await publishMatchAction(MATCH_ID);
+
+    expect(result).toEqual({ success: true, message: "Already published." });
+    expect(scheduleEngineForSession).not.toHaveBeenCalled();
+    expect(pushToPlayers).not.toHaveBeenCalled();
+  });
+
+  it("PE-9: fallback zero-row flip does not move the roster to on_deck", async () => {
+    const serverClient = makeServerClient([{ data: { session_id: SESSION_ID }, error: null }]);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(serverClient as never);
+
+    const PGRST202 = { message: "Could not find the function", code: "PGRST202" };
+    const svcClient = makeServiceClient({ data: null, error: PGRST202 }, [
+      { data: { session_id: SESSION_ID, status: "pending", is_published: false }, error: null },
+      { data: [{ player_id: "p1" }], error: null },
+      { data: [], error: null }, // left players
+      { data: [], error: null }, // other active matches
+      { data: [], error: null }, // guarded UPDATE lost the race: zero rows
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(svcClient as never);
+
+    const result = await publishMatchAction(MATCH_ID);
+
+    expect(result).toEqual({ success: true, message: "Already published." });
+    // One queue_entries read (the left check), no queue_entries write.
+    expect(svcClient.tables.filter((t) => t === "queue_entries")).toHaveLength(1);
+    expect(scheduleEngineForSession).not.toHaveBeenCalled();
+    expect(pushToPlayers).not.toHaveBeenCalled();
+  });
+
+  it("PE-8: fallback success pushes ON_DECK_WARNING for the published roster", async () => {
+    const serverClient = makeServerClient([{ data: { session_id: SESSION_ID }, error: null }]);
+    vi.mocked(createServerSupabaseClient).mockResolvedValue(serverClient as never);
+
+    const PGRST202 = { message: "Could not find the function", code: "PGRST202" };
+    const svcClient = makeServiceClient({ data: null, error: PGRST202 }, [
+      { data: { session_id: SESSION_ID, status: "pending", is_published: false }, error: null },
+      { data: [{ player_id: "p1" }], error: null },
+      { data: [], error: null }, // left players
+      { data: [], error: null }, // other active matches
+      { data: [{ id: MATCH_ID }], error: null }, // guarded update flipped one row
+      { data: null, error: null }, // queue_entries → on_deck
+    ]);
+    vi.mocked(createServiceClient).mockReturnValue(svcClient as never);
+
+    const result = await publishMatchAction(MATCH_ID);
+
+    expect(result).toEqual({ success: true, message: "Match published." });
+    expect(scheduleEngineForSession).toHaveBeenCalledOnce();
+    expect(pushToPlayers).toHaveBeenCalledWith(["p1"], "ON_DECK_WARNING", SESSION_ID);
   });
 });
 

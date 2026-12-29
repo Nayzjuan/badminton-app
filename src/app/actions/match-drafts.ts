@@ -593,6 +593,8 @@ async function publishMatchFallback(
 
   if (error) return { success: false, message: "Failed to publish match." };
 
+  const flippedCount = flipped?.length ?? 0;
+
   // Same audit as the RPC path — see the note there. The reason is shared
   // deliberately: identical transition, and RPC-vs-fallback is a property of
   // this environment's migration state, not of the match.
@@ -603,7 +605,7 @@ async function publishMatchFallback(
   // then credit THIS organizer with a transition the other one performed. Zero
   // rows is not an error — it is the fallback's ALREADY_PUBLISHED, which the
   // RPC path also reports as success and also does not log.
-  if ((flipped?.length ?? 0) > 0) {
+  if (flippedCount > 0) {
     const fallbackActor = await getActorContext(userId);
     await logPublishedEvents({
       db: svc,
@@ -618,27 +620,35 @@ async function publishMatchFallback(
       actorName: fallbackActor.name,
       count: 1,
     });
+    if (playerIds.length > 0) {
+      after(() => pushToPlayers(playerIds, "ON_DECK_WARNING", sessionId));
+      // Promote players to 'on_deck'. Engine-generated drafts keep players at
+      // 'waiting' (the RPC never updates status for p_is_published=false — see
+      // migration 20260507000000 comment "Draft (unpublished) → no update").
+      // Swap-drafted players land at 'drafted'. Include both so either path works.
+      // Gated on `flippedCount`: a zero-row flip lost a race (or the row left
+      // pending), so another path owns the queue transition and this one must
+      // not mark a cancelled/other match's roster as on_deck.
+      await svc
+        .from("queue_entries")
+        .update({ status: "on_deck" as const })
+        .eq("session_id", sessionId)
+        .in("player_id", playerIds)
+        .in("status", ["drafted", "waiting"]);
+    }
   }
 
-  if (playerIds.length > 0) {
-    // Promote players to 'on_deck'. Engine-generated drafts keep players at
-    // 'waiting' (the RPC never updates status for p_is_published=false — see
-    // migration 20260507000000 comment "Draft (unpublished) → no update").
-    // Swap-drafted players land at 'drafted'. Include both so either path works.
-    await svc
-      .from("queue_entries")
-      .update({ status: "on_deck" as const })
-      .eq("session_id", sessionId)
-      .in("player_id", playerIds)
-      .in("status", ["drafted", "waiting"]);
+  // Engine hook: only a real draft → published transition moves a draft out of
+  // the review queue and opens a slot. Zero rows is the fallback's
+  // ALREADY_PUBLISHED (a concurrent publisher won) — RPC path schedules nothing.
+  if (flippedCount > 0) {
+    await scheduleEngineForSession(sessionId);
   }
 
-  // Engine hook: publishing a draft moves it out of the review queue,
-  // opening a slot for a new draft. Refill immediately so the organizer
-  // always has a fresh set of drafts ready to review.
-  await scheduleEngineForSession(sessionId);
-
-  return { success: true, message: "Match published." };
+  return {
+    success: true,
+    message: flippedCount > 0 ? "Match published." : "Already published.",
+  };
 }
 
 // ============================================================
@@ -932,6 +942,7 @@ async function publishAllDraftsFallback(
         .eq("session_id", sessionId)
         .in("player_id", publishedPlayerIds)
         .in("status", ["drafted", "waiting"]);
+      after(() => pushToPlayers(publishedPlayerIds, "ON_DECK_WARNING", sessionId));
     }
   }
 
