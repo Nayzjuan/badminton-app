@@ -21,6 +21,9 @@ import { GoogleLinkCard } from "@/components/notifications/google-link-card";
 import { ChangeDisplayName } from "@/components/player/change-display-name";
 import { Trophy } from "lucide-react";
 import { IdentityReadyBeacon } from "@/components/analytics/identity-ready-beacon";
+import { YearWrappedReplayCard } from "@/components/player/year-wrapped-replay-card";
+import { maybeYearWrappedLaunch } from "@/lib/year-wrapped-gate";
+import type { YearWrappedReplay } from "@/lib/year-wrapped-types";
 
 export default async function PlayPage() {
   const supabase = await createServerSupabaseClient();
@@ -57,6 +60,26 @@ export default async function PlayPage() {
   if (!primaryClubSlug) redirect("/welcome");
   const primaryClub = await getClubBySlug(primaryClubSlug);
   const clubIds = primaryClub ? [primaryClub.id] : [];
+
+  if (primaryClub) {
+    const gate = await maybeYearWrappedLaunch({
+      clubId: primaryClub.id,
+      clubSlug: primaryClub.slug,
+      nextPath: "/play",
+    });
+    if (gate) redirect(gate);
+  }
+
+  const { data: replayRows, error: replayError } = await supabase.rpc("get_year_wrapped_replays");
+  if (replayError) {
+    console.error("[play] Year Wrapped replay read failed:", replayError.message);
+  }
+  const replays: YearWrappedReplay[] = (replayRows ?? []).map((replay) => ({
+    year: replay.year,
+    clubId: replay.club_id,
+    clubSlug: replay.club_slug,
+    clubName: replay.club_name,
+  }));
 
   // SessionList doesn't display organizer_passcode — explicit column list.
   const activeSessionRows =
@@ -136,6 +159,8 @@ export default async function PlayPage() {
             <GoogleLinkCard next="/play" />
           </Suspense>
         )}
+
+        <YearWrappedReplayCard replays={replays} />
 
         {/* Session List */}
         {activeSessions.length > 0 ? (

@@ -580,6 +580,70 @@ export type SessionWrappedStatsUpdate = Partial<
   Omit<SessionWrappedStats, "id" | "session_id" | "player_id" | "point_diff">
 >;
 
+/** 2026+ Year Wrapped — immutable per-player/club/year snapshot. */
+export type YearWrappedMonth = {
+  month: number;
+  games: number;
+  wins: number;
+  losses: number;
+  points_for: number;
+  points_against: number;
+  win_pct: number;
+};
+
+export type YearWrappedPerson = {
+  player_id: string;
+  name: string;
+  games: number;
+  wins: number;
+  losses: number;
+  win_pct: number;
+  sessions: number;
+};
+
+export type YearWrappedStats = {
+  player_id: string;
+  club_id: string;
+  year: number;
+  computed_at: string;
+  games_played: number;
+  wins: number;
+  losses: number;
+  points_for: number;
+  points_against: number;
+  point_diff: number;
+  win_pct: number;
+  sessions_played: number;
+  active_months: number;
+  club_active_months: number;
+  club_players: number;
+  club_matches: number;
+  longest_win_streak: number;
+  streak_start: string | null;
+  streak_end: string | null;
+  monthly: YearWrappedMonth[];
+  top_partners: YearWrappedPerson[];
+  top_rivals: YearWrappedPerson[];
+  earned_honors: string[];
+  honor_data: Record<string, Record<string, unknown>>;
+};
+
+export type YearWrappedStatsInsert = Omit<YearWrappedStats, "point_diff" | "computed_at"> &
+  Partial<Pick<YearWrappedStats, "computed_at">>;
+
+export type YearWrappedPublication = {
+  club_id: string;
+  year: number;
+  published_at: string;
+};
+
+export type YearWrappedView = {
+  player_id: string;
+  club_id: string;
+  year: number;
+  launched_at: string;
+};
+
 /** player_rivalries table — running all-time H2H ledger between players (directional) */
 export type PlayerRivalry = {
   club_id: string; // uuid — references clubs.id (tenant scope); part of the PK
@@ -880,6 +944,26 @@ export type Database = {
         Row: SessionWrappedStats;
         Insert: SessionWrappedStatsInsert;
         Update: SessionWrappedStatsUpdate;
+        Relationships: [];
+      };
+      year_wrapped_publications: {
+        Row: YearWrappedPublication;
+        Insert: Pick<YearWrappedPublication, "club_id" | "year"> &
+          Partial<Pick<YearWrappedPublication, "published_at">>;
+        Update: Partial<Pick<YearWrappedPublication, "published_at">>;
+        Relationships: [];
+      };
+      year_wrapped_stats: {
+        Row: YearWrappedStats;
+        Insert: YearWrappedStatsInsert;
+        Update: Partial<Omit<YearWrappedStats, "player_id" | "club_id" | "year" | "point_diff">>;
+        Relationships: [];
+      };
+      year_wrapped_views: {
+        Row: YearWrappedView;
+        Insert: Pick<YearWrappedView, "player_id" | "club_id" | "year"> &
+          Partial<Pick<YearWrappedView, "launched_at">>;
+        Update: Partial<Pick<YearWrappedView, "launched_at">>;
         Relationships: [];
       };
       player_rivalries: {
@@ -1584,6 +1668,27 @@ export type Database = {
           success: boolean;
           reason: "ok" | "no_change" | "not_found" | "only_owner" | "invalid_role" | "role_changed";
         };
+      };
+      // ── Year Wrapped (20261231000000/01) ───────────────────────────────
+      get_year_wrapped_gate: {
+        Args: { p_club_id: string };
+        Returns: { year: number; launched: boolean }[];
+      };
+      ensure_year_wrapped: {
+        Args: { p_club_id: string; p_year: number };
+        Returns: YearWrappedStats[];
+      };
+      claim_year_wrapped_launch: {
+        Args: { p_club_id: string; p_year: number };
+        Returns: boolean;
+      };
+      compute_year_wrapped: {
+        Args: { p_club_id: string; p_year: number };
+        Returns: number;
+      };
+      get_year_wrapped_replays: {
+        Args: Record<string, never>;
+        Returns: { year: number; club_id: string; club_slug: string; club_name: string }[];
       };
     };
     Enums: {

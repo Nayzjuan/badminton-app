@@ -12,6 +12,7 @@ import { redeemCoOrganizerInvite } from "@/app/actions/sessions";
 import { Spinner } from "@/components/reconnect-modal";
 import { SignOutButton } from "@/components/sign-out-button";
 import { sessionCoOrgShare } from "@/lib/club-paths";
+import { loginStartPath } from "@/lib/auth-entry";
 
 export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
   const router = useRouter();
@@ -27,7 +28,7 @@ export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
         if (cancelled) return;
 
         if (!result.success && result.requiresRename && result.next) {
-          router.replace(`/rename?next=${encodeURIComponent(result.next)}`);
+          router.replace(`/rename?next=${encodeURIComponent(loginStartPath(result.next))}`);
           return;
         }
 
@@ -36,7 +37,7 @@ export function CoOrganizerJoinFinalizer({ token }: { token: string }) {
           return;
         }
 
-        router.replace(result.destination ?? "/play");
+        router.replace(loginStartPath(result.destination ?? "/play"));
       } catch {
         if (cancelled) return;
         setError("Something went wrong. Please try again.");

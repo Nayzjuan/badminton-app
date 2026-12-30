@@ -91,7 +91,7 @@ describe("CoOrganizerJoinFinalizer", () => {
     });
     render(<CoOrganizerJoinFinalizer token={TOKEN} />);
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith("/c/chillax/organizer/session-1");
+      expect(replace).toHaveBeenCalledWith("/start?next=%2Fc%2Fchillax%2Forganizer%2Fsession-1");
     });
   });
 });

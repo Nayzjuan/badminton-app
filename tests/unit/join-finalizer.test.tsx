@@ -53,7 +53,9 @@ describe("JoinFinalizer", () => {
       </StrictMode>
     );
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith(`/c/chillax/play/${SID}?joined=1`);
+      expect(replace).toHaveBeenCalledWith(
+        `/start?next=%2Fc%2Fchillax%2Fplay%2F${SID}%3Fjoined%3D1`
+      );
     });
     expect(trackRegistration).toHaveBeenCalledWith(
       expect.objectContaining({ step: "membership_transition" })

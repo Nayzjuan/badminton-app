@@ -18,6 +18,7 @@ import { ensureOAuthProfile, oauthPostLoginPath } from "@/lib/oauth-provision";
 import { ensureClubMembership } from "@/lib/clubs";
 import { safeNext } from "@/lib/safe-next";
 import { mergeGuestPlayIntoKeeper } from "@/lib/oauth-guest-merge";
+import { loginStartPath } from "@/lib/auth-entry";
 import {
   OAUTH_MERGE_COOKIE,
   OAUTH_MERGE_MAX_AGE_SEC,
@@ -95,6 +96,9 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   if (intent === "link") {
+    // Linking is an in-session account upgrade, not a fresh login entry.
+    // It must return straight to the already-safe next target (the live
+    // session) without ever entering the Year Wrapped gate.
     return NextResponse.redirect(`${origin}${next}`);
   }
 
@@ -118,6 +122,6 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
 
-  const dest = oauthPostLoginPath(next, requiresRename);
+  const dest = oauthPostLoginPath(loginStartPath(next), requiresRename);
   return clearMergeCookie(NextResponse.redirect(`${origin}${dest}`));
 }

@@ -238,7 +238,7 @@ describe("LoginForm", () => {
     await user.type(screen.getByLabelText(/your pin/i), "1234");
     await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith(tokenPath);
+      expect(replace).toHaveBeenCalledWith(`/start?next=${encodeURIComponent(tokenPath)}`);
     });
     expect(replace).not.toHaveBeenCalledWith(expect.stringContaining("/j/"));
     expect(push).not.toHaveBeenCalled();
@@ -259,7 +259,7 @@ describe("LoginForm", () => {
     await user.type(screen.getByLabelText(/your pin/i), "1234");
     await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith(invitePath);
+      expect(replace).toHaveBeenCalledWith(`/start?next=${encodeURIComponent(invitePath)}`);
     });
   });
 
@@ -272,7 +272,7 @@ describe("LoginForm", () => {
     await user.type(screen.getByLabelText(/your pin/i), "1234");
     await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith("/c/chillax/join");
+      expect(replace).toHaveBeenCalledWith(`/start?next=${encodeURIComponent("/c/chillax/join")}`);
     });
     expect(push).not.toHaveBeenCalled();
   });
@@ -286,7 +286,7 @@ describe("LoginForm", () => {
     await user.type(screen.getByLabelText(/your pin/i), "1234");
     await user.click(screen.getByRole("button", { name: /^reconnect$/i }));
     await vi.waitFor(() => {
-      expect(replace).toHaveBeenCalledWith(`/j/${SID}`);
+      expect(replace).toHaveBeenCalledWith(`/start?next=${encodeURIComponent(`/j/${SID}`)}`);
     });
     expect(push).not.toHaveBeenCalled();
   });

@@ -15,6 +15,7 @@ import { trackRegistration } from "@/lib/registration-analytics";
 import { Spinner } from "@/components/reconnect-modal";
 import { SignOutButton } from "@/components/sign-out-button";
 import { sessionShare, clubJoin } from "@/lib/club-paths";
+import { loginStartPath } from "@/lib/auth-entry";
 
 type Props = {
   clubSlug: string;
@@ -83,7 +84,7 @@ export function JoinFinalizer({ clubSlug, sessionId }: Props) {
         trackRegistration({ step: "completed", entry, outcome });
 
         const joinedQs = result.joined ? "?joined=1" : "";
-        router.replace(result.destination + joinedQs);
+        router.replace(loginStartPath(result.destination + joinedQs));
       } catch {
         if (cancelled) return;
         setError({ message: "Something went wrong. Please try again." });

@@ -115,7 +115,9 @@ describe("HomePage", () => {
   it("HP-5: an authenticated player with a validated next is sent there", async () => {
     supabaseMock({ user: true, profile: true });
     const next = "/clubs/join?invite=0123456789abcdef0123456789abcdef";
-    expect(await renderPage({ next })).toEqual({ redirect: next });
+    expect(await renderPage({ next })).toEqual({
+      redirect: `/start?next=${encodeURIComponent(next)}`,
+    });
   });
 
   it("HP-6: authenticated player with an active-session entry goes to that session (ended sessions filtered)", async () => {
@@ -124,13 +126,17 @@ describe("HomePage", () => {
       profile: true,
       activeEntry: { session_id: SID },
     });
-    expect(await renderPage({})).toEqual({ redirect: "/play/" + SID });
+    expect(await renderPage({})).toEqual({
+      redirect: `/start?next=${encodeURIComponent("/play/" + SID)}`,
+    });
     expect(eqCalls).toContainEqual(["sessions.is_active", true]);
   });
 
   it("HP-7: authenticated player with no active entry goes to /play", async () => {
     supabaseMock({ user: true, profile: true, activeEntry: null });
-    expect(await renderPage({})).toEqual({ redirect: "/play" });
+    expect(await renderPage({})).toEqual({
+      redirect: `/start?next=${encodeURIComponent("/play")}`,
+    });
   });
 
   it("HP-8b: duplicate next/error params take the first string without crashing", async () => {
@@ -148,7 +154,9 @@ describe("HomePage", () => {
     const unauth = await renderPage({ next: "/" });
     expect(unauth.html).toContain('data-next=""');
     supabaseMock({ user: true, profile: true, activeEntry: null });
-    expect(await renderPage({ next: "/" })).toEqual({ redirect: "/play" });
+    expect(await renderPage({ next: "/" })).toEqual({
+      redirect: `/start?next=${encodeURIComponent("/play")}`,
+    });
   });
 
   it("HP-8: authed-but-profileless still sees the form (recovery), with next intact", async () => {
