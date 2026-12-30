@@ -18,6 +18,7 @@ import { getClubBySlug, resolveSessionClubSlug } from "@/lib/clubs";
 import { getClientIp } from "@/lib/client-ip";
 import { clubWrapped, sessionShare, clubJoin } from "@/lib/club-paths";
 import { safeNext } from "@/lib/safe-next";
+import { loginStartPath } from "@/lib/auth-entry";
 import { shouldRefreshLeaderboard } from "@/lib/leaderboard-refresh";
 import { pickReconnectTarget } from "@/lib/reconnect-target";
 
@@ -140,7 +141,7 @@ export async function signInAnonymously(formData: FormData): Promise<SignInFailu
       };
     }
 
-    redirect(destination);
+    redirect(loginStartPath(destination));
   }
 
   // ── Name availability ─────────────────────────────────────────────────────
@@ -253,7 +254,7 @@ export async function signInAnonymously(formData: FormData): Promise<SignInFailu
     }
   }
 
-  redirect(destination);
+  redirect(loginStartPath(destination));
 }
 
 // ── Reconnect ────────────────────────────────────────────────

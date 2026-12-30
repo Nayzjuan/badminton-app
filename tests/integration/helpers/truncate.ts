@@ -138,6 +138,18 @@ async function truncateViaDeletes(client: ReturnType<typeof serviceClient>): Pro
   // session_wrapped_stats, player_rivalries, player_partnerships
   // reference profiles → delete them first.
   await wipe(
+    client.from("year_wrapped_views").delete().neq("player_id", ZERO_UUID),
+    "year_wrapped_views"
+  );
+  await wipe(
+    client.from("year_wrapped_stats").delete().neq("player_id", ZERO_UUID),
+    "year_wrapped_stats"
+  );
+  await wipe(
+    client.from("year_wrapped_publications").delete().neq("club_id", ZERO_UUID),
+    "year_wrapped_publications"
+  );
+  await wipe(
     client.from("session_wrapped_stats").delete().neq("id", ZERO_UUID),
     "session_wrapped_stats"
   );

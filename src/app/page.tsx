@@ -10,6 +10,7 @@ import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { LoginForm } from "@/components/login-form";
 import { safeNext } from "@/lib/safe-next";
+import { loginStartPath } from "@/lib/auth-entry";
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   oauth: "Google sign-in didn't complete. Try again, or use your name and PIN below.",
@@ -63,7 +64,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     if (profileExists) {
       // A validated return target (club invite, join link) beats the default
       // landing so the player finishes what they followed the link for.
-      if (next) redirect(next);
+      if (next) redirect(loginStartPath(next));
 
       // Check if the player is actively in a session (queued or playing).
       // session.is_active is filtered so a stale entry in an ended session
@@ -78,11 +79,11 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         .single();
 
       if (activeEntry) {
-        redirect(`/play/${activeEntry.session_id}`);
+        redirect(loginStartPath(`/play/${activeEntry.session_id}`));
       }
 
       // Has auth + profile but no active session — go to session picker.
-      redirect("/play");
+      redirect(loginStartPath("/play"));
     }
     // else: authed but profileless → fall through to render the form (recovery).
   }

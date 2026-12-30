@@ -78,6 +78,27 @@ describe("/auth/callback errors", () => {
     expect(url?.searchParams.get("next")).toBe("/j/" + SID);
   });
 
+  it("AC-8: an in-session Google link returns straight to the session, not /start", async () => {
+    exchange.mockResolvedValue({ error: null });
+    const next = `/c/chillax/play/${SID}`;
+    const { url } = await call("?code=abc&intent=link&next=" + encodeURIComponent(next));
+    expect(url?.pathname).toBe(`/c/chillax/play/${SID}`);
+    expect(url?.pathname).not.toBe("/start");
+  });
+
+  it("AC-9: the post-continue-google merge hop returns directly to next", async () => {
+    exchange.mockResolvedValue({ error: null });
+    getUser.mockResolvedValue({
+      data: {
+        user: { id: UID, email: "a@b.c", user_metadata: { full_name: "Alice" } },
+      },
+    });
+    const next = `/c/chillax/play/${SID}`;
+    const { url } = await call("?code=abc&merge=1&next=" + encodeURIComponent(next));
+    expect(url?.pathname).toBe(`/c/chillax/play/${SID}`);
+    expect(url?.pathname).not.toBe("/start");
+  });
+
   it("AC-5: link identity collision with a signed-in guest goes to continue-google", async () => {
     getUser.mockResolvedValue({ data: { user: { id: UID } } });
     const token = "abcdefghijklmnopqrstuvwxyz012345";
@@ -88,7 +109,7 @@ describe("/auth/callback errors", () => {
     expect(url?.searchParams.get("next")).toBe("/o/" + token);
   });
 
-  it("AC-6: successful Google sign-in returns to next and enrolls the club", async () => {
+  it("AC-6: successful Google sign-in returns through /start and enrolls the club", async () => {
     exchange.mockResolvedValue({ error: null });
     getUser.mockResolvedValue({
       data: {
@@ -102,11 +123,12 @@ describe("/auth/callback errors", () => {
     const { url } = await call(
       "?code=abc&next=" + encodeURIComponent("/j/" + SID) + "&club=chillax"
     );
-    expect(url?.pathname).toBe("/j/" + SID);
+    expect(url?.pathname).toBe("/start");
+    expect(url?.searchParams.get("next")).toBe("/j/" + SID);
     expect(ensureClubMembership).toHaveBeenCalledWith("chillax", UID);
   });
 
-  it("AC-7: a first Google sign-in goes through rename with the original next", async () => {
+  it("AC-7: a first Google sign-in goes through rename back through /start", async () => {
     exchange.mockResolvedValue({ error: null });
     getUser.mockResolvedValue({
       data: { user: { id: UID, email: "a@b.c", user_metadata: {} } },
@@ -114,6 +136,6 @@ describe("/auth/callback errors", () => {
     ensureOAuthProfile.mockResolvedValue({ requiresRename: true });
     const { url } = await call("?code=abc&next=" + encodeURIComponent("/j/" + SID));
     expect(url?.pathname).toBe("/rename");
-    expect(url?.searchParams.get("next")).toBe("/j/" + SID);
+    expect(url?.searchParams.get("next")).toBe(`/start?next=${encodeURIComponent(`/j/${SID}`)}`);
   });
 });

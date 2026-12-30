@@ -6,6 +6,7 @@ import { SerwistRegister } from "@/components/serwist-register";
 import { PwaNavBar } from "@/components/pwa-nav-bar";
 import { VercelAnalytics } from "@/components/analytics/vercel-analytics";
 import "./globals.css";
+import "../components/year-wrapped/year-wrapped.css";
 
 // ── Root font stack (player, TV, wrapped, leaderboard views) ──
 // Inter:              body / UI default — exposed as --font-sans

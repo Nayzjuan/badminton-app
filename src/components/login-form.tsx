@@ -16,6 +16,7 @@ import type { SkillLevel } from "@/types/database";
 import { Spinner } from "./reconnect-modal";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { sessionShare, clubJoin } from "@/lib/club-paths";
+import { loginStartPath } from "@/lib/auth-entry";
 import { SkillLevelPicker } from "@/components/player/skill-level-picker";
 import { displayNameSchema, pinSchema, skillLevelSchema } from "@/lib/schemas/auth";
 import { trackRegistration, type RegistrationEntry } from "@/lib/registration-analytics";
@@ -97,7 +98,9 @@ export function LoginForm({ sessionId, clubSlug, next }: LoginFormProps = {}) {
 
   useEffect(() => {
     router.prefetch(
-      next ?? (sessionId ? sessionShare(sessionId) : clubSlug ? clubJoin(clubSlug) : "/welcome")
+      loginStartPath(
+        next ?? (sessionId ? sessionShare(sessionId) : clubSlug ? clubJoin(clubSlug) : "/welcome")
+      )
     );
   }, [router, sessionId, clubSlug, next]);
 
@@ -220,30 +223,30 @@ export function LoginForm({ sessionId, clubSlug, next }: LoginFormProps = {}) {
             : clubSlug
               ? clubJoin(clubSlug)
               : "/play";
-        router.replace(`/rename?next=${encodeURIComponent(nextPath)}`);
+        router.replace(`/rename?next=${encodeURIComponent(loginStartPath(nextPath))}`);
         return;
       }
       if (next) {
-        router.replace(next);
+        router.replace(loginStartPath(next));
         return;
       }
       if (sessionId) {
-        router.replace(sessionShare(sessionId));
+        router.replace(loginStartPath(sessionShare(sessionId)));
         return;
       }
       if (clubSlug) {
         // A club-only join page must still run JoinFinalizer so the
         // returning player is actually enrolled in this club. Pushing a
         // session id from another club here would 404 inside /c/<slug>.
-        router.replace(clubJoin(clubSlug));
+        router.replace(loginStartPath(clubJoin(clubSlug)));
         return;
       }
       if (result.wrappedUrl) {
-        router.push(result.wrappedUrl);
+        router.push(loginStartPath(result.wrappedUrl));
       } else if (result.sessionId) {
-        router.push(`/play/${result.sessionId}`);
+        router.push(loginStartPath(`/play/${result.sessionId}`));
       } else {
-        router.push("/play");
+        router.push(loginStartPath("/play"));
       }
     });
   }

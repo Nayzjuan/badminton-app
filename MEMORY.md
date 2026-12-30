@@ -17,6 +17,11 @@
 
 ---
 
+## 2026-12-31 — Year Wrapped
+
+- Annual Wrapped implemented. Prod migrations 20261231000000–0003 applied (stamps 20261230200747, 20261230200842, 20261230200855, 20261230200906). Chillax 2026 release set for 2027-01-01 00:00 +08; unreleased, 0 stats.
+- Tests: 2,835 unit (1 skipped), 6 real-DB; 2 independent review rounds.
+
 ## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
 
 - Root `/` consumes validated `?next=`/`?error=` (`safeNext`; drops `/` self-loop); `/clubs/join?invite=` survives signup/reconnect/Google; `/auth/callback` preserves safe next on errors; `/clubs/join` sends a signed-in profileless stale cookie to root recovery (invite kept) and shows Sign out.

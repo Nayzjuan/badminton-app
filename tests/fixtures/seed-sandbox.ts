@@ -17,6 +17,7 @@
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
 import path from "path";
+import { markYearWrappedSeenForUser } from "./year-wrapped-marks";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env.test") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env.local"), override: false });
@@ -201,6 +202,8 @@ async function main() {
         { id: userId, display_name: def.name, skill_level: def.skill, pin: def.pin },
         { onConflict: "id" }
       );
+
+    await markYearWrappedSeenForUser(db, userId);
 
     // 3. Add to queue if not already there
     if (alreadyInQueue.has(userId)) {

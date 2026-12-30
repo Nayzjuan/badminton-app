@@ -29,6 +29,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import path from "path";
 import fs from "fs";
 import { isFilledValue } from "../helpers/env-placeholder";
+import { markYearWrappedSeenForUser } from "./year-wrapped-marks";
 
 // ── Admin client (service role) ───────────────────────────────
 function getAdminClient() {
@@ -152,6 +153,7 @@ export async function findOrCreateBotUser(
     );
   }
 
+  await markYearWrappedSeenForUser(db, userId);
   return userId;
 }
 

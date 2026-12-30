@@ -40,6 +40,20 @@ export function clubWrapped(slug: string, sessionId: string, playerId: string): 
   return `/c/${slug}/wrapped/${sessionId}/${playerId}`;
 }
 
+/** Year Wrapped self launch/replay — /c/[slug]/wrapped/year/[year] */
+export function clubYearWrapped(slug: string, year: number | string): string {
+  return `/c/${slug}/wrapped/year/${year}`;
+}
+
+/** Public Year Wrapped share — /c/[slug]/wrapped/year/[year]/[playerId] */
+export function clubYearWrappedPublic(
+  slug: string,
+  year: number | string,
+  playerId: string
+): string {
+  return `/c/${slug}/wrapped/year/${year}/${playerId}`;
+}
+
 /** Leaderboard — /c/[slug]/leaderboard[/sessionId] */
 export function clubLeaderboard(slug: string, sessionId?: string): string {
   return sessionId ? `/c/${slug}/leaderboard/${sessionId}` : `/c/${slug}/leaderboard`;

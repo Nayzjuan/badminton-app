@@ -6,15 +6,23 @@
 // ============================================================
 
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { History } from "lucide-react";
 import { getClubBySlug, getClubSessions } from "@/lib/clubs";
 import { clubPlay } from "@/lib/club-paths";
+import { maybeYearWrappedLaunch } from "@/lib/year-wrapped-gate";
 
 export default async function ClubLobbyPage({ params }: { params: Promise<{ clubSlug: string }> }) {
   const { clubSlug } = await params;
   const club = await getClubBySlug(clubSlug);
   if (!club) notFound();
+
+  const gate = await maybeYearWrappedLaunch({
+    clubId: club.id,
+    clubSlug: club.slug,
+    nextPath: `/c/${club.slug}`,
+  });
+  if (gate) redirect(gate);
 
   const sessions = await getClubSessions(club.id);
   // Close-in-flight sessions (ended_at set, is_active still true) are not

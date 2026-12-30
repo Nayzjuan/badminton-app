@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Ticket } from "lucide-react";
 import { acceptClubInvite } from "@/app/actions/clubs";
+import { loginStartPath } from "@/lib/auth-entry";
 
 export function JoinClubPanel({ token }: { token: string }) {
   const router = useRouter();
@@ -19,7 +20,7 @@ export function JoinClubPanel({ token }: { token: string }) {
     startTransition(async () => {
       const result = await acceptClubInvite(token);
       if (result.success && result.slug) {
-        router.push(`/c/${result.slug}`);
+        router.push(loginStartPath(`/c/${result.slug}`));
       } else {
         setError(result.message);
       }
