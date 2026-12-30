@@ -9,6 +9,7 @@
 import type {
   YearWrappedHonor,
   YearWrappedHonorSlug,
+  YearWrappedViewerMode,
   YearWrappedVolumeTier,
 } from "@/lib/year-wrapped-types";
 
@@ -26,6 +27,11 @@ export type HonorView = {
   rarity: HonorRarity;
   icon: HonorIconKey;
   wide: boolean;
+};
+
+type HonorCopyOptions = {
+  viewerMode?: YearWrappedViewerMode;
+  playerName?: string;
 };
 
 export const YEAR_WRAPPED_HONOR_ORDER: YearWrappedHonorSlug[] = [
@@ -204,6 +210,10 @@ export function formatWholeNumber(value: number): string {
   return Math.round(Number.isFinite(value) ? value : 0).toLocaleString("en-US");
 }
 
+export function plural(count: number, singular: string, pluralForm?: string): string {
+  return count === 1 ? singular : (pluralForm ?? `${singular}s`);
+}
+
 export function formatStreakRange(start: string | null, end: string | null): string {
   if (!start) return "";
   if (!end || start === end) return formatLongDate(start);
@@ -215,25 +225,40 @@ function volumeTitle(data: Record<string, unknown>): string {
   return VOLUME_HONORS[tier]?.title ?? VOLUME_HONORS.season_starter.title;
 }
 
-function volumeDescription(data: Record<string, unknown>): string {
+function volumeDescription(data: Record<string, unknown>, opts?: HonorCopyOptions): string {
   const tier = str(data, "tier") as YearWrappedVolumeTier;
-  return VOLUME_HONORS[tier]?.description ?? VOLUME_HONORS.season_starter.description;
+  const meta = VOLUME_HONORS[tier] ?? VOLUME_HONORS.season_starter;
+  if (opts?.viewerMode !== "public") return meta.description;
+  const who = opts.playerName?.trim() || "They";
+  switch (tier) {
+    case "season_starter":
+      return `${who} put their first games in the book.`;
+    case "on_the_board":
+      return `${who} found their rhythm at fifty games.`;
+    case "century_season":
+      return `${who} made it a habit at a hundred games.`;
+    case "iron_court":
+      return `${who} basically moved in.`;
+    default:
+      return meta.description;
+  }
 }
 
 /** Convert a stored honor slug/data pair into the UI card model. */
-export function buildHonorView(honor: YearWrappedHonor): HonorView {
+export function buildHonorView(honor: YearWrappedHonor, opts?: HonorCopyOptions): HonorView {
   const { slug, data } = honor;
 
   if (slug === "volume") {
     const tier = (str(data, "tier") as YearWrappedVolumeTier) || "season_starter";
     const meta = VOLUME_HONORS[tier] ?? VOLUME_HONORS.season_starter;
+    const games = num(data, "games");
     return {
       slug,
       title: volumeTitle(data),
       category: "Volume",
-      description: volumeDescription(data),
-      value: String(num(data, "games")),
-      unit: "games",
+      description: volumeDescription(data, opts),
+      value: String(games),
+      unit: plural(games, "game"),
       rarity: meta.rarity,
       icon: "medal",
       wide: true,
@@ -277,17 +302,23 @@ export function buildHonorView(honor: YearWrappedHonor): HonorView {
   }
 
   if (slug === "longest_night") {
+    const games = num(data, "games");
+    const stayed =
+      opts?.viewerMode === "public"
+        ? `${opts.playerName?.trim() || "They"} stayed for every one.`
+        : "You stayed for every one.";
     return {
       ...base,
-      description: `${num(data, "games")} games on ${formatShortDate(str(data, "date"))}. You stayed for every one.`,
+      description: `${games} ${plural(games, "game")} on ${formatShortDate(str(data, "date"))}. ${stayed}`,
     };
   }
 
   if (slug === "best_month") {
     const month = formatMonthName(num(data, "month"));
+    const games = num(data, "games");
     return {
       ...base,
-      description: `${month}. ${formatPercent(num(data, "win_pct"))} across ${num(data, "games")} games.`,
+      description: `${month}. ${formatPercent(num(data, "win_pct"))} across ${games} ${plural(games, "game")}.`,
     };
   }
 
@@ -311,9 +342,9 @@ export function buildHonorView(honor: YearWrappedHonor): HonorView {
   };
 }
 
-export function buildHonorViews(honors: YearWrappedHonor[]): HonorView[] {
+export function buildHonorViews(honors: YearWrappedHonor[], opts?: HonorCopyOptions): HonorView[] {
   const rank = new Map(YEAR_WRAPPED_HONOR_ORDER.map((slug, index) => [slug, index]));
   return [...honors]
     .sort((a, b) => (rank.get(a.slug) ?? 99) - (rank.get(b.slug) ?? 99))
-    .map(buildHonorView);
+    .map((honor) => buildHonorView(honor, opts));
 }

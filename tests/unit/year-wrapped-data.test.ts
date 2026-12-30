@@ -141,8 +141,10 @@ describe("mapYearWrappedStatsRow", () => {
   });
 });
 
+let lastChains = new Map<string, Record<string, unknown>>();
+
 function mockService(tables: Record<string, { data: unknown; error: null }>) {
-  const chains = new Map<string, ReturnType<typeof makeChain>>();
+  const chains = new Map<string, Record<string, unknown>>();
   const makeChain = (result: { data: unknown; error: null }) => {
     const chain: Record<string, unknown> = {};
     chain.select = vi.fn(() => chain);
@@ -158,6 +160,7 @@ function mockService(tables: Record<string, { data: unknown; error: null }>) {
       return chains.get(table);
     }),
   } as never);
+  lastChains = chains;
 }
 
 function mockPublicTables(overrides: Partial<Record<string, { data: unknown; error: null }>> = {}) {
@@ -173,7 +176,12 @@ describe("getPublicYearWrappedData", () => {
   beforeEach(() => {
     getClubBySlug.mockReset();
     createServiceClient.mockReset();
-    getClubBySlug.mockResolvedValue({ id: "club-1", slug: "chillax", name: "Chillax" });
+    getClubBySlug.mockResolvedValue({
+      id: "club-1",
+      slug: "chillax",
+      name: "Chillax",
+      is_active: true,
+    });
   });
 
   it("returns the published share without requiring a requester or membership", async () => {
@@ -188,6 +196,8 @@ describe("getPublicYearWrappedData", () => {
       sharePath: `/c/chillax/wrapped/year/2026/${UID}`,
       stats: { games: 302, wins: 207 },
     });
+    const lte = lastChains.get("year_wrapped_publications")?.lte as ReturnType<typeof vi.fn>;
+    expect(lte).toHaveBeenCalledWith("published_at", expect.any(String));
   });
 
   it("hides the share when the publication row is missing or not released", async () => {
@@ -200,6 +210,18 @@ describe("getPublicYearWrappedData", () => {
   it("rejects an invalid player id before reading any data", async () => {
     expect(await getPublicYearWrappedData("chillax", 2026, "not-a-uuid")).toBeNull();
     expect(getClubBySlug).not.toHaveBeenCalled();
+    expect(createServiceClient).not.toHaveBeenCalled();
+  });
+
+  it("hides the share when the club is deactivated", async () => {
+    mockPublicTables();
+    getClubBySlug.mockResolvedValue({
+      id: "club-1",
+      slug: "chillax",
+      name: "Chillax",
+      is_active: false,
+    });
+    expect(await getPublicYearWrappedData("chillax", 2026, UID)).toBeNull();
     expect(createServiceClient).not.toHaveBeenCalled();
   });
 });

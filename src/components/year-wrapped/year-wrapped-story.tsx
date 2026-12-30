@@ -15,6 +15,7 @@ import {
   formatPercent,
   formatStreakRange,
   formatWholeNumber,
+  plural,
   YEAR_WRAPPED_HONOR_RULES,
 } from "@/lib/year-wrapped-honors";
 import type {
@@ -57,10 +58,6 @@ type StoryProps = {
   onExit: () => void;
   exitLabel: string;
 };
-
-function plural(count: number, singular: string, pluralForm?: string): string {
-  return count === 1 ? singular : (pluralForm ?? `${singular}s`);
-}
 
 function PeopleCards({
   people,
@@ -154,8 +151,16 @@ function PeopleCards({
   );
 }
 
-function HonorCards({ honors }: { honors: YearWrappedHonor[] }) {
-  const views = buildHonorViews(honors);
+function HonorCards({
+  honors,
+  viewerMode,
+  playerName,
+}: {
+  honors: YearWrappedHonor[];
+  viewerMode: YearWrappedViewerMode;
+  playerName: string;
+}) {
+  const views = buildHonorViews(honors, { viewerMode, playerName });
   if (views.length === 0) {
     return (
       <div className="empty-panel">
@@ -243,7 +248,7 @@ export function YearWrappedStory({
     stats.activeMonths > 0 ? (stats.games / stats.activeMonths).toFixed(1) : "—";
   const gamesPerSession = stats.sessions > 0 ? (stats.games / stats.sessions).toFixed(1) : "—";
 
-  const honorsView = buildHonorViews(honors);
+  const honorsView = buildHonorViews(honors, { viewerMode, playerName });
   const volumeHonor = honorsView.find((h) => h.slug === "volume");
   const milestoneTarget =
     stats.games < 50 ? 50 : stats.games < 100 ? 100 : stats.games < 200 ? 200 : 300;
@@ -790,7 +795,7 @@ export function YearWrappedStory({
           <p className="deck honors-sub" data-reveal style={delay(120)}>
             Year-level honors. Partner and rivalry honors stay on their cards.
           </p>
-          <HonorCards honors={honors} />
+          <HonorCards honors={honors} viewerMode={viewerMode} playerName={playerName} />
           <details className="honor-rules" data-reveal style={delay(580)}>
             <summary>How honors work</summary>
             <p>{SHARE_HONOR}</p>

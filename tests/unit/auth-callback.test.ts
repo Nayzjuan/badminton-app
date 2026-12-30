@@ -86,6 +86,19 @@ describe("/auth/callback errors", () => {
     expect(url?.pathname).not.toBe("/start");
   });
 
+  it("AC-9: the post-continue-google merge hop returns directly to next", async () => {
+    exchange.mockResolvedValue({ error: null });
+    getUser.mockResolvedValue({
+      data: {
+        user: { id: UID, email: "a@b.c", user_metadata: { full_name: "Alice" } },
+      },
+    });
+    const next = `/c/chillax/play/${SID}`;
+    const { url } = await call("?code=abc&merge=1&next=" + encodeURIComponent(next));
+    expect(url?.pathname).toBe(`/c/chillax/play/${SID}`);
+    expect(url?.pathname).not.toBe("/start");
+  });
+
   it("AC-5: link identity collision with a signed-in guest goes to continue-google", async () => {
     getUser.mockResolvedValue({ data: { user: { id: UID } } });
     const token = "abcdefghijklmnopqrstuvwxyz012345";

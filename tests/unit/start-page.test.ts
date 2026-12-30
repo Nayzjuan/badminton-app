@@ -33,10 +33,14 @@ const CLUB = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
-function install(opts: { user?: boolean; profile?: boolean } = {}) {
+function install(opts: { user?: boolean; profile?: boolean; hiddenSession?: boolean } = {}) {
   const profileMaybeSingle = vi.fn().mockResolvedValue({
     data:
       opts.profile === false ? null : { id: UID, needs_rename: false, needs_name_confirm: false },
+  });
+  const sessionMaybeSingle = vi.fn().mockResolvedValue({
+    data: opts.hiddenSession ? { is_hidden: true } : null,
+    error: null,
   });
   vi.mocked(createServerSupabaseClient).mockResolvedValue({
     auth: {
@@ -44,9 +48,11 @@ function install(opts: { user?: boolean; profile?: boolean } = {}) {
         data: { user: opts.user === false ? null : { id: UID } },
       }),
     },
-    from: vi.fn(() => ({
+    from: vi.fn((table: string) => ({
       select: vi.fn(() => ({
-        eq: vi.fn(() => ({ maybeSingle: profileMaybeSingle })),
+        eq: vi.fn(() => ({
+          maybeSingle: table === "sessions" ? sessionMaybeSingle : profileMaybeSingle,
+        })),
       })),
     })),
   } as never);
@@ -120,6 +126,19 @@ describe("/start post-auth handoff", () => {
 
   it("keeps normal destinations unchanged when no launch is eligible", async () => {
     expect(await call("/play")).toEqual({ redirect: "/play" });
+  });
+
+  it("does not exempt a hidden target session from the gate", async () => {
+    install({ hiddenSession: true });
+    const gate =
+      "/c/chillax/wrapped/year/2026?launch=1&next=%2Fc%2Fchillax%2Fplay%2F00000000-0000-4000-8000-000000000001";
+    vi.mocked(maybeYearWrappedLaunch).mockResolvedValue(gate);
+    expect(await call(`/c/chillax/play/${SID}`)).toEqual({ redirect: gate });
+    expect(maybeYearWrappedLaunch).toHaveBeenCalledWith({
+      clubId: "club-1",
+      clubSlug: "chillax",
+      nextPath: `/c/chillax/play/${SID}`,
+    });
   });
 
   it("uses the club carried by a canonical /c/<slug> destination", async () => {

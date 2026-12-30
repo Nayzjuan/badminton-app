@@ -1,6 +1,11 @@
 "use client";
 
-import { buildHonorViews, volumeTierForGames, VOLUME_HONORS } from "@/lib/year-wrapped-honors";
+import {
+  buildHonorViews,
+  plural,
+  volumeTierForGames,
+  VOLUME_HONORS,
+} from "@/lib/year-wrapped-honors";
 import type { YearWrappedData } from "@/lib/year-wrapped-types";
 
 export type ShareOutcome = "shared" | "downloaded" | "cancelled" | "error";
@@ -36,6 +41,21 @@ function volumeTitleFor(data: YearWrappedData): string {
   if (volume) return volume.title;
   if (data.stats.games === 0) return "";
   return VOLUME_HONORS[volumeTierForGames(data.stats.games)].title;
+}
+
+export function shareCardFootLine(data: YearWrappedData): string {
+  return `${data.stats.sessions} ${plural(data.stats.sessions, "session")} · ${data.stats.activeMonths} ${plural(data.stats.activeMonths, "month")}`.toUpperCase();
+}
+
+export function shareTextFor(data: YearWrappedData, opts?: { publicView?: boolean }): string {
+  if (opts?.publicView) {
+    return data.stats.games > 0
+      ? `${data.playerName} played ${data.stats.games} ${plural(data.stats.games, "game")} in ${data.year}. 🏸`
+      : `${data.playerName}’s ${data.year} Year Wrapped. 🏸`;
+  }
+  return data.stats.games > 0
+    ? `I played ${data.stats.games} ${plural(data.stats.games, "game")} in ${data.year}. 🏸`
+    : `Here's my ${data.year} Year Wrapped. 🏸`;
 }
 
 function canvasFonts(): { display: string; mono: string } {
@@ -144,11 +164,7 @@ export async function makeShareCardBlob(data: YearWrappedData): Promise<Blob | n
 
   ctx.font = `600 26px ${mono}`;
   ctx.fillStyle = "rgba(245,240,230,.74)";
-  ctx.fillText(
-    `${data.stats.sessions} SESSIONS · ${data.stats.activeMonths} MONTHS`.toUpperCase(),
-    pad,
-    1248
-  );
+  ctx.fillText(shareCardFootLine(data), pad, 1248);
   ctx.textAlign = "right";
   ctx.fillStyle = "#f5a524";
   ctx.fillText((volumeTitle || `${data.year} WRAPPED`).toUpperCase(), w - pad, 1248);
@@ -193,13 +209,7 @@ export async function shareYearWrapped(
 
   const filename = filenameFor(data);
   const title = `${data.playerName}'s ${data.year} Wrapped`;
-  const text = opts?.publicView
-    ? data.stats.games > 0
-      ? `${data.playerName} played ${data.stats.games} games in ${data.year}. 🏸`
-      : `${data.playerName}’s ${data.year} Year Wrapped. 🏸`
-    : data.stats.games > 0
-      ? `I played ${data.stats.games} games in ${data.year}. 🏸`
-      : `Here's my ${data.year} Year Wrapped. 🏸`;
+  const text = shareTextFor(data, opts);
 
   if (
     typeof navigator !== "undefined" &&

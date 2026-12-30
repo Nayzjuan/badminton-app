@@ -158,7 +158,10 @@ export async function getPublicYearWrappedData(
   if (!Number.isInteger(year) || year < 2000 || !isValidUUID(playerId)) return null;
 
   const club = await getClubBySlug(clubSlug);
-  if (!club) return null;
+  // A deactivated club is closed to public Year Wrapped just like the
+  // self/gate/replay RPCs; active membership is intentionally not required
+  // for a share link while the club is active.
+  if (!club || !club.is_active) return null;
 
   const service = createServiceClient();
   const [{ data: publication }, { data: row }, { data: profile }] = await Promise.all([

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import type { YearWrappedData, YearWrappedViewerMode } from "@/lib/year-wrapped-types";
-import { formatWholeNumber } from "@/lib/year-wrapped-honors";
+import { formatWholeNumber, plural } from "@/lib/year-wrapped-honors";
 import { YearWrappedFireworks } from "./year-wrapped-fireworks";
 import { ShuttlecockIcon } from "./year-wrapped-icons";
 import { YearWrappedStory } from "./year-wrapped-story";
@@ -485,11 +485,11 @@ export function YearWrappedShell({
             <div className="greet-stats">
               <div className="greet-stat greet-stat--players">
                 <strong>{formatWholeNumber(greetPlayers)}</strong>
-                <span>players</span>
+                <span>{plural(data.stats.clubPlayers, "player")}</span>
               </div>
               <div className="greet-stat greet-stat--matches">
                 <strong>{formatWholeNumber(greetMatches)}</strong>
-                <span>matches</span>
+                <span>{plural(data.stats.clubMatches, "match")}</span>
               </div>
             </div>
             <p className="greet-season">one season · {data.year}</p>
@@ -528,12 +528,15 @@ export function YearWrappedShell({
             <h1 className="intro-word">WRAPPED</h1>
             <p className="intro-name">{data.playerName}&rsquo;s Year</p>
             <p className="intro-scope">
-              {formatWholeNumber(data.stats.clubPlayers)} players · one season
+              {formatWholeNumber(data.stats.clubPlayers)} {plural(data.stats.clubPlayers, "player")}{" "}
+              · one season
             </p>
             <p className="intro-teaser">
-              <strong>{formatWholeNumber(revealGames)}</strong> games <i>·</i>{" "}
-              <strong>{formatWholeNumber(revealSessions)}</strong> sessions <i>·</i>{" "}
-              <strong>{formatWholeNumber(revealMonths)}</strong> months
+              <strong>{formatWholeNumber(revealGames)}</strong> {plural(data.stats.games, "game")}{" "}
+              <i>·</i> <strong>{formatWholeNumber(revealSessions)}</strong>{" "}
+              {plural(data.stats.sessions, "session")} <i>·</i>{" "}
+              <strong>{formatWholeNumber(revealMonths)}</strong>{" "}
+              {plural(data.stats.activeMonths, "month")}
             </p>
             <button
               ref={revealCtaRef}

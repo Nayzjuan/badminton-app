@@ -55,6 +55,7 @@ import {
   clearOrganizerStorageState,
   ORGANIZER_STORAGE_STATE,
 } from "../fixtures/auth";
+import { markYearWrappedSeenForUser } from "../fixtures/year-wrapped-marks";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env.test") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env.local"), override: false });
@@ -636,6 +637,12 @@ test.describe("Group 2 — PIN Reconnect", () => {
           { onConflict: "club_id,player_id" }
         );
     }
+
+    // This synthetic account tests PIN reconnect, not the annual recap. Mark it
+    // seen so its post-reconnect destination stays the session even after the
+    // Year Wrapped publication is released. Dedicated Year Wrapped specs use
+    // unmarked accounts.
+    await markYearWrappedSeenForUser(db, reconUserId);
 
     const ctx = await browser.newContext({ extraHTTPHeaders: BYPASS_HEADERS });
     const page = await ctx.newPage();

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, render as renderDom } from "@testing-library/react";
 import { YearWrappedStory } from "@/components/year-wrapped/year-wrapped-story";
 import { YearWrappedShell } from "@/components/year-wrapped/year-wrapped-shell";
 import type { YearWrappedData } from "@/lib/year-wrapped-types";
@@ -8,6 +9,8 @@ import type { YearWrappedData } from "@/lib/year-wrapped-types";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
+
+afterEach(cleanup);
 
 const visible = Array.from({ length: 7 }, () => true);
 const handlers = {
@@ -273,6 +276,45 @@ describe("Year Wrapped story copy and states", () => {
     expect(html).not.toContain("Share your year");
     expect(html).not.toContain("Your year is saved here");
     expect(html).not.toContain("Your top 3");
+    expect(html).toContain("Stelle basically moved in.");
+    expect(html).toContain("Stelle stayed for every one.");
+    expect(html).not.toContain("You basically moved in.");
+    expect(html).not.toContain("You stayed for every one.");
+  });
+
+  it("uses singular intro labels for one player, match, game, session, and month", () => {
+    const base = makeData();
+    const { container, unmount } = renderDom(
+      <YearWrappedShell
+        data={makeData({
+          stats: {
+            ...base.stats,
+            clubPlayers: 1,
+            clubMatches: 1,
+            games: 1,
+            sessions: 1,
+            activeMonths: 1,
+            clubActiveMonths: 1,
+          },
+          topPartners: [],
+          topRivals: [],
+          honors: [],
+        })}
+        exitHref="/"
+        exitLabel="Home"
+      />
+    );
+    expect(container.querySelector(".greet-stat--players span")?.textContent).toBe("player");
+    expect(container.querySelector(".greet-stat--matches span")?.textContent).toBe("match");
+    expect(container.querySelector(".intro-scope")?.textContent).toContain("1 player · one season");
+    const teaser = container.querySelector(".intro-teaser")?.textContent ?? "";
+    expect(teaser).toContain("game");
+    expect(teaser).toContain("session");
+    expect(teaser).toContain("month");
+    expect(teaser).not.toContain("games");
+    expect(teaser).not.toContain("sessions");
+    expect(teaser).not.toContain("months");
+    unmount();
   });
 
   it("shows the player's name in the public header before the story", () => {

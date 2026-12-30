@@ -60,6 +60,8 @@
 }
 .yw-root .app-mark {
   max-width: 38vw;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -190,9 +192,6 @@
     width: 40px;
     height: 40px;
   }
-  .yw-root .app-mark {
-    max-width: 27vw;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .yw-root *,
@@ -256,6 +255,10 @@
   text-transform: uppercase;
   color: rgba(245, 240, 230, 0.7);
   white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .yw-root .app-mark span {
   color: var(--amber);

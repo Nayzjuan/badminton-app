@@ -390,6 +390,133 @@ describe("Year Wrapped database behavior", () => {
     expect(oldProfile).toBeNull();
   });
 
+  it("recomputes an inactive keeper's existing snapshot after guest merge", async () => {
+    const players = await makeTestPlayers(["Keeper", "Guest", "P2", "P3", "P4"]);
+    const [keeper, guest, p2, p3, p4] = players;
+    const club = await makeTestClub(players);
+    const db = serviceClient();
+    const session = await makeTestSession(club.id, p2.id);
+
+    await makeDatedMatch(session, [guest.id, p2.id], [p3.id, p4.id], "2026-04-02T19:00:00+08:00");
+    await publishYear(club.id, 2026);
+    expectData(
+      await db.rpc("compute_year_wrapped", { p_club_id: club.id, p_year: 2026 }),
+      "compute before inactive merge"
+    );
+
+    const { error: deactivateError } = await db
+      .from("club_members")
+      .update({ is_active: false })
+      .eq("club_id", club.id)
+      .eq("player_id", keeper.id);
+    expect(deactivateError).toBeNull();
+
+    const merge = expectData(
+      await db.rpc("merge_guest_play_into_profile", {
+        p_guest_id: guest.id,
+        p_keeper_id: keeper.id,
+      }),
+      "inactive guest merge"
+    );
+    expect(merge).toMatchObject({ success: true });
+
+    const keeperStats = expectData(
+      await db
+        .from("year_wrapped_stats")
+        .select("games_played")
+        .eq("club_id", club.id)
+        .eq("year", 2026)
+        .eq("player_id", keeper.id)
+        .single(),
+      "inactive keeper stats"
+    );
+    expect(keeperStats.games_played).toBe(1);
+  });
+
+  it("moves Year Wrapped rows to the new identity while an active organizer tombstone stays", async () => {
+    const players = await makeTestPlayers(["Organizer", "B", "C", "D"]);
+    const [organizer, b, c, d] = players;
+    const club = await makeTestClub(players);
+    const db = serviceClient();
+    const session = await makeTestSession(club.id, organizer.id);
+    const { error: activeError } = await db
+      .from("sessions")
+      .update({ is_active: true })
+      .eq("id", session);
+    expect(activeError).toBeNull();
+
+    await makeDatedMatch(session, [organizer.id, b.id], [c.id, d.id], "2026-05-01T19:00:00+08:00");
+    await publishYear(club.id, 2026);
+    expectData(
+      await db.rpc("compute_year_wrapped", { p_club_id: club.id, p_year: 2026 }),
+      "compute before reconnect"
+    );
+    const { error: viewError } = await db.from("year_wrapped_views").insert({
+      player_id: organizer.id,
+      club_id: club.id,
+      year: 2026,
+      launched_at: "2026-12-29T00:00:00Z",
+    });
+    expect(viewError).toBeNull();
+
+    const newPlayer = await makeProfile({
+      faker,
+      displayName: `YW Reconnected ${randomUUID().slice(0, 4)}`,
+    });
+    const newId = newPlayer.id;
+    const migrated = expectData(
+      await db.rpc("migrate_player_identity", {
+        p_old_user_id: organizer.id,
+        p_new_user_id: newId,
+      }),
+      "migrate identity"
+    );
+    expect(migrated).toBe(true);
+
+    const oldProfile = await db.from("profiles").select("id").eq("id", organizer.id).maybeSingle();
+    const newProfile = await db.from("profiles").select("id").eq("id", newId).maybeSingle();
+    expect(oldProfile.data).not.toBeNull();
+    expect(newProfile.data).not.toBeNull();
+
+    const stats = expectData(
+      await db
+        .from("year_wrapped_stats")
+        .select("games_played")
+        .eq("player_id", newId)
+        .eq("club_id", club.id)
+        .eq("year", 2026)
+        .single(),
+      "reconnected stats"
+    );
+    expect(stats.games_played).toBe(1);
+
+    const view = expectData(
+      await db
+        .from("year_wrapped_views")
+        .select("launched_at")
+        .eq("player_id", newId)
+        .eq("club_id", club.id)
+        .eq("year", 2026)
+        .single(),
+      "reconnected view"
+    );
+    expect(new Date(view.launched_at).toISOString()).toBe("2026-12-29T00:00:00.000Z");
+
+    const newAuthed = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const newSignIn = await newAuthed.auth.signInWithPassword({
+      email: newPlayer.email,
+      password: TEST_USER_PASSWORD,
+    });
+    expect(newSignIn.error).toBeNull();
+    const newGate = expectData(
+      await newAuthed.rpc("get_year_wrapped_gate", { p_club_id: club.id }),
+      "reconnected gate"
+    );
+    expect(newGate[0]).toMatchObject({ year: 2026, launched: true });
+  });
+
   it("rejects ensure/claim for non-members and unauthenticated callers", async () => {
     const [owner, outsider] = await makeTestPlayers(["Owner", "Outsider"]);
     const club = await makeTestClub([owner]);
@@ -425,6 +552,19 @@ describe("Year Wrapped database behavior", () => {
     // No direct table access for client roles.
     const direct = await authed.from("year_wrapped_stats").select("games_played").limit(1);
     expect(direct.error).not.toBeNull();
+    const directViews = await authed.from("year_wrapped_views").select("player_id").limit(1);
+    expect(directViews.error).not.toBeNull();
+    const directPublications = await authed
+      .from("year_wrapped_publications")
+      .select("club_id")
+      .limit(1);
+    expect(directPublications.error).not.toBeNull();
+
+    const authedCompute = await authed.rpc("compute_year_wrapped", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(authedCompute.error).not.toBeNull();
 
     const noSession = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -434,5 +574,103 @@ describe("Year Wrapped database behavior", () => {
       p_year: 2026,
     });
     expect(unauthEnsure.error).not.toBeNull();
+    const unauthClaim = await noSession.rpc("claim_year_wrapped_launch", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(unauthClaim.error).not.toBeNull();
+    const unauthGate = await noSession.rpc("get_year_wrapped_gate", {
+      p_club_id: club.id,
+    });
+    expect(unauthGate.error).not.toBeNull();
+    const unauthReplays = await noSession.rpc("get_year_wrapped_replays");
+    expect(unauthReplays.error).not.toBeNull();
+  });
+
+  it("enforces publication release and the claim-without-snapshot guard", async () => {
+    const [owner] = await makeTestPlayers(["Publisher"]);
+    const club = await makeTestClub([owner]);
+    const db = serviceClient();
+    const authed = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const signIn = await authed.auth.signInWithPassword({
+      email: owner.email,
+      password: TEST_USER_PASSWORD,
+    });
+    expect(signIn.error).toBeNull();
+
+    const unpublishedEnsure = await authed.rpc("ensure_year_wrapped", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(unpublishedEnsure.error).not.toBeNull();
+    const unpublishedClaim = await authed.rpc("claim_year_wrapped_launch", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(unpublishedClaim.error).not.toBeNull();
+    const unpublishedGate = await authed.rpc("get_year_wrapped_gate", {
+      p_club_id: club.id,
+    });
+    expect(unpublishedGate.error).toBeNull();
+    expect(unpublishedGate.data).toEqual([]);
+    const unpublishedReplays = await authed.rpc("get_year_wrapped_replays");
+    expect(unpublishedReplays.error).toBeNull();
+    expect(unpublishedReplays.data).toEqual([]);
+
+    const { error: futureError } = await db.from("year_wrapped_publications").insert({
+      club_id: club.id,
+      year: 2026,
+      published_at: "2099-01-01T00:00:00Z",
+    });
+    expect(futureError).toBeNull();
+
+    const futureEnsure = await authed.rpc("ensure_year_wrapped", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(futureEnsure.error).not.toBeNull();
+    const futureClaim = await authed.rpc("claim_year_wrapped_launch", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(futureClaim.error).not.toBeNull();
+    const futureGate = await authed.rpc("get_year_wrapped_gate", {
+      p_club_id: club.id,
+    });
+    expect(futureGate.error).toBeNull();
+    expect(futureGate.data).toEqual([]);
+
+    const { error: releaseError } = await db
+      .from("year_wrapped_publications")
+      .update({ published_at: "2020-01-01T00:00:00Z" })
+      .eq("club_id", club.id)
+      .eq("year", 2026);
+    expect(releaseError).toBeNull();
+
+    const claimBeforeSnapshot = await authed.rpc("claim_year_wrapped_launch", {
+      p_club_id: club.id,
+      p_year: 2026,
+    });
+    expect(claimBeforeSnapshot.error).not.toBeNull();
+
+    const ensured = expectData(
+      await authed.rpc("ensure_year_wrapped", {
+        p_club_id: club.id,
+        p_year: 2026,
+      }),
+      "ensure after release"
+    );
+    expect(ensured[0]?.games_played).toBe(0);
+
+    const claim = expectData(
+      await authed.rpc("claim_year_wrapped_launch", {
+        p_club_id: club.id,
+        p_year: 2026,
+      }),
+      "claim after snapshot"
+    );
+    expect(claim).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import {
   formatStreakRange,
   formatWholeNumber,
   parseSnapshotDate,
+  plural,
   volumeTierForGames,
   VOLUME_HONORS,
 } from "@/lib/year-wrapped-honors";
@@ -124,6 +125,53 @@ describe("Year Wrapped honor display helpers", () => {
         data: { points_for: 31, points_against: 28, margin: 3, date: "2026-06-25" },
       }).description
     ).toBe("31–28 on 25 Jun. A photo finish.");
+  });
+
+  it("uses third-person public honor copy and singular units", () => {
+    const volume = buildHonorView(
+      { slug: "volume", data: { tier: "season_starter", games: 1 } },
+      { viewerMode: "public", playerName: "Stelle" }
+    );
+    expect(volume.description).toBe("Stelle put their first games in the book.");
+    expect(volume.unit).toBe("game");
+
+    for (const tier of [
+      "season_starter",
+      "on_the_board",
+      "century_season",
+      "double_century",
+      "iron_court",
+    ] as const) {
+      const view = buildHonorView(
+        { slug: "volume", data: { tier, games: 1 } },
+        { viewerMode: "public", playerName: "Stelle" }
+      );
+      expect(view.description).not.toMatch(/\byou\b/i);
+    }
+
+    expect(
+      buildHonorView(
+        { slug: "volume", data: { tier: "iron_court", games: 1 } },
+        { viewerMode: "public", playerName: "Stelle" }
+      ).description
+    ).toBe("Stelle basically moved in.");
+    expect(
+      buildHonorView(
+        { slug: "longest_night", data: { games: 1, date: "2026-06-25" } },
+        { viewerMode: "public", playerName: "Stelle" }
+      ).description
+    ).toBe("1 game on 25 Jun. Stelle stayed for every one.");
+    expect(
+      buildHonorView({ slug: "longest_night", data: { games: 1, date: "2026-06-25" } }).description
+    ).toBe("1 game on 25 Jun. You stayed for every one.");
+    expect(
+      buildHonorView({
+        slug: "best_month",
+        data: { month: 7, games: 1, win_pct: 80.5 },
+      }).description
+    ).toBe("July. 80.5% across 1 game.");
+    expect(plural(1, "game")).toBe("game");
+    expect(plural(2, "game")).toBe("games");
   });
 
   it("sorts honors in canonical family order regardless of stored order", () => {
