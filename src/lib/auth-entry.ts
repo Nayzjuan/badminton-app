@@ -49,16 +49,23 @@ export function isAuthJoinPath(path: string): boolean {
 
 /**
  * True for pages that should run the Year Wrapped gate on a full document
- * mount. Entry/finalizer paths, auth callbacks, Wrapped itself, and the offline
- * shell are excluded so refreshes cannot interrupt joining, rename, login, or
- * an already-open Wrapped.
+ * mount. Entry/finalizer paths, auth callbacks, the login page, TV scoreboards,
+ * Wrapped itself, sandbox/preview routes, club creation, and the offline shell
+ * are excluded so refreshes cannot interrupt joining, rename, login, a court
+ * display, or an already-open Wrapped.
  */
 export function isYearWrappedRefreshPath(path: string): boolean {
   const pathname = pathnameOf(path);
   if (!pathname) return false;
   if (isAuthJoinPath(path)) return false;
+  if (pathname === "/") return false;
   if (pathname === "/auth" || pathname.startsWith("/auth/")) return false;
   if (pathname === "/offline") return false;
+  if (pathname === "/tv" || pathname.startsWith("/tv/")) return false;
+  if (/^\/c\/[^/]+\/tv(?:\/|$)/.test(pathname)) return false;
+  if (pathname === "/sandbox" || pathname.startsWith("/sandbox/")) return false;
+  if (pathname === "/vip-preview" || pathname.startsWith("/vip-preview/")) return false;
+  if (pathname === "/clubs/new" || pathname.startsWith("/clubs/new/")) return false;
   if (pathname === "/wrapped" || pathname.startsWith("/wrapped/")) return false;
   if (/^\/c\/[^/]+\/wrapped(?:\/|$)/.test(pathname)) return false;
   return true;

@@ -114,7 +114,7 @@ describe("getYearWrappedRefreshRedirect", () => {
     expect(mocks.getPrimaryClubSlug).toHaveBeenCalledWith(UID);
   });
 
-  it("skips auth, join, rename, Wrapped, and offline paths before touching auth", async () => {
+  it("skips auth, join, rename, Wrapped, offline, login, TV, sandbox, and club-create paths before touching auth", async () => {
     const skipped = [
       "/start",
       `/j/${SID}`,
@@ -128,6 +128,13 @@ describe("getYearWrappedRefreshRedirect", () => {
       "/c/chillax/wrapped/year/2026",
       "/c/chillax/wrapped/session-1/player-1",
       "/offline",
+      "/",
+      "/?next=%2Fplay",
+      `/tv/${SID}`,
+      `/c/chillax/tv/${SID}`,
+      "/sandbox/player-alert",
+      "/vip-preview",
+      "/clubs/new",
     ];
     for (const next of skipped) {
       expect(await getYearWrappedRefreshRedirect({ next })).toBeNull();

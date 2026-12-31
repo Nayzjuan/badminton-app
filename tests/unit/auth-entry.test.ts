@@ -45,7 +45,7 @@ describe("auth entry helpers", () => {
     expect(isAuthJoinPath("/c/chillax/joinery")).toBe(false);
   });
 
-  it("classifies member pages as refresh-gate candidates but not entries, joins, auth or Wrapped", () => {
+  it("classifies member pages as refresh-gate candidates but not entries, joins, auth, TV, login or Wrapped", () => {
     expect(isYearWrappedRefreshPath(`/c/chillax/play/${SID}?joined=1`)).toBe(true);
     expect(isYearWrappedRefreshPath("/play")).toBe(true);
     expect(isYearWrappedRefreshPath(`/play/${SID}`)).toBe(true);
@@ -63,6 +63,16 @@ describe("auth entry helpers", () => {
     expect(isYearWrappedRefreshPath("/c/chillax/wrapped/year/2026")).toBe(false);
     expect(isYearWrappedRefreshPath("/c/chillax/wrapped/session-1/player-1")).toBe(false);
     expect(isYearWrappedRefreshPath("/offline")).toBe(false);
+    expect(isYearWrappedRefreshPath("/")).toBe(false);
+    expect(isYearWrappedRefreshPath("/?next=%2Fplay")).toBe(false);
+    expect(isYearWrappedRefreshPath("/tv")).toBe(false);
+    expect(isYearWrappedRefreshPath(`/tv/${SID}`)).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/tv")).toBe(false);
+    expect(isYearWrappedRefreshPath(`/c/chillax/tv/${SID}`)).toBe(false);
+    expect(isYearWrappedRefreshPath("/sandbox")).toBe(false);
+    expect(isYearWrappedRefreshPath("/sandbox/player-alert")).toBe(false);
+    expect(isYearWrappedRefreshPath("/vip-preview")).toBe(false);
+    expect(isYearWrappedRefreshPath("/clubs/new")).toBe(false);
   });
 
   it("preserves safe next paths and query strings for the launch screen", () => {
