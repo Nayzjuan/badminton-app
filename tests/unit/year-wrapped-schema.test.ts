@@ -15,7 +15,11 @@ const refreshSql = fs.readFileSync(
   path.join(MIGRATIONS, "20261231000002_year_wrapped_identity_refresh.sql"),
   "utf8"
 );
-const allSql = `${tablesSql}\n${rpcsSql}\n${refreshSql}`;
+const launchSql = fs.readFileSync(
+  path.join(MIGRATIONS, "20261231000004_year_wrapped_service_launch.sql"),
+  "utf8"
+);
+const allSql = `${tablesSql}\n${rpcsSql}\n${refreshSql}\n${launchSql}`;
 
 describe("Year Wrapped SQL contract", () => {
   it("creates every required table and function", () => {
@@ -134,24 +138,40 @@ describe("Year Wrapped SQL contract", () => {
     expect(rpcsSql).toContain("RETURN v_rows > 0");
   });
 
-  it("uses explicit service/authenticated grants and revokes public and anon", () => {
+  it("moves launch writes to service-role RPCs with an explicit player id", () => {
+    expect(launchSql).toContain(
+      "DROP FUNCTION IF EXISTS public.ensure_year_wrapped(uuid, integer)"
+    );
+    expect(launchSql).toContain(
+      "DROP FUNCTION IF EXISTS public.claim_year_wrapped_launch(uuid, integer)"
+    );
+    expect(launchSql).toContain("CREATE OR REPLACE FUNCTION public.ensure_year_wrapped(");
+    expect(launchSql).toContain("CREATE OR REPLACE FUNCTION public.claim_year_wrapped_launch(");
+    expect(launchSql).toContain("p_player_id uuid");
+    expect(launchSql).toContain(
+      "GRANT EXECUTE ON FUNCTION public.ensure_year_wrapped(uuid, integer, uuid) TO service_role"
+    );
+    expect(launchSql).toContain(
+      "GRANT EXECUTE ON FUNCTION public.claim_year_wrapped_launch(uuid, integer, uuid) TO service_role"
+    );
+    expect(launchSql).toContain(
+      "REVOKE ALL ON FUNCTION public.ensure_year_wrapped(uuid, integer, uuid)\n  FROM PUBLIC, anon, authenticated"
+    );
+    expect(launchSql).toContain(
+      "REVOKE ALL ON FUNCTION public.claim_year_wrapped_launch(uuid, integer, uuid)\n  FROM PUBLIC, anon, authenticated"
+    );
+    expect(launchSql).not.toContain("TO authenticated");
+  });
+
+  it("keeps read RPCs authenticated and leaves service-only compute alone", () => {
     expect(rpcsSql).toContain(
       "GRANT EXECUTE ON FUNCTION public.compute_year_wrapped(uuid, integer) TO service_role"
-    );
-    expect(rpcsSql).toContain(
-      "GRANT EXECUTE ON FUNCTION public.ensure_year_wrapped(uuid, integer) TO authenticated"
-    );
-    expect(rpcsSql).toContain(
-      "GRANT EXECUTE ON FUNCTION public.claim_year_wrapped_launch(uuid, integer) TO authenticated"
     );
     expect(rpcsSql).toContain(
       "GRANT EXECUTE ON FUNCTION public.get_year_wrapped_gate(uuid) TO authenticated"
     );
     expect(rpcsSql).toContain(
       "GRANT EXECUTE ON FUNCTION public.get_year_wrapped_replays() TO authenticated"
-    );
-    expect(rpcsSql).toContain(
-      "REVOKE ALL ON FUNCTION public.claim_year_wrapped_launch(uuid, integer) FROM PUBLIC, anon"
     );
   });
 

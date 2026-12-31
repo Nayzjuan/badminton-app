@@ -2,8 +2,8 @@
 // Year Wrapped — real database behavior
 // ============================================================
 // Two checks that only a live Postgres can give us:
-//   1. year boundaries, hidden sessions, zero-game members, authenticated
-//      ensure/claim/gate/replays, and insert-only ensure vs. service refresh
+//   1. year boundaries, hidden sessions, zero-game members, service ensure/claim,
+//      authenticated gate/replay reads, and insert-only ensure vs. service refresh
 //   2. guest-merge keeps the combined snapshot (deferred identity refresh)
 //
 // Isolation: Layer B — truncateTracked() in afterEach. The RPCs and triggers
@@ -128,8 +128,34 @@ async function publishYear(clubId: string, year: number): Promise<void> {
   if (error) throw new Error(`[publish year] ${error.message}`);
 }
 
+function ensureYearFor(
+  db: ReturnType<typeof serviceClient>,
+  clubId: string,
+  playerId: string,
+  year = 2026
+) {
+  return db.rpc("ensure_year_wrapped", {
+    p_club_id: clubId,
+    p_year: year,
+    p_player_id: playerId,
+  });
+}
+
+function claimYearFor(
+  db: ReturnType<typeof serviceClient>,
+  clubId: string,
+  playerId: string,
+  year = 2026
+) {
+  return db.rpc("claim_year_wrapped_launch", {
+    p_club_id: clubId,
+    p_year: year,
+    p_player_id: playerId,
+  });
+}
+
 describe("Year Wrapped database behavior", () => {
-  it("computes only visible completed 2026 matches, then serves authed ensure/claim/gate/replay", async () => {
+  it("computes only visible completed 2026 matches, then serves service ensure/claim and authenticated gate/replay", async () => {
     const players = await makeTestPlayers(["Alice", "Bob", "Carol", "Dana", "Erin"]);
     const [alice, bob, carol, dana] = players;
     const club = await makeTestClub(players);
@@ -183,7 +209,7 @@ describe("Year Wrapped database behavior", () => {
 
     await publishYear(club.id, 2026);
 
-    // Authenticated browser client: auth.uid() is Alice for these RPCs.
+    // Authenticated browser client: auth.uid() is Alice for the read RPCs.
     const authed = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -193,13 +219,20 @@ describe("Year Wrapped database behavior", () => {
     });
     expect(signIn.error).toBeNull();
 
-    const ensured = expectData(
-      await authed.rpc("ensure_year_wrapped", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "ensure"
-    );
+    const directEnsure = await authed.rpc("ensure_year_wrapped", {
+      p_club_id: club.id,
+      p_year: 2026,
+      p_player_id: alice.id,
+    });
+    expect(directEnsure.error).not.toBeNull();
+    const directClaim = await authed.rpc("claim_year_wrapped_launch", {
+      p_club_id: club.id,
+      p_year: 2026,
+      p_player_id: alice.id,
+    });
+    expect(directClaim.error).not.toBeNull();
+
+    const ensured = expectData(await ensureYearFor(db, club.id, alice.id), "ensure");
     expect(ensured).toHaveLength(1);
     expect(ensured[0]).toMatchObject({ games_played: 1, wins: 1, losses: 0 });
 
@@ -226,13 +259,7 @@ describe("Year Wrapped database behavior", () => {
       .eq("year", 2026)
       .eq("player_id", alice.id);
     expect(staleError).toBeNull();
-    const repeated = expectData(
-      await authed.rpc("ensure_year_wrapped", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "ensure again"
-    );
+    const repeated = expectData(await ensureYearFor(db, club.id, alice.id), "ensure again");
     expect(repeated[0]?.games_played).toBe(999);
 
     // compute is the service-role repair/refresh path.
@@ -250,20 +277,8 @@ describe("Year Wrapped database behavior", () => {
       .single();
     expect(refreshed?.games_played).toBe(1);
 
-    const firstClaim = expectData(
-      await authed.rpc("claim_year_wrapped_launch", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "first claim"
-    );
-    const secondClaim = expectData(
-      await authed.rpc("claim_year_wrapped_launch", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "second claim"
-    );
+    const firstClaim = expectData(await claimYearFor(db, club.id, alice.id), "first claim");
+    const secondClaim = expectData(await claimYearFor(db, club.id, alice.id), "second claim");
     expect(firstClaim).toBe(true);
     expect(secondClaim).toBe(false);
 
@@ -293,14 +308,8 @@ describe("Year Wrapped database behavior", () => {
       .eq("player_id", alice.id);
     expect(resetError).toBeNull();
     const [raceA, raceB] = await Promise.all([
-      authed.rpc("claim_year_wrapped_launch", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      authed.rpc("claim_year_wrapped_launch", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
+      claimYearFor(db, club.id, alice.id),
+      claimYearFor(db, club.id, alice.id),
     ]);
     expect(raceA.error).toBeNull();
     expect(raceB.error).toBeNull();
@@ -530,17 +539,25 @@ describe("Year Wrapped database behavior", () => {
       password: TEST_USER_PASSWORD,
     });
     expect(signIn.error).toBeNull();
+    const db = serviceClient();
 
-    const ensure = await authed.rpc("ensure_year_wrapped", {
+    const authedEnsure = await authed.rpc("ensure_year_wrapped", {
       p_club_id: club.id,
       p_year: 2026,
+      p_player_id: outsider.id,
     });
-    expect(ensure.error).not.toBeNull();
-    const claim = await authed.rpc("claim_year_wrapped_launch", {
+    expect(authedEnsure.error).not.toBeNull();
+    const authedClaim = await authed.rpc("claim_year_wrapped_launch", {
       p_club_id: club.id,
       p_year: 2026,
+      p_player_id: outsider.id,
     });
-    expect(claim.error).not.toBeNull();
+    expect(authedClaim.error).not.toBeNull();
+
+    const nonMemberEnsure = await ensureYearFor(db, club.id, outsider.id);
+    expect(nonMemberEnsure.error).not.toBeNull();
+    const nonMemberClaim = await claimYearFor(db, club.id, outsider.id);
+    expect(nonMemberClaim.error).not.toBeNull();
 
     const gate = await authed.rpc("get_year_wrapped_gate", { p_club_id: club.id });
     expect(gate.error).toBeNull();
@@ -572,11 +589,13 @@ describe("Year Wrapped database behavior", () => {
     const unauthEnsure = await noSession.rpc("ensure_year_wrapped", {
       p_club_id: club.id,
       p_year: 2026,
+      p_player_id: outsider.id,
     });
     expect(unauthEnsure.error).not.toBeNull();
     const unauthClaim = await noSession.rpc("claim_year_wrapped_launch", {
       p_club_id: club.id,
       p_year: 2026,
+      p_player_id: outsider.id,
     });
     expect(unauthClaim.error).not.toBeNull();
     const unauthGate = await noSession.rpc("get_year_wrapped_gate", {
@@ -600,15 +619,9 @@ describe("Year Wrapped database behavior", () => {
     });
     expect(signIn.error).toBeNull();
 
-    const unpublishedEnsure = await authed.rpc("ensure_year_wrapped", {
-      p_club_id: club.id,
-      p_year: 2026,
-    });
+    const unpublishedEnsure = await ensureYearFor(db, club.id, owner.id);
     expect(unpublishedEnsure.error).not.toBeNull();
-    const unpublishedClaim = await authed.rpc("claim_year_wrapped_launch", {
-      p_club_id: club.id,
-      p_year: 2026,
-    });
+    const unpublishedClaim = await claimYearFor(db, club.id, owner.id);
     expect(unpublishedClaim.error).not.toBeNull();
     const unpublishedGate = await authed.rpc("get_year_wrapped_gate", {
       p_club_id: club.id,
@@ -626,15 +639,9 @@ describe("Year Wrapped database behavior", () => {
     });
     expect(futureError).toBeNull();
 
-    const futureEnsure = await authed.rpc("ensure_year_wrapped", {
-      p_club_id: club.id,
-      p_year: 2026,
-    });
+    const futureEnsure = await ensureYearFor(db, club.id, owner.id);
     expect(futureEnsure.error).not.toBeNull();
-    const futureClaim = await authed.rpc("claim_year_wrapped_launch", {
-      p_club_id: club.id,
-      p_year: 2026,
-    });
+    const futureClaim = await claimYearFor(db, club.id, owner.id);
     expect(futureClaim.error).not.toBeNull();
     const futureGate = await authed.rpc("get_year_wrapped_gate", {
       p_club_id: club.id,
@@ -649,28 +656,13 @@ describe("Year Wrapped database behavior", () => {
       .eq("year", 2026);
     expect(releaseError).toBeNull();
 
-    const claimBeforeSnapshot = await authed.rpc("claim_year_wrapped_launch", {
-      p_club_id: club.id,
-      p_year: 2026,
-    });
+    const claimBeforeSnapshot = await claimYearFor(db, club.id, owner.id);
     expect(claimBeforeSnapshot.error).not.toBeNull();
 
-    const ensured = expectData(
-      await authed.rpc("ensure_year_wrapped", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "ensure after release"
-    );
+    const ensured = expectData(await ensureYearFor(db, club.id, owner.id), "ensure after release");
     expect(ensured[0]?.games_played).toBe(0);
 
-    const claim = expectData(
-      await authed.rpc("claim_year_wrapped_launch", {
-        p_club_id: club.id,
-        p_year: 2026,
-      }),
-      "claim after snapshot"
-    );
+    const claim = expectData(await claimYearFor(db, club.id, owner.id), "claim after snapshot");
     expect(claim).toBe(true);
   });
 });

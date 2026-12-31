@@ -1675,11 +1675,11 @@ export type Database = {
         Returns: { year: number; launched: boolean }[];
       };
       ensure_year_wrapped: {
-        Args: { p_club_id: string; p_year: number };
+        Args: { p_club_id: string; p_year: number; p_player_id: string };
         Returns: YearWrappedStats[];
       };
       claim_year_wrapped_launch: {
-        Args: { p_club_id: string; p_year: number };
+        Args: { p_club_id: string; p_year: number; p_player_id: string };
         Returns: boolean;
       };
       compute_year_wrapped: {
