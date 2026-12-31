@@ -1,7 +1,11 @@
 "use client";
 
 import { plural } from "@/lib/year-wrapped-honors";
-import { buildShareCardModel, shareCardSessionsLine } from "@/lib/year-wrapped-share-card";
+import {
+  buildShareCardModel,
+  fitShareCardText,
+  shareCardSessionsLine,
+} from "@/lib/year-wrapped-share-card";
 import type { YearWrappedData } from "@/lib/year-wrapped-types";
 
 export type ShareOutcome = "shared" | "downloaded" | "cancelled" | "error";
@@ -37,12 +41,7 @@ export function shareCardFootLine(data: YearWrappedData): string {
 }
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let next = text;
-  while (next.length > 1 && ctx.measureText(`${next}…`).width > maxWidth) {
-    next = next.slice(0, -1);
-  }
-  return `${next}…`;
+  return fitShareCardText((value) => ctx.measureText(value).width, text, maxWidth);
 }
 
 export function shareTextFor(

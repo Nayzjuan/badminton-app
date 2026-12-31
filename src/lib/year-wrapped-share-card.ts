@@ -108,6 +108,28 @@ function volumeTitleFor(data: YearWrappedData): string {
   return `${data.year} Wrapped`;
 }
 
+export function graphemeUnits(text: string): string[] {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    return [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map(
+      (part) => part.segment
+    );
+  }
+  return [...text];
+}
+
+export function fitShareCardText(
+  measure: (text: string) => number,
+  text: string,
+  maxWidth: number
+): string {
+  if (measure(text) <= maxWidth) return text;
+  const units = graphemeUnits(text);
+  while (units.length > 0 && measure(`${units.join("")}…`) > maxWidth) {
+    units.pop();
+  }
+  return units.length > 0 ? `${units.join("")}…` : "…";
+}
+
 export function shareCardSessionsLine(data: YearWrappedData): string {
   const sessions = data.stats.sessions;
   const active = data.stats.activeMonths;

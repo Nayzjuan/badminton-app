@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildShareCardModel, shareCardSessionsLine } from "@/lib/year-wrapped-share-card";
+import {
+  buildShareCardModel,
+  fitShareCardText,
+  shareCardSessionsLine,
+} from "@/lib/year-wrapped-share-card";
 import type { YearWrappedData } from "@/lib/year-wrapped-types";
 
 const monthly = Array.from({ length: 12 }, (_, i) => ({
@@ -144,6 +148,13 @@ describe("Year Wrapped share card model", () => {
     expect(card.rows).toEqual([]);
     expect(card.honors).toEqual([]);
     expect(card.months.every((m) => m.games === 0 && !m.peak)).toBe(true);
+  });
+
+  it("truncates fitted canvas text on grapheme boundaries", () => {
+    const racket = "A".repeat(57) + "\u{1F3F8}B";
+    const fitted = fitShareCardText((text) => text.length * 12, racket, 80);
+    expect(fitted.isWellFormed()).toBe(true);
+    expect(fitted.endsWith("…")).toBe(true);
   });
 
   it("names a partial season against the club's active months", () => {
