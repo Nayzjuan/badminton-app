@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
 
@@ -39,6 +40,18 @@ describe("YearWrappedRefreshGate", () => {
     rerender(<YearWrappedRefreshGate navigate={navigate} />);
     expect(getYearWrappedRefreshRedirect).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("still redirects under StrictMode remount", async () => {
+    getYearWrappedRefreshRedirect.mockResolvedValue(TARGET);
+    const navigate = vi.fn();
+    render(
+      <StrictMode>
+        <YearWrappedRefreshGate navigate={navigate} />
+      </StrictMode>
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(TARGET));
+    expect(getYearWrappedRefreshRedirect).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing on excluded paths such as /start, login, and TV", async () => {

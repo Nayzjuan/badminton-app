@@ -26,21 +26,27 @@ export function YearWrappedRefreshGate({ navigate }: { navigate?: (url: string) 
     if (!isYearWrappedRefreshPath(next)) return;
 
     let cancelled = false;
-
-    void getYearWrappedRefreshRedirect({ next })
-      .then((target) => {
-        if (cancelled || !target) return;
-        const current = `${window.location.pathname}${window.location.search}`;
-        if (current !== next || !isYearWrappedRefreshPath(current)) return;
-        if (navigate) navigate(target);
-        else window.location.replace(target);
-      })
-      .catch(() => {
-        // Fail open: a network/action failure must never block the app.
-      });
+    // Defer one tick so cleanup can reset the latch. That keeps React
+    // StrictMode's mount → cleanup → mount sequence able to fire the
+    // action exactly once (same pattern as YearWrappedLaunch).
+    const timer = window.setTimeout(() => {
+      void getYearWrappedRefreshRedirect({ next })
+        .then((target) => {
+          if (cancelled || !target) return;
+          const current = `${window.location.pathname}${window.location.search}`;
+          if (current !== next || !isYearWrappedRefreshPath(current)) return;
+          if (navigate) navigate(target);
+          else window.location.replace(target);
+        })
+        .catch(() => {
+          // Fail open: a network/action failure must never block the app.
+        });
+    }, 0);
 
     return () => {
+      clearTimeout(timer);
       cancelled = true;
+      started.current = false;
     };
   }, [navigate]);
 
