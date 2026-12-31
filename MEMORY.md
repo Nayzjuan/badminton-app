@@ -17,6 +17,10 @@
 
 ---
 
+## 2027-01-01 — Year Wrapped resend (recap card)
+
+- Cleared 2026 CHILLAX `year_wrapped_views` for everyone who had already launched: Miggy, Stelle, Rage, JVL, Jackie B. Left `E2E_OrganizerBot` so E2E is not interrupted. Snapshots and the publication were not touched. Next signed-in full-page refresh on a gated route relaunches Wrapped with the recap share card.
+
 ## 2027-01-01 — Year Wrapped recap share card
 
 - Closing share card (in-app + PNG) is a recap of every chapter via `buildShareCardModel`, not a clone of the opening games card. Busiest month, streak, top partner, top rival, and non-volume honors sit under games/record/season bars. PNG stays 4:5; in-app card can grow past that.
