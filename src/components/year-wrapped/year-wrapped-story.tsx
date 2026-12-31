@@ -650,7 +650,7 @@ export function YearWrappedStory({
             <strong>
               {stats.wins} {plural(stats.wins, "win")}
             </strong>{" "}
-            · {stats.losses} {plural(stats.losses, "loss")}{" "}
+            · {stats.losses} {plural(stats.losses, "loss", "losses")}{" "}
             <span style={{ color: "var(--dim)" }}>
               / {stats.games} {plural(stats.games, "game")}
             </span>
