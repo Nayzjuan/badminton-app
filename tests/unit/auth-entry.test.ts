@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clubSlugFromPath,
   isAuthJoinPath,
+  isYearWrappedRefreshPath,
   loginStartPath,
   safeYearWrappedNext,
   sessionIdFromPlayPath,
@@ -42,6 +43,26 @@ describe("auth entry helpers", () => {
     expect(isAuthJoinPath("/c/chillax")).toBe(false);
     expect(isAuthJoinPath("/c/chillax/wrapped/year/2026")).toBe(false);
     expect(isAuthJoinPath("/c/chillax/joinery")).toBe(false);
+  });
+
+  it("classifies member pages as refresh-gate candidates but not entries, joins, auth or Wrapped", () => {
+    expect(isYearWrappedRefreshPath(`/c/chillax/play/${SID}?joined=1`)).toBe(true);
+    expect(isYearWrappedRefreshPath("/play")).toBe(true);
+    expect(isYearWrappedRefreshPath(`/play/${SID}`)).toBe(true);
+    expect(isYearWrappedRefreshPath("/organizer")).toBe(true);
+    expect(isYearWrappedRefreshPath("/clubs")).toBe(true);
+    expect(isYearWrappedRefreshPath("/start")).toBe(false);
+    expect(isYearWrappedRefreshPath("/start?next=%2Fplay")).toBe(false);
+    expect(isYearWrappedRefreshPath(`/j/${SID}`)).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/join")).toBe(false);
+    expect(isYearWrappedRefreshPath("/play/join")).toBe(false);
+    expect(isYearWrappedRefreshPath("/o/token-1")).toBe(false);
+    expect(isYearWrappedRefreshPath("/rename?next=%2Fplay")).toBe(false);
+    expect(isYearWrappedRefreshPath("/auth/callback")).toBe(false);
+    expect(isYearWrappedRefreshPath("/wrapped/year/2026")).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/wrapped/year/2026")).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/wrapped/session-1/player-1")).toBe(false);
+    expect(isYearWrappedRefreshPath("/offline")).toBe(false);
   });
 
   it("preserves safe next paths and query strings for the launch screen", () => {

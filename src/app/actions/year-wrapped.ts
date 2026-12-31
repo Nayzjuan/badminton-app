@@ -19,9 +19,16 @@
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
-import { getClubBySlug } from "@/lib/clubs";
+import { getClubBySlug, getPrimaryClubSlug, resolveSessionClubSlug } from "@/lib/clubs";
+import {
+  clubSlugFromPath,
+  isYearWrappedRefreshPath,
+  safeYearWrappedNext,
+  sessionIdFromPlayPath,
+} from "@/lib/auth-entry";
 import { ensureYearWrappedData } from "@/lib/year-wrapped-data";
 import {
+  maybeYearWrappedLaunch,
   YEAR_WRAPPED_BYPASS_COOKIE,
   YEAR_WRAPPED_BYPASS_MAX_AGE_SEC,
 } from "@/lib/year-wrapped-gate";
@@ -124,6 +131,58 @@ export async function prepareYearWrappedLaunch(input: {
     };
   } catch (err) {
     return fail("Something went wrong while opening your Year Wrapped. Please try again.", err);
+  }
+}
+
+/**
+ * Full-document-load check used by the root refresh gate. It only reads the
+ * gate and returns the launch URL; the server action that ensures/claims runs
+ * later from the launch screen. Returns null for entry/join/auth/Wrapped paths,
+ * unauthenticated or incomplete profiles, and any lookup failure.
+ */
+export async function getYearWrappedRefreshRedirect(input: {
+  next: string;
+}): Promise<string | null> {
+  if (typeof input?.next !== "string" || !isYearWrappedRefreshPath(input.next)) {
+    return null;
+  }
+
+  const next = safeYearWrappedNext(input.next, "");
+  if (!next) return null;
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("id, needs_rename, needs_name_confirm")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (!profile || profile.needs_rename || profile.needs_name_confirm) return null;
+
+    let clubSlug = clubSlugFromPath(next);
+    if (!clubSlug) {
+      const sessionId = sessionIdFromPlayPath(next);
+      if (sessionId) clubSlug = await resolveSessionClubSlug(sessionId);
+    }
+    if (!clubSlug) clubSlug = await getPrimaryClubSlug(user.id);
+    if (!clubSlug) return null;
+
+    const club = await getClubBySlug(clubSlug);
+    if (!club) return null;
+
+    return await maybeYearWrappedLaunch({
+      clubId: club.id,
+      clubSlug: club.slug,
+      nextPath: next,
+    });
+  } catch (err) {
+    console.error("[year-wrapped] refresh gate failed:", err);
+    return null;
   }
 }
 

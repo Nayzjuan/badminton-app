@@ -47,6 +47,23 @@ export function isAuthJoinPath(path: string): boolean {
   return false;
 }
 
+/**
+ * True for pages that should run the Year Wrapped gate on a full document
+ * mount. Entry/finalizer paths, auth callbacks, Wrapped itself, and the offline
+ * shell are excluded so refreshes cannot interrupt joining, rename, login, or
+ * an already-open Wrapped.
+ */
+export function isYearWrappedRefreshPath(path: string): boolean {
+  const pathname = pathnameOf(path);
+  if (!pathname) return false;
+  if (isAuthJoinPath(path)) return false;
+  if (pathname === "/auth" || pathname.startsWith("/auth/")) return false;
+  if (pathname === "/offline") return false;
+  if (pathname === "/wrapped" || pathname.startsWith("/wrapped/")) return false;
+  if (/^\/c\/[^/]+\/wrapped(?:\/|$)/.test(pathname)) return false;
+  return true;
+}
+
 /** True when a path is a self Year Wrapped route (not a public share). */
 export function isYearWrappedSelfPath(path: string): boolean {
   const pathname = pathnameOf(path);

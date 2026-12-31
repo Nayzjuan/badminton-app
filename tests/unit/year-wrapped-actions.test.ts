@@ -2,11 +2,16 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
-vi.mock("@/lib/clubs", () => ({ getClubBySlug: vi.fn() }));
+vi.mock("@/lib/clubs", () => ({
+  getClubBySlug: vi.fn(),
+  getPrimaryClubSlug: vi.fn(),
+  resolveSessionClubSlug: vi.fn(),
+}));
 vi.mock("@/lib/year-wrapped-data", () => ({ ensureYearWrappedData: vi.fn() }));
 vi.mock("@/lib/year-wrapped-gate", () => ({
   YEAR_WRAPPED_BYPASS_COOKIE: "yw_bypass",
   YEAR_WRAPPED_BYPASS_MAX_AGE_SEC: 900,
+  maybeYearWrappedLaunch: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 
