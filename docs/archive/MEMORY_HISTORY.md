@@ -15,6 +15,17 @@
 
 ## Archived from MEMORY.md on 2026-12-29 (file over the 40 KB cap)
 
+## Archived from MEMORY.md on 2026-12-31 (file over the 40 KB cap)
+
+## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
+
+- Root `/` consumes validated `?next=`/`?error=` (`safeNext`; drops `/` self-loop); `/clubs/join?invite=` survives signup/reconnect/Google; `/auth/callback` preserves safe next on errors; `/clubs/join` sends a signed-in profileless stale cookie to root recovery (invite kept) and shows Sign out.
+- `/j/[sessionId]` + `ClubJoinScreen` render `JoinLinkInvalid` (Go home/Sign out; transient RPC error → "couldn't check" + Try again) instead of silent redirect/club-only downgrade; malformed `/c/[slug]/join?session=` invalid too. `/welcome` has `WelcomeRecovery` (paste join link via `parseJoinLinkInput` allowlist) + profileless setup link; `PwaNavBar` hides Home on `/`, `/welcome`, `/rename`.
+- Finalizers: Retry only for `temporary`/`profile_unavailable`/`membership_failed`/`queue_failed`/throws; terminal exits Go home/Sign out; "Go to sign in" keeps `/?next=…`. `completeRegistrationJoinAction` returns `temporary`/`profile_unavailable` instead of throwing; failed invite/session checks are retryable. `/o/[token]` invalid has Go home; RenameScreen has Sign out and pushes `next` WITHOUT `router.refresh()` (race stuck on "Saving…"; guard test `rename-screen.test.tsx`); Wrapped dismiss failure shows alert.
+- Reconnect: club-scoped lookup first, then one unambiguous non-flagged global match; fails closed on read errors; club-only reconnect re-enters `/c/[slug]/join` so JoinFinalizer enrolls (never pushes a foreign session).
+- **JOINABILITY:** `lookup_active_session` requires `is_active AND ended_at IS NULL` (migration `20261229000000_lookup_active_session_reject_ended`, stamp `20261229062220`), matching `join_queue`; `/play`/lobby/`getMyClubs`/leaderboard lists filter `ended_at` too. `is_hidden` intentionally NOT filtered — listing concern only (E2E sandbox driven by id).
+- **Runtime (local dev + Supabase):** 19 browser scenarios + 9 cookie-authed + 2 profileless; LAS integration 7/7. Supabase anonymous-signup 429 throttled registrations; remaining checks used injected sessions. Plan/results: `docs/plans/ONBOARDING_RECOVERY_RUNTIME_TEST_PLAN.md`.
+
 ## 2026-12-26 — feature-slice partner docs
 
 `docs/FEATURE_MAP.md` + `docs/slices/` (slice 4: `docs/MATCHMAKING_ENGINE.md`). PIN lookup not on this tree.
@@ -6828,4 +6839,3 @@ Plan: `docs/plans/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 numbers recorded
 - Task 2: “Suggest a fresher four” callout — pure `findFresherFourSuggestion`, explicit `Use this swap`, never auto-applies, else “No fresher group is waiting.”
 - Task 3 (`MATCHMAKING_REMATCH_DEFER`, default **off**, explicit `on` only): 3b defers a rematch fallback when no court needs a match, ≥1 in_progress and anchor not Red/Hard Cap (never Call Next) → `rematch_deferred` broadcast toast (not cap_saturation). 3a: auto-publish end/cancel runs engine inline, claims court `available`→`in_use`, retries that court; draft mode “Publish & start on Court N”; Call Next claims court (flag on), serialising competing starts.
 Tests: `rematch-defer.test.ts`, `rematch-defer-ui.test.tsx`, `rematch-defer-realdb.test.ts`, `least-rematch-fallback.test.ts`, `fresher-four*`. Integration needs `tests/integration/.env` matching local DB: local DB had `feat/club-pin-lookup` migrations not on origin/main; copied untracked to run, removed again.
-

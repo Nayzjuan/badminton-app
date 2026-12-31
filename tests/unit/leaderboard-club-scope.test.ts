@@ -1,21 +1,10 @@
 // ============================================================
-// Leaderboard club scoping — the TypeScript half of PR2
+// Annual leaderboard — server-action authorization and scoping
 // ============================================================
-// TENANCY_AUDIT_2026-07-21.md #6: `v_alltime_leaderboard_mat` is a MATERIALIZED
-// view, so it can never carry RLS — its GRANT was the whole access control, and
-// `anon` held SELECT. 20260722010001 revokes the browser roles and the reads
-// move to the service client, which means Postgres is no longer scoping them.
-// The scoping now lives in `src/app/actions/leaderboard.ts`, in plain
-// TypeScript, and this file is what holds it to that.
-//
-// Everything here would pass just as happily against the pre-fix code if it
-// only asserted "rows come back" — so each test asserts on the DENIAL and, for
-// the allowed path, on the exact club filter handed to the query.
-//
-//   LB-AUTH   the four fail-closed gates on both entry points
-//   LB-SCOPE  the club filter that replaces RLS
-//   LB-MERGE  cross-club row folding (the matview is keyed player+club)
-// ============================================================
+// The annual RPCs are service-role only, so TypeScript owns the tenancy gate:
+// a caller must be authenticated and may read only their active clubs, or one
+// club they actively belong to. These tests pin the denials, the exact RPC
+// arguments, the 100-game scoring path, and the caller-client VIP lookup.
 
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
@@ -26,371 +15,294 @@ vi.mock("@/lib/clubs", () => ({ getClubBySlug: vi.fn(), getMyActiveClubIds: vi.f
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createServiceClient } from "@/utils/supabase/service";
 import { getClubBySlug, getMyActiveClubIds } from "@/lib/clubs";
-import { getAllTimeLeaderboard, getPlayerStats } from "@/app/actions/leaderboard";
+import { getLeaderboardYears, getYearLeaderboard } from "@/app/actions/leaderboard";
 import type {
-  AllTimeLeaderboardEntry,
-  GetAllTimeLeaderboardResult,
-  GetPlayerStatsResult,
-  LeaderboardRow,
+  AnnualLeaderboardEntry,
+  GetLeaderboardYearsResult,
+  GetYearLeaderboardResult,
 } from "@/types/leaderboard";
 
 const CALLER = { id: "00000000-0000-4000-8000-0000000ca11e" };
 const PLAYER = "00000000-0000-4000-8000-000000000a99";
+const PLAYER_B = "00000000-0000-4000-8000-000000000a98";
 const CLUB_A = "00000000-0000-4000-8000-0000000000a1";
 const CLUB_B = "00000000-0000-4000-8000-0000000000b2";
 const CLUB_FOREIGN = "00000000-0000-4000-8000-0000000000f3";
+const YEAR = 2026;
 
-// MIN_ALLTIME_GP is module-private; mirrored here so a change to it fails these
-// tests loudly rather than silently altering what they prove.
-const MIN_ALLTIME_GP = 10;
-
-/**
- * One matview row, internally consistent (point_diff and win_pct are derived,
- * never passed in) so that an assertion on the merged output is testing
- * mergeAllTimeEntries' arithmetic rather than echoing a fixture.
- */
 function entry(
   playerId: string,
-  gamesPlayed: number,
-  overrides: { wins?: number; points_for?: number; points_against?: number } = {}
-): AllTimeLeaderboardEntry {
-  const wins = overrides.wins ?? Math.floor(gamesPlayed / 2);
-  const pointsFor = overrides.points_for ?? gamesPlayed * 21;
-  const pointsAgainst = overrides.points_against ?? gamesPlayed * 15;
+  games: number,
+  wins: number,
+  overrides: Partial<Pick<AnnualLeaderboardEntry, "points_for" | "points_against">> = {}
+): AnnualLeaderboardEntry {
+  const pointsFor = overrides.points_for ?? games * 21;
+  const pointsAgainst = overrides.points_against ?? games * 18;
   return {
     player_id: playerId,
     display_name: `Player ${playerId.slice(-4)}`,
-    games_played: gamesPlayed,
+    games_played: games,
     wins,
-    losses: gamesPlayed - wins,
+    losses: games - wins,
     points_for: pointsFor,
     points_against: pointsAgainst,
     point_diff: pointsFor - pointsAgainst,
-    win_pct: gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 1000) / 10 : 0,
   };
 }
 
-/** Records every filter the action applies, so a test can assert on scope. */
-type Recorded = { table: string; ops: string[] };
+interface MockOptions {
+  user?: { id: string } | null;
+  board?: AnnualLeaderboardEntry[];
+  years?: number[];
+  profiles?: { id: string; vip_tag: string | null; vip_theme: string | null }[];
+  boardError?: string;
+  yearsError?: string;
+}
 
-/**
- * Service client over the matview. `rows` is what the matview returns; the two
- * snapshot/streak RPCs answer empty (the Δ column and flames are not under
- * test here). Every .in()/.eq() is recorded.
- */
-function serviceClient(rows: AllTimeLeaderboardEntry[], recorded: Recorded[]) {
-  const from = vi.fn((table: string) => {
-    const log: Recorded = { table, ops: [] };
-    recorded.push(log);
-    const b: Record<string, unknown> = {};
-    const self = () => b;
-    for (const m of ["select", "order", "limit", "gte", "lte"]) b[m] = self;
-    b["eq"] = (col: string, val: unknown) => {
-      log.ops.push(`eq:${col}=${val}`);
-      return b;
-    };
-    b["in"] = (col: string, vals: unknown[]) => {
-      log.ops.push(`in:${col}=[${vals.join(",")}]`);
-      return b;
-    };
-    b["then"] = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-      Promise.resolve({ data: rows, error: null }).then(res, rej);
-    return b;
+function mockClients(options: MockOptions = {}) {
+  const user = options.user === undefined ? CALLER : options.user;
+  const board = options.board ?? [];
+  const years = options.years ?? [];
+  const profiles = options.profiles ?? [];
+
+  const rpc = vi.fn(async (name: string) => {
+    if (name === "get_year_leaderboard") {
+      return options.boardError
+        ? { data: null, error: { message: options.boardError } }
+        : { data: board, error: null };
+    }
+    if (name === "get_leaderboard_years") {
+      return options.yearsError
+        ? { data: null, error: { message: options.yearsError } }
+        : { data: years.map((year) => ({ year })), error: null };
+    }
+    throw new Error(`unexpected RPC: ${name}`);
   });
-  return {
-    from,
-    rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
-  };
-}
+  const svc = { rpc };
 
-/** Caller's own client — only auth.getUser() and buildVipMap's profiles read. */
-function authedAs(user: { id: string } | null) {
-  return {
+  const vipBatches: string[][] = [];
+  const callerBuilder: Record<string, unknown> = {};
+  callerBuilder.select = vi.fn(() => callerBuilder);
+  callerBuilder.in = vi.fn((_column: string, ids: string[]) => {
+    vipBatches.push(ids);
+    return callerBuilder;
+  });
+  callerBuilder.then = (
+    resolve: (value: unknown) => unknown,
+    reject?: (reason: unknown) => unknown
+  ) => Promise.resolve({ data: profiles, error: null }).then(resolve, reject);
+
+  const caller = {
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user }, error: null }) },
-    from: vi.fn(() => {
-      const b: Record<string, unknown> = {};
-      const self = () => b;
-      for (const m of ["select", "in", "eq"]) b[m] = self;
-      b["then"] = (res: (v: unknown) => unknown) =>
-        Promise.resolve({ data: [], error: null }).then(res);
-      return b;
-    }),
+    from: vi.fn(() => callerBuilder),
   };
-}
 
-function mockClients(user: { id: string } | null, rows: AllTimeLeaderboardEntry[] = []) {
-  const recorded: Recorded[] = [];
-  const svc = serviceClient(rows, recorded);
   vi.mocked(createServerSupabaseClient).mockResolvedValue(
-    authedAs(user) as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
+    caller as unknown as Awaited<ReturnType<typeof createServerSupabaseClient>>
   );
   vi.mocked(createServiceClient).mockReturnValue(
     svc as unknown as ReturnType<typeof createServiceClient>
   );
-  return { svc, recorded };
+
+  return { svc, caller, vipBatches };
 }
 
-/** The club filter the matview query actually ran with. */
-function clubFilter(recorded: Recorded[]): string | undefined {
-  return recorded
-    .find((r) => r.table === "v_alltime_leaderboard_mat")
-    ?.ops.find((op) => op.startsWith("in:club_id="));
+function rowsOf(result: GetYearLeaderboardResult) {
+  if (!result.success) throw new Error(`expected board, got error: ${result.error}`);
+  return result.rows;
 }
 
-// Both results are discriminated unions. Narrowing through a throwing helper
-// keeps the failure message useful — an unexpected error branch reports the
-// message rather than "cannot read property of undefined" ten lines later.
-function rowsOf(r: GetAllTimeLeaderboardResult): LeaderboardRow[] {
-  if (!r.success) throw new Error(`expected a board, got error: ${r.error}`);
-  return r.rows;
-}
-
-function heroOf(r: GetPlayerStatsResult): LeaderboardRow | null {
-  if (!r.success) throw new Error(`expected a hero card, got error: ${r.error}`);
-  return r.row;
+function yearsOf(result: GetLeaderboardYearsResult) {
+  if (!result.success) throw new Error(`expected years, got error: ${result.error}`);
+  return result.years;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // clearAllMocks resets call history but NOT implementations, so a stub set in
-  // one test would otherwise leak into the next and could hand it a green it did
-  // not earn. Re-arm both club lookups to their DENYING values: any test that
-  // forgets to stub them reads as "no clubs / unknown slug" and fails loudly,
-  // rather than inheriting the previous test's membership.
   vi.mocked(getMyActiveClubIds).mockResolvedValue([]);
   vi.mocked(getClubBySlug).mockResolvedValue(null);
 });
 
-// ── LB-AUTH: the gates that replaced the GRANT ────────────────
-describe("LB-AUTH: all-time reads fail closed", () => {
-  it("LB-AUTH-1: a logged-out caller gets an empty board, not every club's data", async () => {
-    // The audit's exact request, one layer up: before the fix this reached the
-    // matview with no user at all. Empty and success — the page renders its
-    // zero-state rather than an error the user cannot act on.
-    const { svc } = mockClients(null, [entry(PLAYER, 40)]);
+describe("annual leaderboard authorization", () => {
+  it("returns unauthenticated instead of reading the board for a logged-out caller", async () => {
+    const { svc, caller } = mockClients({ user: null, board: [entry(PLAYER, 2, 2)] });
 
-    const r = await getAllTimeLeaderboard();
+    const result = await getYearLeaderboard(YEAR);
 
-    expect(r).toEqual({ success: true, rows: [] });
-    expect(svc.from).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: true, rows: [], emptyReason: "unauthenticated" });
+    expect(svc.rpc).not.toHaveBeenCalled();
+    expect(caller.from).not.toHaveBeenCalled();
   });
 
-  it("LB-AUTH-2: a caller in no active club reads nothing", async () => {
-    const { svc } = mockClients(CALLER, [entry(PLAYER, 40)]);
+  it("returns no_clubs without a service read when the caller has no active membership", async () => {
+    const { svc } = mockClients({ board: [entry(PLAYER, 2, 2)] });
     vi.mocked(getMyActiveClubIds).mockResolvedValue([]);
 
-    const r = await getAllTimeLeaderboard();
+    const result = await getYearLeaderboard(YEAR);
 
-    expect(r).toEqual({ success: true, rows: [] });
-    expect(svc.from).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: true, rows: [], emptyReason: "no_clubs" });
+    expect(svc.rpc).not.toHaveBeenCalled();
   });
 
-  it("LB-AUTH-3: an unknown clubSlug denies instead of falling back to all clubs", async () => {
-    // The regression this locks: an unresolvable slug used to fall through to
-    // the unscoped board, so a TYPO returned strictly more data than a correct
-    // slug — the one input a curious user is most likely to produce by accident.
-    const { svc } = mockClients(CALLER, [entry(PLAYER, 40)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
-    vi.mocked(getClubBySlug).mockResolvedValue(null);
+  it.each([null, { id: CLUB_FOREIGN, slug: "rival-club" }])(
+    "rejects an unknown or foreign slug instead of falling back to all clubs (%s)",
+    async (club) => {
+      const { svc } = mockClients({ board: [entry(PLAYER, 2, 2)] });
+      vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
+      vi.mocked(getClubBySlug).mockResolvedValue(
+        club as unknown as Awaited<ReturnType<typeof getClubBySlug>>
+      );
 
-    const r = await getAllTimeLeaderboard("typo-club");
+      const result = await getYearLeaderboard(YEAR, club?.slug ?? "missing");
 
-    expect(r).toEqual({ success: true, rows: [] });
-    expect(svc.from).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, rows: [], emptyReason: "unauthorized_club" });
+      expect(svc.rpc).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects invalid, non-integer, and future years before authenticating", async () => {
+    const { caller, svc } = mockClients();
+
+    for (const year of [1999, 2026.5, 9999, Number.NaN]) {
+      const result = await getYearLeaderboard(year);
+      expect(result).toEqual({ success: false, error: "Invalid leaderboard year." });
+    }
+
+    expect(caller.auth.getUser).not.toHaveBeenCalled();
+    expect(svc.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("annual leaderboard scope and read", () => {
+  it("passes every active club to one year-scoped RPC call", async () => {
+    const { svc } = mockClients({ board: [entry(PLAYER, 2, 2)] });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
+
+    await getYearLeaderboard(YEAR);
+
+    expect(svc.rpc).toHaveBeenCalledTimes(1);
+    expect(svc.rpc).toHaveBeenCalledWith("get_year_leaderboard", {
+      p_year: YEAR,
+      p_club_ids: [CLUB_A, CLUB_B],
+    });
   });
 
-  it("LB-AUTH-4: a real club the caller does not belong to is refused", async () => {
-    const { svc } = mockClients(CALLER, [entry(PLAYER, 40)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
+  it("narrows a valid slug to exactly one club", async () => {
+    const { svc } = mockClients({ board: [entry(PLAYER, 2, 2)] });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
     vi.mocked(getClubBySlug).mockResolvedValue({
-      id: CLUB_FOREIGN,
-      slug: "rival-club",
+      id: CLUB_B,
+      slug: "club-b",
     } as unknown as Awaited<ReturnType<typeof getClubBySlug>>);
 
-    const r = await getAllTimeLeaderboard("rival-club");
+    await getYearLeaderboard(YEAR, "club-b");
 
-    expect(r).toEqual({ success: true, rows: [] });
-    expect(svc.from).not.toHaveBeenCalled();
+    expect(svc.rpc).toHaveBeenCalledWith("get_year_leaderboard", {
+      p_year: YEAR,
+      p_club_ids: [CLUB_B],
+    });
   });
 
-  it("LB-AUTH-5: getPlayerStats(all-time) applies the identical four gates", async () => {
-    // The hero card is a second door onto the same matview. It returned the
-    // player's row unscoped before the fix, so gating only the board would have
-    // left a per-player oracle open.
-    for (const setup of [
-      () => mockClients(null),
-      () => {
-        const c = mockClients(CALLER);
-        vi.mocked(getMyActiveClubIds).mockResolvedValue([]);
-        return c;
-      },
-      () => {
-        const c = mockClients(CALLER);
-        vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
-        vi.mocked(getClubBySlug).mockResolvedValue(null);
-        return c;
-      },
-      () => {
-        const c = mockClients(CALLER);
-        vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
-        vi.mocked(getClubBySlug).mockResolvedValue({
-          id: CLUB_FOREIGN,
-          slug: "rival-club",
-        } as unknown as Awaited<ReturnType<typeof getClubBySlug>>);
-        return c;
-      },
-    ]) {
-      vi.clearAllMocks();
-      const { svc } = setup();
+  it("returns no_data for an empty authorized board", async () => {
+    mockClients({ board: [] });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
 
-      const r = await getPlayerStats(PLAYER, null, "rival-club");
+    const result = await getYearLeaderboard(YEAR);
 
-      expect(r).toEqual({ success: true, row: null });
-      expect(svc.from).not.toHaveBeenCalled();
-    }
-  });
-});
-
-// ── LB-SCOPE: the filter that replaced RLS ────────────────────
-describe("LB-SCOPE: the club filter is what the query actually runs with", () => {
-  it("LB-SCOPE-1: no slug scopes to every club the caller belongs to — never all clubs", async () => {
-    const { recorded } = mockClients(CALLER, [entry(PLAYER, 40)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
-
-    await getAllTimeLeaderboard();
-
-    // The assertion that matters: a club filter EXISTS. Dropping `.in(...)`
-    // reopens the dump while every row-shape assertion keeps passing.
-    expect(clubFilter(recorded)).toBe(`in:club_id=[${CLUB_A},${CLUB_B}]`);
+    expect(result).toEqual({ success: true, rows: [], emptyReason: "no_data" });
   });
 
-  it("LB-SCOPE-2: a slug the caller belongs to narrows to exactly that one club", async () => {
-    const { recorded } = mockClients(CALLER, [entry(PLAYER, 40)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
-    vi.mocked(getClubBySlug).mockResolvedValue({ id: CLUB_B, slug: "club-b" } as unknown as Awaited<
-      ReturnType<typeof getClubBySlug>
-    >);
+  it("surfaces an RPC error as a failed action result", async () => {
+    mockClients({ boardError: "year read failed" });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
 
-    await getAllTimeLeaderboard("club-b");
+    const result = await getYearLeaderboard(YEAR);
 
-    expect(clubFilter(recorded)).toBe(`in:club_id=[${CLUB_B}]`);
+    expect(result).toEqual({ success: false, error: "year read failed" });
   });
 
-  it("LB-SCOPE-3: the per-club RPCs are never called with a null club", async () => {
-    // get_alltime_snapshot_before and get_player_streaks aggregate over
-    // whatever they are handed, and p_club_id = null means EVERY club in the
-    // database. One call per scoped club is the only correct spelling: a null
-    // would fold foreign-club matches into the snapshot the Δ column is
-    // diffed against and into each player's lifetime streak.
-    const { svc } = mockClients(CALLER, [entry(PLAYER, 40)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
+  it("includes one-game and zero-win players and applies the exact score rule", async () => {
+    const zeroWin = entry(PLAYER_B, 1, 0, { points_for: 10, points_against: 21 });
+    const oneWin = entry(PLAYER, 1, 1, { points_for: 21, points_against: 10 });
+    mockClients({ board: [zeroWin, oneWin] });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
 
-    await getAllTimeLeaderboard();
+    const rows = rowsOf(await getYearLeaderboard(YEAR));
 
-    const clubArgs = svc.rpc.mock.calls.map((c) => (c[1] as { p_club_id?: string })?.p_club_id);
-    expect(clubArgs.length).toBe(4); // 2 RPCs × 2 clubs
-    expect(clubArgs).not.toContain(null);
-    expect(clubArgs).not.toContain(undefined);
-    expect([...new Set(clubArgs)].sort()).toEqual([CLUB_A, CLUB_B].sort());
-    // Pin WHICH two RPCs, not just how many calls: a count of 4 also matches
-    // fanning the same RPC out twice, which would silently drop the streaks.
-    expect([...new Set(svc.rpc.mock.calls.map((c) => c[0] as string))].sort()).toEqual([
-      "get_alltime_snapshot_before",
-      "get_player_streaks",
-    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      player_id: PLAYER,
+      games_played: 1,
+      wins: 1,
+      score: 1,
+      score_mode: "wins",
+      rank: 1,
+    });
+    expect(rows[1]).toMatchObject({
+      player_id: PLAYER_B,
+      games_played: 1,
+      wins: 0,
+      score: 0,
+      score_mode: "wins",
+      rank: 2,
+    });
+  });
+
+  it("attaches VIP fields from the caller client after ranking", async () => {
+    const { caller } = mockClients({
+      board: [entry(PLAYER, 2, 2)],
+      profiles: [{ id: PLAYER, vip_tag: "MVP", vip_theme: "neon" }],
+    });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
+
+    const rows = rowsOf(await getYearLeaderboard(YEAR));
+
+    expect(caller.from).toHaveBeenCalledWith("profiles");
+    expect(rows[0]).toMatchObject({ vip_tag: "MVP", vip_theme: "neon" });
+  });
+
+  it("batches the VIP lookup when all 101+ players must be checked", async () => {
+    const board = Array.from({ length: 101 }, (_, index) => {
+      const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+      return entry(id, 2, 2);
+    });
+    const { vipBatches } = mockClients({ board });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
+
+    const rows = rowsOf(await getYearLeaderboard(YEAR));
+
+    expect(rows).toHaveLength(101);
+    expect(vipBatches).toHaveLength(2);
+    expect(vipBatches[0]).toHaveLength(100);
+    expect(vipBatches[1]).toHaveLength(1);
   });
 });
 
-// ── LB-MERGE: cross-club folding ──────────────────────────────
-describe("LB-MERGE: the matview is keyed (player_id, club_id)", () => {
-  it("LB-MERGE-1: a player in two scoped clubs appears once, with summed totals", async () => {
-    // Before the service-client switch the read was implicitly one club, so
-    // duplicate player rows could not occur. They can now.
-    const rows = [
-      entry(PLAYER, 20, { wins: 15, points_for: 400, points_against: 300 }),
-      entry(PLAYER, 10, { wins: 5, points_for: 200, points_against: 250 }),
-    ];
-    mockClients(CALLER, rows);
+describe("annual leaderboard years", () => {
+  it("returns the service-provided years for the caller's club scope", async () => {
+    const { svc } = mockClients({ years: [2027, 2026] });
     vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
 
-    const r = await getAllTimeLeaderboard();
+    const result = await getLeaderboardYears();
 
-    const board = rowsOf(r);
-    expect(board).toHaveLength(1);
-    const row = board[0];
-    expect(row.games_played).toBe(30);
-    expect(row.wins).toBe(20);
-    expect(row.losses).toBe(10);
-    expect(row.points_for).toBe(600);
-    expect(row.points_against).toBe(550);
-    // Recomputed from the merged totals, not averaged from the two win_pcts —
-    // averaging 75% and 50% gives 62.5, which is wrong for 20/30.
-    expect(row.point_diff).toBe(50);
-    expect(row.win_pct).toBeCloseTo(66.7, 1);
+    expect(yearsOf(result)).toEqual([2027, 2026]);
+    expect(svc.rpc).toHaveBeenCalledWith("get_leaderboard_years", {
+      p_club_ids: [CLUB_A, CLUB_B],
+    });
+    expect(svc.rpc).not.toHaveBeenCalledWith("get_alltime_snapshot_before", expect.anything());
   });
 
-  it("LB-MERGE-2: MIN_ALLTIME_GP is applied AFTER merging, not per club row", async () => {
-    // A player just under the threshold in each of two clubs qualifies on the
-    // total. Filtering in SQL per row dropped them from the board while the
-    // snapshot — which filters post-merge — still ranked them, so the Δ column
-    // shifted under every player below them and painted a spurious ▲1.
-    const half = Math.ceil(MIN_ALLTIME_GP / 2); // 5 + 5 = 10, qualifies
-    mockClients(CALLER, [entry(PLAYER, half), entry(PLAYER, half)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
+  it("returns no years without a service call for a logged-out caller", async () => {
+    const { svc } = mockClients({ user: null, years: [2026] });
 
-    const r = await getAllTimeLeaderboard();
-
-    const board = rowsOf(r);
-    expect(board).toHaveLength(1);
-    expect(board[0].games_played).toBe(MIN_ALLTIME_GP);
+    expect(yearsOf(await getLeaderboardYears())).toEqual([]);
+    expect(svc.rpc).not.toHaveBeenCalled();
   });
 
-  it("LB-MERGE-3: a player below the threshold even after merging is excluded", async () => {
-    // The other side of LB-MERGE-2 — post-merge filtering must still filter.
-    mockClients(CALLER, [entry(PLAYER, 2), entry(PLAYER, 3)]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
+  it("surfaces a years RPC error", async () => {
+    mockClients({ yearsError: "years failed" });
+    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A]);
 
-    const r = await getAllTimeLeaderboard();
-
-    expect(rowsOf(r)).toEqual([]);
-  });
-
-  it("LB-MERGE-4: getPlayerStats folds the same rows into one hero card", async () => {
-    // The hero card deliberately has NO threshold — it shows a player their own
-    // totals whether or not they qualify — but the NUMBERS must match the board.
-    const { recorded } = mockClients(CALLER, [
-      entry(PLAYER, 20, { wins: 15, points_for: 400, points_against: 300 }),
-      entry(PLAYER, 10, { wins: 5, points_for: 200, points_against: 250 }),
-    ]);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
-
-    const r = await getPlayerStats(PLAYER, null);
-
-    // The hero card's OWN club filter, asserted here rather than left to
-    // LB-SCOPE (which only exercises getAllTimeLeaderboard). Without this,
-    // deleting `.in("club_id", scopeClubIds)` from the getPlayerStats query
-    // leaves the whole suite green — and that is precisely the per-player
-    // cross-club oracle LB-AUTH-5 exists to close.
-    expect(clubFilter(recorded)).toBe(`in:club_id=[${CLUB_A},${CLUB_B}]`);
-
-    const hero = heroOf(r);
-    expect(hero?.games_played).toBe(30);
-    expect(hero?.wins).toBe(20);
-    expect(hero?.win_pct).toBeCloseTo(66.7, 1);
-  });
-
-  it("LB-MERGE-5: merging does not mutate the rows the caller handed in", async () => {
-    // mergeAllTimeEntries accumulates into its map. If it stored the first
-    // entry by reference instead of copying it, the accumulation would write
-    // through to the query result — harmless today, a heisenbug the moment
-    // anything else reads that array.
-    const rows = [entry(PLAYER, 20, { wins: 15 }), entry(PLAYER, 10, { wins: 5 })];
-    const snapshot = JSON.parse(JSON.stringify(rows));
-    mockClients(CALLER, rows);
-    vi.mocked(getMyActiveClubIds).mockResolvedValue([CLUB_A, CLUB_B]);
-
-    await getAllTimeLeaderboard();
-
-    expect(rows).toEqual(snapshot);
+    expect(await getLeaderboardYears()).toEqual({ success: false, error: "years failed" });
   });
 });

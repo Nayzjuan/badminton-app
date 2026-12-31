@@ -1462,7 +1462,7 @@ Reveal/reset run the auth gate, target-eligibility read and hierarchy, then `svc
 
 ### 3.8d Leaderboard read lockdown
 
-**Files:** `src/app/actions/leaderboard.ts`, `src/hooks/use-enriched-matches.ts`, `src/app/leaderboard/page.tsx`. Migrations `20260722010000` (additive) + `20260722010001` (revokes).
+**Files:** `src/app/actions/leaderboard.ts`, `src/hooks/use-enriched-matches.ts`, `src/app/leaderboard/page.tsx`. Migrations `20260722010000` (additive) + `20260722010001` (revokes), extended by `20261231000005` for the annual year reads.
 
 **Why (`docs/archive/TENANCY_AUDIT_2026-07-21.md` #6):** three leaderboard RPCs were `SECURITY DEFINER` with **every scoping parameter defaulted**, so a `POST /rpc/get_player_streaks` with body `{}` — anon key, no login, no club, no session id — returned every player in every club. `get_alltime_snapshot_before` was the same shape; `get_session_leaderboard_public` needed only a session id, which is printed in share URLs. One layer down, `v_alltime_leaderboard_mat` held `anon` SELECT, and a **materialized view cannot carry RLS at all** — the GRANT *is* its access control. `v_match_history` / `v_session_leaderboard` are owner-rights views (`reloptions IS NULL`, no `security_invoker`), so they read their base tables as the owner and bypass RLS the same way.
 
@@ -1471,10 +1471,12 @@ Reveal/reset run the auth gate, target-eligibility read and hierarchy, then `svc
 | Board                         | Client                              | Scoping                                                                                                    |
 | ----------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | **Session** (incl. share link) | service client                      | the mandatory `p_session_id` — this is the one deliberately public surface (`/leaderboard/[sessionId]`)       |
-| **All-time** (+ `getPlayerStats`) | service client, **after** an auth gate | `getMyActiveClubIds(user.id)`; a `clubSlug` not in that set returns zero rows, no slug means "my clubs"      |
+| **Annual** | service client, **after** an auth gate | `get_year_leaderboard(p_year, p_club_ids)` / `get_leaderboard_years(p_club_ids)`; explicit active club ids, never null. A `clubSlug` not in that set is refused; no slug means "my clubs". |
 | **Monthly**                    | caller's client — **unchanged**      | `get_monthly_leaderboard` / `get_leaderboard_months` are `SECURITY INVOKER` off the base tables, so RLS already scopes them. Revoking them would *delete* working scoping and replace it with hand-written checks. |
 
-Consequences worth knowing: the all-time board is now **authenticated-only** (logged out ⇒ empty, not an error), and because a service-role read spans clubs, cross-club rows are folded by `mergeAllTimeEntries` — the matview is keyed `(player_id, club_id)`, so a player in two clubs previously appeared twice. `buildVipMap` deliberately **stays** on the caller's client: it reads `profiles`, which has real RLS.
+Consequences worth knowing: the annual board is **authenticated-only** and returns a structured empty reason (`unauthenticated`, `no_clubs`, `unauthorized_club`, `no_data`), not an error. `get_year_leaderboard` groups by player across the whole supplied club list, so the 100-game threshold is applied once to combined totals and one player never appears twice. `buildVipMap` deliberately **stays** on the caller's client because `profiles` has real RLS; it batches `.in()` ids in groups of `VIP_BATCH_SIZE` now that the board has no minimum-games filter.
+
+**Annual function grants (`20261231000005`).** Both new functions are `STABLE`, `SECURITY INVOKER`, with `SET search_path TO 'public', 'pg_temp'`. The migration grants `EXECUTE` to `service_role` **before** revoking `PUBLIC`, `anon`, and `authenticated`, matching the replay-safe order of the 2026-07 lockdown. Its `DO` block and `tests/integration/schema-parity.test.ts` both assert the service-only shape; `rls-edge-cases.test.ts` proves an anon call is denied.
 
 **The one browser-reachable replacement.** `use-enriched-matches.ts` fetches win streaks from the browser on every court-board refresh (the flame on each on-deck card). It now calls **`get_session_player_streaks(p_session_id)`** — same window body as `get_player_streaks`, but the parameter has **no DEFAULT** (so the cross-club form has no browser-reachable spelling) and it gates itself on `session_access_level(p_session_id) IS NOT NULL`, returning zero rows rather than another club's board. A distinct name, **not an overload**: PostgREST resolves overloads by argument-name set, and two candidates matching `{p_session_id}` answer `PGRST203`.
 
@@ -1482,29 +1484,31 @@ Consequences worth knowing: the all-time board is now **authenticated-only** (lo
 
 **Every revoke spells out `from public, anon, authenticated`.** Revoking `PUBLIC` alone is wrong in *both* directions here: on a from-scratch replay `proacl` is NULL so PUBLIC is the only holder and the revoke also strips `service_role` (hence the paired explicit grants — see `20260722000004`); on production Supabase's `ALTER DEFAULT PRIVILEGES` stamped **direct** `anon`/`authenticated` entries at `CREATE FUNCTION` time, which a PUBLIC revoke does not touch at all.
 
-**Tests:** `schema-parity.test.ts` re-derives the grant shape from the catalog on every `db reset` (the migrations' `DO` blocks run once and cannot catch the *next* bad revoke); `rls-edge-cases.test.ts` reproduces the audit through a real anon client and proves the `session_access_level` gate three ways (organizer sees rows → outsider sees none → same outsider sees rows once granted club membership); `use-enriched-matches.test.ts` EM-9/EM-10 pin the RPC name + argument and the degrade-to-zero path.
+**Tests:** `schema-parity.test.ts` re-derives the grant shape from the catalog on every `db reset` (the migrations' `DO` blocks run once and cannot catch the *next* bad revoke) and now covers both annual functions; `rls-edge-cases.test.ts` reproduces the audit through a real anon client and proves the `session_access_level` gate three ways (organizer sees rows → outsider sees none → same outsider sees rows once granted club membership) plus the annual anon denial; `use-enriched-matches.test.ts` EM-9/EM-10 pin the RPC name + argument and the degrade-to-zero path. `leaderboard-club-scope.test.ts` pins the annual fail-closed gates, one-call club scope, empty reasons, VIP batch, and 1-game inclusion.
 
 ---
 
 ### 3.9 Leaderboard
 
-**Files:** `src/components/leaderboard/`, `src/hooks/use-leaderboard.ts`, `src/app/actions/leaderboard.ts`, `src/types/leaderboard.ts`, `src/lib/month.ts`
+**Files:** `src/components/leaderboard/`, `src/hooks/use-leaderboard.ts`, `src/app/actions/leaderboard.ts`, `src/lib/annual-leaderboard.ts`, `src/types/leaderboard.ts`, `src/lib/month.ts`
 
-Three leaderboard scopes (3-way segmented control `[ Session · Monthly · All-Time ]` on every variant; `useLeaderboard` owns the `scopeTab`):
+Three leaderboard scopes (3-way segmented control `[ Session · Monthly · <year> ]` on every variant; `useLeaderboard` owns the `scopeTab` and selected Manila year):
 
-> **Read access:** as of 2026-07-22 the Session and All-Time reads run on the **service client** and are scoped in `src/app/actions/leaderboard.ts`, not by RLS — see **§3.8d** before touching any of these queries. Monthly still runs on the caller's client and is scoped by RLS.
+> **Read access:** as of 2026-07-22 the Session reads run on the **service client** and are scoped in `src/app/actions/leaderboard.ts`, not by RLS — see **§3.8d** before touching any of these queries. Monthly still runs on the caller's client and is scoped by RLS. The annual board uses service-only `get_year_leaderboard` / `get_leaderboard_years` after the same explicit gate.
 
 - **Session leaderboard**: reads `v_session_leaderboard` — live stats for the current session. `MIN_SESSION_GP=1`, confidence `K=3`.
 - **Monthly leaderboard** (migration `20260626000000`): live `get_monthly_leaderboard(year, month)` RPC aggregating one **Manila-month** (`Asia/Manila`, UTC+8, `CLUB_TIMEZONE`) slice of completed matches off the base tables. Browsable via a month picker fed by `get_leaderboard_months()` (distinct Manila-months with data + the current month). `MIN_MONTH_GP=8`, confidence `K=6`, **no win-streak, no Δ column**. SECURITY INVOKER (respects the permissive `matches_select` RLS), public-read. Month boundaries computed once as `make_timestamptz(y,m,1,…,'Asia/Manila')` → sargable `completed_at` range on partial index `idx_matches_completed_at`. Default tab on the no-session lobby.
-- **All-time leaderboard**: reads `v_alltime_leaderboard_mat` (materialized view). Refreshed via `refresh_alltime_leaderboard()` RPC after each session. `MIN_ALLTIME_GP=10`, confidence `K=10`, shows the rank-movement **Δ** column (vs a 7-days-ago snapshot via `get_alltime_snapshot_before`). **Authenticated-only** and scoped to the caller's own clubs (§3.8d) — logged out returns zero rows, and rows are merged across clubs because the matview is keyed `(player_id, club_id)`.
+- **Annual leaderboard** (`20261231000005`): a live, **Manila-calendar-year** read from `get_year_leaderboard(p_year, p_club_ids)`, not the lifetime matview. Membership uses `completed_at` in `[Jan 1 00:00, next Jan 1 00:00) Asia/Manila`; hidden sessions are excluded. There is **no minimum-games filter** and no confidence smoothing. Every player with at least one completed match gets one row, with a score and competition rank computed by `src/lib/annual-leaderboard.ts` using exact integer/rational cross-products, never rounded display values. Score is total wins below 100 games and `wins / games × 100` at 100+. Tie-breaks are exact raw win percentage, point differential, points for, then name. `get_leaderboard_years(p_club_ids)` returns data years plus the current year; the tab shows the selected year and offers a picker when `availableYears.length > 1`. A rolling selected year follows Manila January 1 without a deploy; a pinned past year stays. The board has no lifetime streak or Δ column. Score corrections update the year simply because the read is live.
 
-Default scope: the live **Session** when one is in context, else **Monthly** (current month). Month math lives in `src/lib/month.ts` (pure: `getCurrentManilaMonth` uses `Intl` + `Asia/Manila`, never the runtime tz). All three boards render through the single `StadiumLeaderboard` component (one unified rounded "stadium" aesthetic — the leaderboard is a deliberate exception to the player/organizer `cc-*` split); `showMovement` drops the Δ column (so Session + Monthly hide it).
+`v_alltime_leaderboard_mat` remains untouched for Wrapped's lifetime awards (`century_club`, `first_to_100`, `the_veteran`); `refresh_alltime_leaderboard()` still refreshes it on the old callers' schedule. It is deliberately no longer a leaderboard-board read.
 
-**LeaderboardHeroCard**: Always-visible player status strip showing the authenticated user's rank, GP, Win%, and rank delta — renders above the leaderboard table on session, monthly, and all-time views (`getPlayerMonthlyStats` feeds the monthly below-threshold state).
+Default scope: the live **Session** when one is in context, else **Monthly** (current month). Year and month math lives in `src/lib/month.ts` (pure `Intl` + `Asia/Manila`, never the runtime timezone). Session and Monthly render through `StadiumLeaderboard`; the annual board renders through `AnnualLeaderboard`, which uses the same stadium visual language, adds the score column and `WINS` / `WIN %` mode, a semantic table, an inline "How ranking works" disclosure, and name search over the full ranked set. Search filters only the displayed rows; the podium, total player count, and hero total keep the global set. Empty states use the action's `empty_reason`.
+
+**LeaderboardHeroCard**: Always-visible player status strip showing the authenticated user's rank, GP, record, and score (or Win% on Session/Monthly) — renders above the table on session, monthly, and annual views. Annual has no below-threshold state and never calls `getPlayerStats`; a zero-game player gets the year-specific zero state. `getPlayerMonthlyStats` still feeds the monthly below-threshold state.
 
 Rank-change flash animation: `data-flash="true"` triggers `leaderboard-flash` keyframes (amber glow → transparent over 800ms).
 
-**Realtime staleness fallback (2026-07-01):** `useLeaderboard`'s `matches` realtime subscription (session/monthly scope) is paired with a `setInterval(refetch, 15_000)` polling fallback, mirroring `use-tv-board.ts`. Needed because anon/non-member viewers of the legacy `/leaderboard` pages have their realtime `postgres_changes` events silently filtered by club-scoped RLS (no error — the event just never arrives) — the poll ensures the board still catches up within 15s.
+**Realtime staleness fallback (2026-07-01):** `useLeaderboard`'s `matches` realtime subscription (session/monthly scope) is paired with a `setInterval(refetch, 15_000)` polling fallback, mirroring `use-tv-board.ts`. Needed because anon/non-member viewers of the legacy `/leaderboard` pages have their realtime `postgres_changes` events silently filtered by club-scoped RLS (no error — the event just never arrives) — the poll ensures the board still catches up within 15s. The annual board is not on that subscription; it refetches on manual refresh, visibility/auth recovery, selected-year change, and the Manila New Year boundary timer.
 
 ---
 
@@ -2588,7 +2592,7 @@ src/
       fix-player-record.ts # Historical roster correction + ledger rebuild
       h2h.ts               # getH2HRecord — calls get_h2h_record RPC
       history.ts           # getMatchHistory / getAllSessionsHistory
-      leaderboard.ts       # getSessionLeaderboard, getAllTimeLeaderboard, getPlayerStats
+      leaderboard.ts       # getSessionLeaderboard, getYearLeaderboard, getLeaderboardYears, getPlayerStats
       live-match-swap.ts   # Active-court roster correction RPCs
       match-drafts.ts      # clearOnDeckMatch, reorderOnDeckMatches, publishMatchAction,
                            #   publishAllDraftMatchesAction, clearUnpublishedDraftsAction

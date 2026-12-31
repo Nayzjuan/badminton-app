@@ -7,7 +7,15 @@
 // ============================================================
 
 import { describe, it, expect } from "vitest";
-import { formatMonthLabel, getCurrentManilaMonth, isCurrentManilaMonth } from "@/lib/month";
+import {
+  formatMonthLabel,
+  getCurrentManilaMonth,
+  getCurrentManilaYear,
+  getNextManilaYearStartMs,
+  isCurrentManilaMonth,
+  isCurrentManilaYear,
+  msUntilNextManilaYear,
+} from "@/lib/month";
 
 describe("formatMonthLabel", () => {
   it("MON-1: formats a 1-based month + year as 'June 2026'", () => {
@@ -53,5 +61,31 @@ describe("isCurrentManilaMonth", () => {
     expect(isCurrentManilaMonth(2026, 7, at)).toBe(true);
     expect(isCurrentManilaMonth(2026, 6, at)).toBe(false);
     expect(isCurrentManilaMonth(2027, 7, at)).toBe(false);
+  });
+});
+
+describe("Manila year helpers", () => {
+  it("MON-9: 2026-12-31T16:00:00Z is 2027 in Manila", () => {
+    const at = new Date("2026-12-31T16:00:00Z");
+    expect(getCurrentManilaYear(at)).toBe(2027);
+    expect(isCurrentManilaYear(2027, at)).toBe(true);
+    expect(isCurrentManilaYear(2026, at)).toBe(false);
+  });
+
+  it("MON-10: one millisecond before the boundary is still 2026", () => {
+    expect(getCurrentManilaYear(new Date("2026-12-31T15:59:59.999Z"))).toBe(2026);
+  });
+
+  it("MON-11: the next year starts at Manila Jan 1, not UTC Jan 1", () => {
+    const before = new Date("2026-12-31T15:59:59Z");
+    expect(new Date(getNextManilaYearStartMs(before)).toISOString()).toBe(
+      "2026-12-31T16:00:00.000Z"
+    );
+    expect(msUntilNextManilaYear(before)).toBe(1000);
+  });
+
+  it("MON-12: after the boundary the next start is the following year", () => {
+    const at = new Date("2026-12-31T16:00:00Z");
+    expect(new Date(getNextManilaYearStartMs(at)).toISOString()).toBe("2027-12-31T16:00:00.000Z");
   });
 });

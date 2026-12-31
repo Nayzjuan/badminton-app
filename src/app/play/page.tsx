@@ -189,7 +189,7 @@ export default async function PlayPage() {
             <Trophy className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
             <div>
               <p className="text-sm font-semibold text-foreground">Leaderboard</p>
-              <p className="text-xs text-muted-foreground">All-Time &amp; per-session rankings</p>
+              <p className="text-xs text-muted-foreground">Annual &amp; per-session rankings</p>
             </div>
           </div>
           <span className="text-muted-foreground text-sm">›</span>

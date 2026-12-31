@@ -22,14 +22,10 @@
 - Annual Wrapped live: 2026 release switched on 2026-12-31 (partial year; run compute_year_wrapped after final matches). Prod migrations 0000–0004; stamps in APP_MANIFEST §3.7.4.
 - Launch writes service-role only; full-document refresh gate on authenticated pages; login/join unchanged. Tests: 2,844 unit (1 skipped), schema-parity green.
 
-## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
+## 2026-12-31 — Annual leaderboard (branch, pending merge)
 
-- Root `/` consumes validated `?next=`/`?error=` (`safeNext`; drops `/` self-loop); `/clubs/join?invite=` survives signup/reconnect/Google; `/auth/callback` preserves safe next on errors; `/clubs/join` sends a signed-in profileless stale cookie to root recovery (invite kept) and shows Sign out.
-- `/j/[sessionId]` + `ClubJoinScreen` render `JoinLinkInvalid` (Go home/Sign out; transient RPC error → "couldn't check" + Try again) instead of silent redirect/club-only downgrade; malformed `/c/[slug]/join?session=` invalid too. `/welcome` has `WelcomeRecovery` (paste join link via `parseJoinLinkInput` allowlist) + profileless setup link; `PwaNavBar` hides Home on `/`, `/welcome`, `/rename`.
-- Finalizers: Retry only for `temporary`/`profile_unavailable`/`membership_failed`/`queue_failed`/throws; terminal exits Go home/Sign out; "Go to sign in" keeps `/?next=…`. `completeRegistrationJoinAction` returns `temporary`/`profile_unavailable` instead of throwing; failed invite/session checks are retryable. `/o/[token]` invalid has Go home; RenameScreen has Sign out and pushes `next` WITHOUT `router.refresh()` (race stuck on "Saving…"; guard test `rename-screen.test.tsx`); Wrapped dismiss failure shows alert.
-- Reconnect: club-scoped lookup first, then one unambiguous non-flagged global match; fails closed on read errors; club-only reconnect re-enters `/c/[slug]/join` so JoinFinalizer enrolls (never pushes a foreign session).
-- **JOINABILITY:** `lookup_active_session` requires `is_active AND ended_at IS NULL` (migration `20261229000000_lookup_active_session_reject_ended`, stamp `20261229062220`), matching `join_queue`; `/play`/lobby/`getMyClubs`/leaderboard lists filter `ended_at` too. `is_hidden` intentionally NOT filtered — listing concern only (E2E sandbox driven by id).
-- **Runtime (local dev + Supabase):** 19 browser scenarios + 9 cookie-authed + 2 profileless; LAS integration 7/7. Supabase anonymous-signup 429 throttled registrations; remaining checks used injected sessions. Plan/results: `docs/plans/ONBOARDING_RECOVERY_RUNTIME_TEST_PLAN.md`.
+- `feat/annual-leaderboard`: All-Time tab is now the selected Manila calendar year. Live service-only `get_year_leaderboard` / `get_leaderboard_years`; no minimum games; wins below 100 games, exact win % at 100+; ties raw %, differential, points for, name. `v_alltime_leaderboard_mat` is untouched and still feeds Wrapped awards.
+- Prod migration `20261231000005_annual_leaderboard` applied (stamp `20261231100921`); function ACLs, Manila boundaries, hidden-session exclusion and cross-club folding verified. **UNMERGED / NOT YET DEPLOYED** pending review.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
 
@@ -142,6 +138,7 @@ Resolve a suspected gap file by file, never by count — and check that doc befo
 
 | Applied | Stamp |
 |---|---|
+| `20261231000005_annual_leaderboard` | `20261231100921` (`annual_leaderboard`) |
 | `20261229000000_lookup_active_session_reject_ended` | `20261229062220` |
 | `20261223000000_engine_events` | `20261223000000` |
 | `20261105000000_migrate_identity_reconnect_fkeys` | `20261105153258` |

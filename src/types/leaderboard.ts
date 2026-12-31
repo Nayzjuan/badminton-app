@@ -3,7 +3,8 @@
 // ============================================================
 // These types mirror the exact column shapes returned by:
 //   • public.v_session_leaderboard  (Regular VIEW)
-//   • public.v_alltime_leaderboard_mat  (Materialized VIEW)
+//   • public.get_year_leaderboard() (SQL function)
+//   • public.get_monthly_leaderboard() (SQL function)
 //   • public.get_player_streaks()   (SQL function)
 //
 // IMPORTANT: All types use `type` aliases (not `interface`)
@@ -31,8 +32,16 @@ export type SessionLeaderboardEntry = {
   vip_theme: string | null;
 };
 
-/** Row returned by v_alltime_leaderboard_mat */
-export type AllTimeLeaderboardEntry = {
+export type AnnualScoreMode = "wins" | "win_pct";
+
+export type AnnualLeaderboardEmptyReason =
+  | "unauthenticated"
+  | "no_clubs"
+  | "unauthorized_club"
+  | "no_data";
+
+/** Raw row returned by get_year_leaderboard — exact integer totals, no score. */
+export type AnnualLeaderboardEntry = {
   player_id: string; // uuid
   display_name: string;
   games_played: number;
@@ -41,7 +50,6 @@ export type AllTimeLeaderboardEntry = {
   points_for: number;
   points_against: number;
   point_diff: number;
-  win_pct: number; // e.g. 71.4
 };
 
 /** Row returned by get_monthly_leaderboard(year, month) — same columns as
@@ -112,6 +120,21 @@ export type LeaderboardRow = {
   // VIP badge — fetched from profiles in the server action
   vip_tag: string | null;
   vip_theme: string | null;
+
+  // Annual scope only. The exact score is used for sorting; the number here is
+  // for display. raw_win_pct is unrounded and exists for tie-break evidence.
+  score?: number;
+  score_mode?: AnnualScoreMode;
+  raw_win_pct?: number;
+};
+
+/** A year-scoped row with its scoring metadata attached. */
+export type AnnualLeaderboardRow = LeaderboardRow & {
+  score: number;
+  score_mode: AnnualScoreMode;
+  raw_win_pct: number;
+  win_streak: 0;
+  rank_movement: null;
 };
 
 // ------------------------------------------------------------
@@ -128,20 +151,26 @@ export type GetSessionLeaderboardResult =
       error: string;
     };
 
-export type GetAllTimeLeaderboardResult =
+export type GetYearLeaderboardResult =
   | {
       success: true;
-      rows: LeaderboardRow[];
+      rows: AnnualLeaderboardRow[];
+      emptyReason: AnnualLeaderboardEmptyReason | null;
     }
   | {
       success: false;
       error: string;
     };
 
+/** Return type for getLeaderboardYears(). Newest first. */
+export type GetLeaderboardYearsResult =
+  | { success: true; years: number[] }
+  | { success: false; error: string };
+
 /**
  * Return type for getPlayerStats().
  * row = null means the player has zero games in this scope (no row in the view).
- * row.rank = 0 means the player has games but hasn't hit the minimum GP threshold.
+ * row.rank = 0 means the row is not from the ranked board.
  */
 export type GetPlayerStatsResult =
   | {

@@ -134,7 +134,9 @@ export default defineConfig({
         // All 100 on every metric except wrapped-awards.ts branches (89.47).
         "src/lib/client-ip.ts",
         "src/lib/rpc-utils.ts",
+        "src/lib/annual-leaderboard.ts",
         "src/lib/leaderboard-refresh.ts",
+        "src/lib/month.ts",
         "src/lib/trailing-debounce.ts",
         "src/lib/vip-config.ts",
         "src/lib/oauth-provision.ts",

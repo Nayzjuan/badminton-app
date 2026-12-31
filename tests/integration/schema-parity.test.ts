@@ -56,6 +56,14 @@ describe("Schema Parity — Suite G", () => {
     expect(await functionExists("refresh_alltime_leaderboard")).toBe(true);
   });
 
+  it("get_year_leaderboard exists in public schema", async () => {
+    expect(await functionExists("get_year_leaderboard")).toBe(true);
+  });
+
+  it("get_leaderboard_years exists in public schema", async () => {
+    expect(await functionExists("get_leaderboard_years")).toBe(true);
+  });
+
   it("create_match_with_players exists in public schema", async () => {
     expect(await functionExists("create_match_with_players")).toBe(true);
   });
@@ -456,17 +464,18 @@ describe("Schema Parity — Suite G", () => {
   // same dump one layer down: a materialized view CANNOT have RLS, so its GRANT
   // *is* its access control, and anon held SELECT.
   //
-  // The fix routes all four reads through the service role in
-  // src/app/actions/leaderboard.ts, where getAllTimeLeaderboard/getPlayerStats
-  // do the club-scoping in TypeScript that the database can no longer do for
-  // them. That trade is only sound while the browser-reachable grants stay
-  // revoked — hence this test rather than trust in the migration's DO block.
+  // The annual board now uses the new service-only year functions after the
+  // same TypeScript club-scoping. These old RPCs remain installed for the
+  // transition/rollback window and because session reads still use them; every
+  // browser-reachable grant must stay revoked.
 
   it("the leaderboard read functions stay closed to anon and authenticated", async () => {
     const locked = [
       "public.get_alltime_snapshot_before(timestamptz, uuid)",
       "public.get_player_streaks(uuid, uuid)",
       "public.get_session_leaderboard_public(uuid)",
+      "public.get_year_leaderboard(integer, uuid[])",
+      "public.get_leaderboard_years(uuid[])",
       // Not a leaderboard reader itself — the name-resolution helper the other
       // three call. Leaving it browser-callable would have kept a
       // uuid -> display-name oracle open across every club.

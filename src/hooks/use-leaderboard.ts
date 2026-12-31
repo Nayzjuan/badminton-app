@@ -11,7 +11,7 @@
 //   - Fetch/subscription logic is testable without mounting the component
 //   - The component becomes a near-pure layout renderer
 //   - The flash-detection (prevIdsRef), stale-response guards
-//     (fetchSessionSeq / fetchAllTimeSeq), and debounced realtime
+//     (fetchSessionSeq / fetchAnnualSeq), and debounced realtime
 //     refetch all have locality inside this hook
 //
 // Params:
@@ -27,7 +27,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   getSessionLeaderboard,
-  getAllTimeLeaderboard,
+  getYearLeaderboard,
+  getLeaderboardYears,
   getMonthlyLeaderboard,
   getLeaderboardMonths,
   getPlayerStats,
@@ -38,18 +39,29 @@ import { useAuthRecoveryRefetch } from "@/hooks/use-auth-recovery-refetch";
 import { useClubSlug } from "@/hooks/use-club-slug";
 import { useVisibilityRefresh } from "@/hooks/use-visibility-refresh";
 import { subscribeToMatches } from "@/lib/realtime";
-import { getCurrentManilaMonth, isCurrentManilaMonth, type YearMonth } from "@/lib/month";
-import type { LeaderboardRow, LeaderboardMonth } from "@/types/leaderboard";
+import {
+  getCurrentManilaMonth,
+  getCurrentManilaYear,
+  isCurrentManilaMonth,
+  msUntilNextManilaYear,
+  type YearMonth,
+} from "@/lib/month";
+import type {
+  AnnualLeaderboardRow,
+  AnnualLeaderboardEmptyReason,
+  LeaderboardRow,
+  LeaderboardMonth,
+} from "@/types/leaderboard";
 
 // ── Constants ─────────────────────────────────────────────────
 
 export const MIN_SESSION_GP = 1;
 export const MIN_MONTH_GP = 8;
-export const MIN_ALLTIME_GP = 10;
+const YEAR_ROLLOVER_MAX_DELAY_MS = 24 * 60 * 60 * 1000;
 
 // ── Types ────────────────────────────────────────────────────
 
-export type ScopeTab = "session" | "monthly" | "alltime";
+export type ScopeTab = "session" | "monthly" | "annual";
 
 /** Session metadata used by the picker when sessionId is null */
 export type LeaderboardSessionOption = {
@@ -81,7 +93,7 @@ export interface UseLeaderboardResult {
   // Board data
   sessionRows: LeaderboardRow[];
   monthlyRows: LeaderboardRow[];
-  alltimeRows: LeaderboardRow[];
+  annualRows: AnnualLeaderboardRow[];
 
   // Monthly scope: selected month + the months offered by the picker
   activeMonth: YearMonth;
@@ -89,10 +101,17 @@ export interface UseLeaderboardResult {
   /** Call when the user picks a month from the picker */
   handleMonthPick: (m: LeaderboardMonth) => void;
 
+  // Annual scope: selected Manila year + selectable years (newest first)
+  annualYear: number;
+  availableYears: number[];
+  followsCurrentYear: boolean;
+  handleYearPick: (year: number) => void;
+  annualEmptyReason: AnnualLeaderboardEmptyReason | null;
+
   // Loading / error
   sessionLoading: boolean;
   monthlyLoading: boolean;
-  alltimeLoading: boolean;
+  annualLoading: boolean;
   error: string | null;
 
   /**
@@ -112,7 +131,7 @@ export interface UseLeaderboardResult {
   // Derived — computed here so the component is pure layout
   activeRows: LeaderboardRow[];
   activeLoading: boolean;
-  minGP: number;
+  minGP: number | null;
   /** Current user's row in the qualified board (has real rank), or null */
   myRow: LeaderboardRow | null | undefined;
   handleRefresh: () => void;
@@ -125,8 +144,7 @@ export interface UseLeaderboardResult {
  *
  * Owns fetch, realtime subscription, flash detection, and all derived state so
  * LeaderboardPage stays a near-pure layout renderer. Switches between session-scoped
- * and all-time views via `scopeTab`. When `scopeTab` is "session" and no active
- * session is found, falls back gracefully to all-time stats.
+ * and annual-year views via `scopeTab`.
  */
 export function useLeaderboard({
   initialSessionId,
@@ -138,18 +156,23 @@ export function useLeaderboard({
   // Active club slug when rendered under /c/[clubSlug]/… ; null on the global
   // /leaderboard (→ all-clubs = today's behavior). Session board is club-implicit.
   const clubSlug = useClubSlug();
-  const [scopeTab, setScopeTab] = useState<ScopeTab>(initialSessionId ? "session" : "monthly");
+  const [scopeTab, setScopeTabState] = useState<ScopeTab>(initialSessionId ? "session" : "monthly");
   const [activeSessionId, setActiveSessionId] = useState<string | null>(initialSessionId ?? null);
   const [activeSessionName, setActiveSessionName] = useState<string | undefined>(
     initialSessionName
   );
   const [sessionRows, setSessionRows] = useState<LeaderboardRow[]>([]);
   const [monthlyRows, setMonthlyRows] = useState<LeaderboardRow[]>([]);
-  const [alltimeRows, setAlltimeRows] = useState<LeaderboardRow[]>([]);
+  const [annualRows, setAnnualRows] = useState<AnnualLeaderboardRow[]>([]);
+  const [annualYear, setAnnualYear] = useState<number>(() => getCurrentManilaYear());
+  const [availableYears, setAvailableYears] = useState<number[]>([]);
+  const [followsCurrentYear, setFollowsCurrentYear] = useState(true);
+  const [annualEmptyReason, setAnnualEmptyReason] = useState<AnnualLeaderboardEmptyReason | null>(
+    null
+  );
   const [sessionLoading, setSessionLoading] = useState(!!initialSessionId);
   const [monthlyLoading, setMonthlyLoading] = useState(false);
-  const [alltimeLoading, setAlltimeLoading] = useState(false);
-  const [alltimeFetched, setAlltimeFetched] = useState(false);
+  const [annualLoading, setAnnualLoading] = useState(false);
   // Monthly scope: default to the current Manila month (re-derived on mount so
   // it rolls over naturally). availableMonths populates the picker (lazy).
   const [activeMonth, setActiveMonth] = useState<YearMonth>(() => getCurrentManilaMonth());
@@ -166,7 +189,8 @@ export function useLeaderboard({
   // faster-returning later one. Critical when realtime triggers rapid refetches.
   const fetchSessionSeq = useRef(0);
   const fetchMonthlySeq = useRef(0);
-  const fetchAllTimeSeq = useRef(0);
+  const fetchAnnualSeq = useRef(0);
+  const fetchAnnualYearsSeq = useRef(0);
   const myStatsSeq = useRef(0);
 
   // Track previous row IDs to detect new entrants for flash effect.
@@ -213,23 +237,92 @@ export function useLeaderboard({
     [activeSessionId, flashNewEntrants]
   );
 
-  // ── Fetch: all-time leaderboard ───────────────────────────
-  const fetchAllTime = useCallback(
+  // ── Fetch: annual leaderboard ─────────────────────────────
+  const fetchAnnual = useCallback(
     async (background = false) => {
-      const seq = ++fetchAllTimeSeq.current;
-      if (!background) setAlltimeLoading(true);
+      const seq = ++fetchAnnualSeq.current;
+      if (!background) setAnnualLoading(true);
       setError(null);
-      const result = await getAllTimeLeaderboard(clubSlug);
-      if (seq !== fetchAllTimeSeq.current) return;
-      setAlltimeLoading(false);
-      setAlltimeFetched(true);
+      const result = await getYearLeaderboard(annualYear, clubSlug);
+      if (seq !== fetchAnnualSeq.current) return;
+      setAnnualLoading(false);
       if (result.success) {
-        setAlltimeRows(result.rows);
+        setAnnualRows(result.rows);
+        setAnnualEmptyReason(result.emptyReason);
       } else {
         setError(result.error);
       }
     },
-    [clubSlug]
+    [annualYear, clubSlug]
+  );
+
+  const fetchAnnualYears = useCallback(async () => {
+    const seq = ++fetchAnnualYearsSeq.current;
+    const result = await getLeaderboardYears(clubSlug);
+    if (seq !== fetchAnnualYearsSeq.current) return;
+    if (result.success) {
+      setAvailableYears(result.years);
+    } else {
+      // The board is still usable without the picker. Do not blank it for a
+      // secondary metadata read; log for diagnosis and keep the current-year tab.
+      console.warn("[useLeaderboard] years unavailable:", result.error);
+    }
+  }, [clubSlug]);
+
+  const checkYearRollover = useCallback((): boolean => {
+    const currentYear = getCurrentManilaYear();
+    if (currentYear === annualYear) return false;
+
+    void fetchAnnualYears();
+    if (!followsCurrentYear) return false;
+
+    // Invalidate any in-flight response from the old year, then let the
+    // annualYear-keyed effect fetch the new one.
+    fetchAnnualSeq.current += 1;
+    myStatsSeq.current += 1;
+    setAnnualYear(currentYear);
+    setAnnualRows([]);
+    setAnnualEmptyReason(null);
+    setAnnualLoading(true);
+    setMyStats(null);
+    setMyStatsLoading(false);
+    return true;
+  }, [annualYear, followsCurrentYear, fetchAnnualYears]);
+
+  const handleYearPick = useCallback(
+    (year: number) => {
+      const currentYear = getCurrentManilaYear();
+      if (!Number.isInteger(year) || year < 2000 || year > currentYear) return;
+      const follows = year === currentYear;
+      if (year === annualYear) {
+        setFollowsCurrentYear(follows);
+        return;
+      }
+
+      fetchAnnualSeq.current += 1;
+      myStatsSeq.current += 1;
+      setFollowsCurrentYear(follows);
+      setAnnualYear(year);
+      setAnnualRows([]);
+      setAnnualEmptyReason(null);
+      setAnnualLoading(true);
+      setMyStats(null);
+      setMyStatsLoading(false);
+    },
+    [annualYear]
+  );
+
+  const setScopeTab = useCallback(
+    (tab: ScopeTab) => {
+      if (tab === "annual" && scopeTab !== "annual" && !checkYearRollover()) {
+        // Avoid showing the previous empty state for a frame before the
+        // year-keyed fetch effect arms.
+        setAnnualLoading(true);
+        setAnnualEmptyReason(null);
+      }
+      setScopeTabState(tab);
+    },
+    [scopeTab, checkYearRollover]
   );
 
   // ── Fetch: monthly leaderboard ────────────────────────────
@@ -260,17 +353,50 @@ export function useLeaderboard({
     fetchSession();
   }, [fetchSession]);
 
-  // ── Lazy load all-time on first tab visit ─────────────────
+  // ── Load annual on tab visit + on year change ──────────────
   useEffect(() => {
-    if (scopeTab === "alltime" && !alltimeFetched && !alltimeLoading) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      fetchAllTime();
-    }
-  }, [scopeTab, alltimeFetched, alltimeLoading, fetchAllTime]);
+    if (scopeTab !== "annual") return;
+    // If the tab sat idle across New Year, switch the selected year first.
+    // State changes re-run this effect with the new annualYear.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (checkYearRollover()) return;
+    void fetchAnnual();
+  }, [scopeTab, checkYearRollover, fetchAnnual]);
+
+  useEffect(() => {
+    if (scopeTab !== "annual") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchAnnualYears();
+  }, [scopeTab, fetchAnnualYears]);
+
+  // Arm a lightweight rollover check for the next Manila Jan 1. The delay is
+  // capped at 24h so it cannot overflow setTimeout and a sleeping tab rechecks
+  // on its normal visibility refresh.
+  useEffect(() => {
+    if (scopeTab !== "annual") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const arm = () => {
+      if (cancelled) return;
+      const delay = Math.min(Math.max(msUntilNextManilaYear(), 250), YEAR_ROLLOVER_MAX_DELAY_MS);
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        checkYearRollover();
+        arm();
+      }, delay);
+    };
+
+    arm();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [scopeTab, checkYearRollover]);
 
   // ── Monthly: fetch board on tab visit + on month change ────
-  // Unlike all-time (fetch once), monthly must refetch when activeMonth changes,
-  // so this depends on fetchMonthly (which re-memoizes per month).
+  // Monthly refetches when activeMonth changes, so this depends on fetchMonthly
+  // (which re-memoizes per month).
   useEffect(() => {
     if (scopeTab !== "monthly") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -297,12 +423,10 @@ export function useLeaderboard({
   // commit, current before any handler/timer/effect calls fetchMyStats).
   const sessionRowsRef = useRef(sessionRows);
   const monthlyRowsRef = useRef(monthlyRows);
-  const alltimeRowsRef = useRef(alltimeRows);
   useEffect(() => {
     sessionRowsRef.current = sessionRows;
     monthlyRowsRef.current = monthlyRows;
-    alltimeRowsRef.current = alltimeRows;
-  }, [sessionRows, monthlyRows, alltimeRows]);
+  }, [sessionRows, monthlyRows]);
 
   // ── Fetch hero card stats ─────────────────────────────────
   // Extracted as a stable callback so the realtime subscription can
@@ -321,6 +445,14 @@ export function useLeaderboard({
         setMyStatsLoading(false);
         return;
       }
+      if (scopeTab === "annual") {
+        // No below-threshold state exists on the annual board: a player with a
+        // game is already "myRow", and a player without one has no stats to
+        // fetch. Never call the old all-time player lookup here.
+        setMyStats(null);
+        setMyStatsLoading(false);
+        return;
+      }
 
       // Perf (#4 — DB audit): the hero card renders `myRow ?? myStats`, where
       // myRow is the player's row from the already-fetched board (real rank).
@@ -330,12 +462,7 @@ export function useLeaderboard({
       // pluck one row is wasted work — it doubled the heaviest read per 15 s
       // tick. Reuse the board row and skip the RPC; only players ABSENT from the
       // board (0 games → below-threshold hero state) need the fallback lookup.
-      const boardRows =
-        scopeTab === "session"
-          ? sessionRowsRef.current
-          : scopeTab === "monthly"
-            ? monthlyRowsRef.current
-            : alltimeRowsRef.current;
+      const boardRows = scopeTab === "session" ? sessionRowsRef.current : monthlyRowsRef.current;
       const onBoard = boardRows.find((r) => r.player_id === currentUserId);
       if (onBoard) {
         setMyStatsLoading(false);
@@ -352,11 +479,7 @@ export function useLeaderboard({
               activeMonth.month,
               clubSlug
             )
-          : await getPlayerStats(
-              currentUserId,
-              scopeTab === "session" ? activeSessionId! : null,
-              clubSlug
-            );
+          : await getPlayerStats(currentUserId, activeSessionId!);
       // Stale-response guard: drop if a newer fetch (e.g. after a scope switch)
       // has started. Runs before loading/result so a late response can't clear a
       // loading flag or overwrite rows owned by the newer fetch.
@@ -383,9 +506,15 @@ export function useLeaderboard({
       setMyStatsLoading(false);
       return;
     }
+    if (scopeTab === "annual") {
+      myStatsSeq.current += 1;
+      setMyStats(null);
+      setMyStatsLoading(false);
+      return;
+    }
     setMyStats(null); // clear stale immediately while loading
     fetchMyStats();
-  }, [currentUserId, scopeTab, activeSessionId, fetchMyStats]);
+  }, [currentUserId, scopeTab, activeSessionId, annualYear, fetchMyStats]);
 
   // ── Realtime: refetch session board + hero stats on match changes ──
   // Ref-based callback (CLAUDE.md mandate) keeps the subscription
@@ -477,51 +606,55 @@ export function useLeaderboard({
     (background: boolean) => {
       if (scopeTab === "session" && activeSessionId) fetchSession(background);
       else if (scopeTab === "monthly") fetchMonthly(background);
-      else if (scopeTab === "alltime") fetchAllTime(background);
+      else if (scopeTab === "annual") fetchAnnual(background);
     },
-    [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAllTime]
+    [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAnnual]
   );
 
   const handleRefresh = useCallback(() => {
+    if (scopeTab === "annual" && checkYearRollover()) return;
     refreshActive(false);
-  }, [refreshActive]);
+  }, [scopeTab, checkYearRollover, refreshActive]);
+
+  const handleForegroundRefresh = useCallback(() => {
+    // If the year changed while this tab was asleep, checkYearRollover clears
+    // the stale board and updates the year. The yearly fetch effect then loads
+    // the new board; do not issue an extra fetch under the old year label.
+    if (scopeTab === "annual" && checkYearRollover()) return;
+    refreshActive(true);
+    fetchMyStatsRef.current(true);
+  }, [scopeTab, checkYearRollover, refreshActive]);
 
   // Re-fetch the active board + hero stats the instant the tab returns to the
   // foreground (phone unlock / tab restore). The realtime + 15 s poll above
   // only cover a live session / current month and never fire immediately on
-  // unlock; this covers every board (incl. all-time / past months) at once.
+  // unlock; this covers every board (incl. annual / past months) at once.
   // Each fetch is seq-guarded, so overlapping with the poll is safe.
   useVisibilityRefresh(() => {
-    refreshActive(true);
-    fetchMyStatsRef.current(true);
+    handleForegroundRefresh();
   });
 
   // Auth recovery → refetch the active board + hero card. The 15 s poll above
   // only covers a live session / current month; this reconverges every board
-  // (incl. all-time / past months) the moment a died-and-restored auth session
+  // (incl. annual / past months) the moment a died-and-restored auth session
   // comes back, instead of waiting for the next tab-refocus.
   const authRecoveryClient = useMemo(() => createBrowserSupabaseClient(), []);
   useAuthRecoveryRefetch(authRecoveryClient, () => {
-    refreshActive(true);
-    fetchMyStatsRef.current(true);
+    handleForegroundRefresh();
   });
 
   // ── Derived state ─────────────────────────────────────────
 
   const activeRows =
-    scopeTab === "session" ? sessionRows : scopeTab === "monthly" ? monthlyRows : alltimeRows;
+    scopeTab === "session" ? sessionRows : scopeTab === "monthly" ? monthlyRows : annualRows;
   const activeLoading =
     scopeTab === "session"
       ? sessionLoading
       : scopeTab === "monthly"
         ? monthlyLoading
-        : alltimeLoading;
+        : annualLoading;
   const minGP =
-    scopeTab === "session"
-      ? MIN_SESSION_GP
-      : scopeTab === "monthly"
-        ? MIN_MONTH_GP
-        : MIN_ALLTIME_GP;
+    scopeTab === "session" ? MIN_SESSION_GP : scopeTab === "monthly" ? MIN_MONTH_GP : null;
   const myRow = currentUserId ? activeRows.find((r) => r.player_id === currentUserId) : null;
 
   return {
@@ -533,16 +666,21 @@ export function useLeaderboard({
     handleClearSession,
     sessionRows,
     monthlyRows,
-    alltimeRows,
+    annualRows,
     activeMonth,
     availableMonths,
     handleMonthPick,
+    annualYear,
+    availableYears,
+    followsCurrentYear,
+    handleYearPick,
+    annualEmptyReason,
     sessionLoading,
     monthlyLoading,
-    alltimeLoading,
+    annualLoading,
     error,
     flashedIds,
-    myStats,
+    myStats: scopeTab === "annual" ? null : myStats,
     myStatsLoading,
     activeRows,
     activeLoading,
