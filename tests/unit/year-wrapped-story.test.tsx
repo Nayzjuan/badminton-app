@@ -125,6 +125,8 @@ describe("Year Wrapped story copy and states", () => {
     expect(html).toContain("Iron Court");
     expect(html).toContain("Season mileage");
     expect(html).toContain("302 / 300+");
+    expect(html).toContain("95 losses");
+    expect(html).not.toContain("losss");
     expect(html).toContain("Night of the Year");
     expect(html).toContain("7–0 on 25 Jul. A perfect night.");
     expect(html).toContain("Longest Night");
