@@ -20,7 +20,7 @@
 ## 2027-01-01 — JVL identity merge
 
 - Production: `JV Laguer` play history merged into `JVL` via `merge_guest_play_into_profile`. JVL 2026 Wrapped is now 181 games; July 33, August 34; April and June still 0. Details: `docs/incidents/2027-01-01-jvl-laguer-merge.md`.
-- JVL already launched Wrapped, so the updated recap is the existing public share, not a new auto-launch. The leftover Laguer Google auth user was deleted so that Google account can be linked again. JVL is still the anonymous PIN account.
+- JVL's 2026 Wrapped launch record was cleared so his next signed-in full-page refresh opens the updated 181-game recap. The leftover Laguer Google auth user was deleted so that Google account can be linked again. JVL is still the anonymous PIN account.
 
 ## 2026-12-31 — Year Wrapped
 

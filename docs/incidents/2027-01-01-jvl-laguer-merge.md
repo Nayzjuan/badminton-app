@@ -8,4 +8,4 @@ The club asked to fold the `JV Laguer` profile into the surviving `JVL` profile,
 
 After the merge, JVL's 2026 Wrapped snapshot is 181 games, 124–57, 32 sessions, 7 active months. July is 33 and August is 34. April and June remain 0. `refresh_alltime_leaderboard` was run afterwards; the year board and all-time matview both show JVL at 181 and no Laguer row.
 
-JVL had already launched 2026 Wrapped, so the app will not auto-open it again. The updated recap is on the existing public share path `/c/chillax/wrapped/year/2026/13323c45-6579-4663-9695-fffb19e5e979`.
+JVL's 2026 launch record was then cleared so the next full-page refresh, while signed in as JVL on a normal app page, opens the updated recap. The public share path remains `/c/chillax/wrapped/year/2026/13323c45-6579-4663-9695-fffb19e5e979`.
