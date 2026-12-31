@@ -58,6 +58,7 @@ import type {
 export const MIN_SESSION_GP = 1;
 export const MIN_MONTH_GP = 8;
 const YEAR_ROLLOVER_MAX_DELAY_MS = 24 * 60 * 60 * 1000;
+const ANNUAL_ERROR_RETRY_MS = 30_000;
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -379,10 +380,16 @@ export function useLeaderboard({
 
     const arm = () => {
       if (cancelled) return;
-      const delay = Math.min(Math.max(msUntilNextManilaYear(), 250), YEAR_ROLLOVER_MAX_DELAY_MS);
+      const delay = error
+        ? ANNUAL_ERROR_RETRY_MS
+        : Math.min(Math.max(msUntilNextManilaYear(), 250), YEAR_ROLLOVER_MAX_DELAY_MS);
       timer = setTimeout(() => {
         if (cancelled) return;
-        checkYearRollover();
+        const rolledOver = checkYearRollover();
+        // A rollover fetch can beat the server's Manila midnight, or fail
+        // transiently. Retry in the background instead of waiting for the user
+        // to leave and re-enter the tab.
+        if (!rolledOver && error) void fetchAnnual(true);
         arm();
       }, delay);
     };
@@ -392,7 +399,7 @@ export function useLeaderboard({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [scopeTab, checkYearRollover]);
+  }, [scopeTab, checkYearRollover, error, fetchAnnual]);
 
   // ── Monthly: fetch board on tab visit + on month change ────
   // Monthly refetches when activeMonth changes, so this depends on fetchMonthly
@@ -606,9 +613,15 @@ export function useLeaderboard({
     (background: boolean) => {
       if (scopeTab === "session" && activeSessionId) fetchSession(background);
       else if (scopeTab === "monthly") fetchMonthly(background);
-      else if (scopeTab === "annual") fetchAnnual(background);
+      else if (scopeTab === "annual") {
+        fetchAnnual(background);
+        // The selected year can stay current while the year set changes
+        // (signing in, joining a club, or a past season gaining data). The
+        // ordinary refresh and foreground paths must update the picker too.
+        void fetchAnnualYears();
+      }
     },
-    [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAnnual]
+    [scopeTab, activeSessionId, fetchSession, fetchMonthly, fetchAnnual, fetchAnnualYears]
   );
 
   const handleRefresh = useCallback(() => {

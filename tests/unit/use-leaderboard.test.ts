@@ -1087,4 +1087,112 @@ describe("useLeaderboard — Unit Suite", () => {
 
     unmount();
   });
+
+  it("LB-ANNUAL-5: annual manual and visibility refreshes refresh the year list", async () => {
+    const currentYear = getCurrentManilaYear();
+    const pastYear = currentYear - 1;
+    const olderYear = currentYear - 2;
+    mockGetLeaderboardYears
+      .mockResolvedValueOnce({ success: true, years: [currentYear] })
+      .mockResolvedValueOnce({ success: true, years: [currentYear, pastYear] })
+      .mockResolvedValueOnce({ success: true, years: [currentYear, pastYear, olderYear] });
+    mockGetYearLeaderboard.mockResolvedValue({
+      success: true,
+      rows: [],
+      emptyReason: "no_data",
+    });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await waitFor(() => expect(result.current.availableYears).toEqual([currentYear]));
+
+    await act(async () => {
+      result.current.handleRefresh();
+    });
+    await waitFor(() =>
+      expect(result.current.availableYears).toEqual([currentYear, pastYear])
+    );
+
+    setVisibilityState("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(result.current.availableYears).toEqual([currentYear, pastYear, olderYear])
+    );
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-6: retries an annual board that failed during the New Year rollover", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+
+    const row2026 = {
+      ...myRow,
+      player_id: "player-2026",
+      score: 10,
+      score_mode: "wins",
+      raw_win_pct: 66.7,
+    };
+    const row2027 = {
+      ...myRow,
+      player_id: "player-2027",
+      score: 1,
+      score_mode: "wins",
+      raw_win_pct: 100,
+    };
+    let calls2027 = 0;
+    mockGetYearLeaderboard.mockImplementation(async (year: number) => {
+      if (year === 2026) return { success: true, rows: [row2026], emptyReason: null };
+      if (year === 2027) {
+        calls2027 += 1;
+        return calls2027 === 1
+          ? { success: false, error: "Invalid leaderboard year." }
+          : { success: true, rows: [row2027], emptyReason: null };
+      }
+      return { success: true, rows: [], emptyReason: "no_data" };
+    });
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [2026] });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2026);
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2027);
+    expect(result.current.annualRows).toHaveLength(0);
+    expect(result.current.error).toBe("Invalid leaderboard year.");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await flush();
+    expect(calls2027).toBe(2);
+    expect(result.current.error).toBeNull();
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2027");
+
+    unmount();
+  });
 });
