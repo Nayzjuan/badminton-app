@@ -172,6 +172,10 @@ describe("Year Wrapped honor display helpers", () => {
     ).toBe("July. 80.5% across 1 game.");
     expect(plural(1, "game")).toBe("game");
     expect(plural(2, "game")).toBe("games");
+    expect(plural(1, "match")).toBe("match");
+    expect(plural(0, "match")).toBe("matches");
+    expect(plural(2, "match")).toBe("matches");
+    expect(plural(2, "loss")).toBe("losses");
   });
 
   it("sorts honors in canonical family order regardless of stored order", () => {

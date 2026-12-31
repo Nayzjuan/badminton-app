@@ -17,6 +17,10 @@
 
 ---
 
+## 2027-01-01 — Year Wrapped MATCHS typo
+
+- Greeting + share copy used `plural(n, "match")`, which became `matchs` and CSS uppercased it to MATCHS. `plural()` now maps match→matches and loss→losses.
+
 ## 2027-01-01 — Year Wrapped resend (recap card)
 
 - Cleared 2026 CHILLAX `year_wrapped_views` for everyone who had already launched: Miggy, Stelle, Rage, JVL, Jackie B. Left `E2E_OrganizerBot` so E2E is not interrupted. Snapshots and the publication were not touched. Next signed-in full-page refresh on a gated route relaunches Wrapped with the recap share card.
