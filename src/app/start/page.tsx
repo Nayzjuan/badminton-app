@@ -3,9 +3,10 @@
 // ============================================================
 // Login forms, OAuth callbacks, QR/invite/co-organizer finalizers, and the
 // authenticated home page all land here with the destination in `next`.
-// This page is a redirector only. It is the single place where the one-time
-// Year Wrapped gate runs after login/QR, instead of a shared layout that
-// would also re-run on router.refresh() during a live session.
+// This page is a redirector only. It is the entry-point gate after login/QR;
+// a root client component separately runs the read gate on full document
+// mounts (not on router.refresh()) so an active in-app tab can also surface
+// Wrapped without being interrupted by in-app refreshes.
 // ============================================================
 
 import { redirect } from "next/navigation";

@@ -19,8 +19,8 @@
 
 ## 2026-12-31 — Year Wrapped
 
-- Annual Wrapped implemented. Prod migrations 20261231000000–0004 applied; stamps in APP_MANIFEST §3.7.4. Chillax 2026 release set for 2027-01-01 00:00 +08; unreleased, 0 stats.
-- Launch writes are service-role only; the server action resolves the caller id. Tests: 2,836 unit (1 skipped), 6 real-DB; schema-parity green.
+- Annual Wrapped live: 2026 release switched on 2026-12-31 (partial year; run compute_year_wrapped after final matches). Prod migrations 0000–0004; stamps in APP_MANIFEST §3.7.4.
+- Launch writes service-role only; full-document refresh gate on authenticated pages; login/join unchanged. Tests: 2,844 unit (1 skipped), schema-parity green.
 
 ## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
 

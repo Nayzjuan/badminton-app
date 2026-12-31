@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SerwistRegister } from "@/components/serwist-register";
 import { PwaNavBar } from "@/components/pwa-nav-bar";
 import { VercelAnalytics } from "@/components/analytics/vercel-analytics";
+import { YearWrappedRefreshGate } from "@/components/year-wrapped/year-wrapped-refresh-gate";
 import "./globals.css";
 import "../components/year-wrapped/year-wrapped.css";
 
@@ -118,6 +119,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             escape hatch if a bad SW ships to production.
         */}
         <SerwistRegister />
+        <YearWrappedRefreshGate />
         <VercelAnalytics
           enabled={
             process.env.VERCEL_ENV === "production" &&

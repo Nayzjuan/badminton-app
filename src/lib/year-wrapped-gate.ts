@@ -3,11 +3,12 @@ import "server-only";
 // ============================================================
 // Year Wrapped entry gate — server-only
 // ============================================================
-// Called only from real entry surfaces (/start, /play, club lobby). It reads
-// the gate through an authenticated SECURITY DEFINER RPC; shared layouts are
-// deliberately not wired, because router.refresh() re-renders them and must
-// not interrupt a live session. The claim is written later by a client-mount
-// server action, never by this read or a prefetch.
+// Called from entry surfaces (/start, /play, club lobby) and from the root
+// full-page-load refresh gate. This function is never called from a server
+// layout, because router.refresh() re-renders those and must not interrupt a
+// live session; the root client gate invokes it only when a fresh document
+// mounts. The claim is written later by a client-mount server action, never by
+// this read or a prefetch.
 // ============================================================
 
 import { cookies } from "next/headers";
