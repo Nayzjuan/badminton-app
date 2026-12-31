@@ -13,8 +13,8 @@
 // the caller's own clubs.
 //
 // NOTE ON LOGGED-OUT VISITORS: this page renders for them, but as
-// of 20260722010001 the All-Time board is authenticated-only —
-// getAllTimeLeaderboard returns zero rows without a session, and
+// of 20260722010001 the annual board is authenticated-only —
+// getYearLeaderboard returns an explicit unauthenticated result without a session, and
 // the Monthly board's invoker-rights RPCs already return nothing
 // under anon RLS. The single logged-out leaderboard surface that
 // still shows data is the share link, /leaderboard/[sessionId].

@@ -3,7 +3,7 @@
 // ============================================================
 // LeaderboardPage — Layout shell for all leaderboard variants
 // ============================================================
-// All variants show the 3-way scope switcher (Session / Monthly / All-Time).
+// All variants show the 3-way scope switcher (Session / Monthly / annual year).
 // The `variant` prop only controls padding + centering:
 //
 //   player-panel    — embedded in player dashboard tab. Compact padding.
@@ -20,10 +20,11 @@
 
 import { RefreshCw, ChevronLeft, TriangleAlert } from "lucide-react";
 import { StadiumLeaderboard } from "./stadium-leaderboard";
+import { AnnualLeaderboard, AnnualLeaderboardSkeleton } from "./annual-leaderboard";
 import { LeaderboardHeroCard } from "./leaderboard-hero-card";
 import { useLeaderboard, type LeaderboardSessionOption } from "@/hooks/use-leaderboard";
 import { formatMonthLabel } from "@/lib/month";
-import type { LeaderboardVariant } from "@/types/leaderboard";
+import type { AnnualLeaderboardEmptyReason, LeaderboardVariant } from "@/types/leaderboard";
 
 // ── Props ─────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ export type { LeaderboardSessionOption } from "@/hooks/use-leaderboard";
 
 interface LeaderboardPageProps {
   /**
-   * Pre-selected session. Pass null (or omit) to start on the All-Time tab
+   * Pre-selected session. Pass null (or omit) to start on the Monthly tab
    * with a session picker on the "This Session" tab.
    */
   sessionId?: string | null;
@@ -47,6 +48,20 @@ interface LeaderboardPageProps {
   /** Currently logged-in user — null for unauthenticated public page. */
   currentUserId: string | null;
   variant?: LeaderboardVariant;
+}
+
+function annualEmptyMessage(reason: AnnualLeaderboardEmptyReason | null, year: number): string {
+  switch (reason) {
+    case "unauthenticated":
+      return `Sign in to see the ${year} leaderboard.`;
+    case "no_clubs":
+      return `Join a club to see its ${year} leaderboard.`;
+    case "unauthorized_club":
+      return "You do not have access to that club's leaderboard.";
+    case "no_data":
+    default:
+      return `No completed games in ${year} yet.`;
+  }
 }
 
 // ── Component ─────────────────────────────────────────────────
@@ -71,10 +86,15 @@ export function LeaderboardPage({
     activeMonth,
     availableMonths,
     handleMonthPick,
+    annualYear,
+    availableYears,
+    handleYearPick,
+    annualEmptyReason,
     error,
     myStats,
     myStatsLoading,
     activeRows,
+    annualRows,
     activeLoading,
     minGP,
     myRow,
@@ -85,26 +105,33 @@ export function LeaderboardPage({
     currentUserId,
   });
 
-  // The leaderboard scope tabs (Session / Monthly / All-Time) now show on every
-  // variant so Monthly + All-Time are reachable everywhere; the default tab is
-  // the live session in-session, else the current month (handled by the hook).
+  const annualLabel = String(annualYear);
+  // The leaderboard scope tabs now show on every variant. The annual tab is
+  // labeled with its selected Manila year, never "All-Time".
   const SCOPE_TABS = [
     { key: "session", label: "This Session" },
     { key: "monthly", label: "Monthly" },
-    { key: "alltime", label: "All-Time" },
+    { key: "annual", label: annualLabel },
   ] as const;
 
   const monthLabel = formatMonthLabel(activeMonth.year, activeMonth.month);
   const boardTitle =
-    scopeTab === "session" ? activeSessionName : scopeTab === "monthly" ? monthLabel : "All-Time";
+    scopeTab === "session" ? activeSessionName : scopeTab === "monthly" ? monthLabel : annualLabel;
   const scopeLabel =
-    scopeTab === "session" ? "Session" : scopeTab === "monthly" ? "Monthly" : "All-Time";
+    scopeTab === "session" ? "Session" : scopeTab === "monthly" ? "Monthly" : annualLabel;
   const emptyMsg =
-    scopeTab === "monthly"
-      ? `No ranked players this month yet — play ${minGP}+ games to appear.`
-      : minGP === 1
-        ? "No completed games in this session yet."
-        : `No players with ${minGP}+ games yet.`;
+    scopeTab === "annual"
+      ? annualEmptyMessage(annualEmptyReason, annualYear)
+      : scopeTab === "monthly"
+        ? `No ranked players this month yet — play ${minGP}+ games to appear.`
+        : minGP === 1
+          ? "No completed games in this session yet."
+          : `No players with ${minGP}+ games yet.`;
+  const canRefreshEmpty = scopeTab !== "annual" || annualEmptyReason === "no_data";
+  const hideHeroForAnnualAccess =
+    scopeTab === "annual" &&
+    (annualEmptyReason === "no_clubs" || annualEmptyReason === "unauthorized_club");
+  const yearOptions = [...new Set([annualYear, ...availableYears])].sort((a, b) => b - a);
 
   // Show session picker when on session tab but no session is selected.
   // Computed here (not in the hook) because it depends on the `sessions`
@@ -128,7 +155,7 @@ export function LeaderboardPage({
       {/* StadiumLeaderboard owns its own header + refresh button —
           no duplicate header needed here. */}
 
-      {/* ── Scope tab switcher: Session / Monthly / All-Time ── */}
+      {/* ── Scope tab switcher: Session / Monthly / selected year ── */}
       <div
         role="tablist"
         aria-label="Leaderboard scope"
@@ -200,6 +227,31 @@ export function LeaderboardPage({
           <p className="text-right text-xs font-semibold text-muted-foreground">{monthLabel}</p>
         ))}
 
+      {/* ── Year picker — Annual tab only ─────────────────────── */}
+      {scopeTab === "annual" && yearOptions.length > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <label
+            htmlFor="leaderboard-year"
+            className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground"
+          >
+            Season
+          </label>
+          <select
+            id="leaderboard-year"
+            value={annualYear}
+            onChange={(event) => handleYearPick(Number(event.target.value))}
+            className="min-h-10 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground
+                       transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {yearOptions.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* ── Error banner ───────────────────────────────────── */}
       {error && !activeLoading && (
         <div
@@ -266,59 +318,72 @@ export function LeaderboardPage({
       )}
 
       {/* ── Hero card — always visible for logged-in users ─────
-           Three states handled by LeaderboardHeroCard:
-             qualified       → rank + GP + W/L + win% + streak
-             below threshold → "Play N more games to appear"
-             zero games      → "You haven't played yet"
-           myRow  = user's row from qualified board (has real rank)
-           myStats = raw stats fetched without the MIN_GP filter
-           Prefer myRow so the real rank is always shown when
-           available; fall back to myStats for below-threshold.
+           Session and Monthly keep their below-threshold states. Annual has
+           no minimum-games state: the full board already contains every
+           player with a completed game.
       */}
-      {currentUserId && !showSessionPicker && (
+      {currentUserId && !showSessionPicker && !hideHeroForAnnualAccess && (
         <LeaderboardHeroCard
           row={myRow ?? myStats}
           totalPlayers={activeRows.length}
           scope={scopeTab}
           loading={activeLoading || myStatsLoading}
+          year={annualYear}
         />
       )}
 
       {/* ── Leaderboard — hidden during picker ─────────────── */}
       {!showSessionPicker &&
         (activeLoading && activeRows.length === 0 ? (
-          <div className="flex items-center justify-center py-16">
-            <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
-          </div>
+          scopeTab === "annual" ? (
+            <AnnualLeaderboardSkeleton year={annualYear} />
+          ) : (
+            <div className="flex items-center justify-center py-16">
+              <RefreshCw
+                className="h-5 w-5 animate-spin text-muted-foreground"
+                aria-hidden="true"
+              />
+            </div>
+          )
         ) : activeRows.length === 0 && !activeLoading ? (
           <div className="py-12 text-center">
             <p className="text-sm text-muted-foreground">{emptyMsg}</p>
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={activeLoading}
-              aria-label="Refresh leaderboard"
-              className="mt-5 inline-flex items-center gap-1.5 rounded-lg border border-border
-                         bg-card px-3 py-1.5 text-xs font-medium text-foreground
-                         hover:bg-muted transition-colors disabled:opacity-50
-                         disabled:cursor-not-allowed"
-            >
-              <RefreshCw
-                className={`h-3 w-3 ${activeLoading ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
+            {canRefreshEmpty && (
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={activeLoading}
+                aria-label="Refresh leaderboard"
+                className="mt-5 inline-flex items-center gap-1.5 rounded-lg border border-border
+                           bg-card px-3 py-1.5 text-xs font-medium text-foreground
+                           hover:bg-muted transition-colors disabled:opacity-50
+                           disabled:cursor-not-allowed"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${activeLoading ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                Refresh
+              </button>
+            )}
           </div>
+        ) : scopeTab === "annual" ? (
+          <AnnualLeaderboard
+            key={annualYear}
+            year={annualYear}
+            rows={annualRows}
+            currentUserId={currentUserId}
+            onRefresh={handleRefresh}
+          />
         ) : (
           <StadiumLeaderboard
             title={boardTitle}
             rows={activeRows}
             currentUserId={currentUserId}
             onRefresh={handleRefresh}
-            showMovement={scopeTab === "alltime"}
+            showMovement={false}
             scopeLabel={scopeLabel}
-            minGP={minGP}
+            minGP={minGP ?? undefined}
           />
         ))}
     </div>

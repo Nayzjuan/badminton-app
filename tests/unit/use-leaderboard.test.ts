@@ -20,7 +20,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
-import { useLeaderboard, MIN_SESSION_GP, MIN_ALLTIME_GP } from "@/hooks/use-leaderboard";
+import { useLeaderboard, MIN_SESSION_GP, MIN_MONTH_GP } from "@/hooks/use-leaderboard";
+import { getCurrentManilaYear } from "@/lib/month";
 import type { LeaderboardRow } from "@/types/leaderboard";
 import type { LeaderboardSessionOption } from "@/hooks/use-leaderboard";
 
@@ -57,7 +58,8 @@ const otherRow = makeRow({ player_id: "player-other", display_name: "Other", ran
 
 import {
   getSessionLeaderboard,
-  getAllTimeLeaderboard,
+  getYearLeaderboard,
+  getLeaderboardYears,
   getMonthlyLeaderboard,
   getLeaderboardMonths,
   getPlayerStats,
@@ -66,7 +68,8 @@ import {
 
 vi.mock("@/app/actions/leaderboard", () => ({
   getSessionLeaderboard: vi.fn(),
-  getAllTimeLeaderboard: vi.fn(),
+  getYearLeaderboard: vi.fn(),
+  getLeaderboardYears: vi.fn(),
   getMonthlyLeaderboard: vi.fn().mockResolvedValue({ success: true, rows: [] }),
   getLeaderboardMonths: vi.fn().mockResolvedValue({ success: true, months: [] }),
   getPlayerStats: vi.fn(),
@@ -117,7 +120,8 @@ vi.mock("next/navigation", () => ({
 // ── Helpers ───────────────────────────────────────────────────
 
 const mockGetSessionLeaderboard = getSessionLeaderboard as ReturnType<typeof vi.fn>;
-const mockGetAllTimeLeaderboard = getAllTimeLeaderboard as ReturnType<typeof vi.fn>;
+const mockGetYearLeaderboard = getYearLeaderboard as ReturnType<typeof vi.fn>;
+const mockGetLeaderboardYears = getLeaderboardYears as ReturnType<typeof vi.fn>;
 const mockGetMonthlyLeaderboard = getMonthlyLeaderboard as ReturnType<typeof vi.fn>;
 const mockGetLeaderboardMonths = getLeaderboardMonths as ReturnType<typeof vi.fn>;
 const mockGetPlayerStats = getPlayerStats as ReturnType<typeof vi.fn>;
@@ -125,7 +129,8 @@ const mockGetPlayerMonthlyStats = getPlayerMonthlyStats as ReturnType<typeof vi.
 
 function setupDefaultMocks(rows: LeaderboardRow[] = [myRow, otherRow]) {
   mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows });
-  mockGetAllTimeLeaderboard.mockResolvedValue({ success: true, rows: [] });
+  mockGetYearLeaderboard.mockResolvedValue({ success: true, rows: [], emptyReason: null });
+  mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [] });
   mockGetMonthlyLeaderboard.mockResolvedValue({ success: true, rows: [] });
   mockGetLeaderboardMonths.mockResolvedValue({ success: true, months: [] });
   mockGetPlayerStats.mockResolvedValue({ success: true, row: null });
@@ -254,7 +259,7 @@ describe("useLeaderboard — Unit Suite", () => {
 
   // ── LB-5 ──────────────────────────────────────────────────
   it("LB-5: handleSessionPick sets activeSessionId and activeSessionName", async () => {
-    // Start with no session selected (alltime scope by default)
+    // Start with no session selected (monthly scope by default)
     // The mock will resolve after pick so rows only arrive after the effect fires
     let resolveSession!: (v: unknown) => void;
     mockGetSessionLeaderboard.mockReturnValue(
@@ -364,11 +369,11 @@ describe("useLeaderboard — Unit Suite", () => {
   });
 
   // ── LB-new-1 ──────────────────────────────────────────────
-  it("LB-new-1: error state set when getAllTimeLeaderboard returns an error (line 180)", async () => {
-    // Switch to alltime tab and trigger an error from getAllTimeLeaderboard.
-    mockGetAllTimeLeaderboard.mockResolvedValue({
+  it("LB-new-1: error state set when getYearLeaderboard returns an error", async () => {
+    // Switch to the annual tab and trigger an error from getYearLeaderboard.
+    mockGetYearLeaderboard.mockResolvedValue({
       success: false,
-      error: "All-time fetch failed",
+      error: "Annual fetch failed",
     });
 
     const { result } = renderHook(() =>
@@ -379,20 +384,24 @@ describe("useLeaderboard — Unit Suite", () => {
       })
     );
 
-    // Switch to all-time tab to trigger the lazy fetch
+    // Switch to annual tab to trigger the year-keyed fetch
     await act(async () => {
-      result.current.setScopeTab("alltime");
+      result.current.setScopeTab("annual");
     });
 
-    await waitFor(() => expect(result.current.alltimeLoading).toBe(false));
+    await waitFor(() => expect(result.current.annualLoading).toBe(false));
 
-    expect(result.current.error).toBe("All-time fetch failed");
-    expect(result.current.alltimeRows).toHaveLength(0);
+    expect(result.current.error).toBe("Annual fetch failed");
+    expect(result.current.annualRows).toHaveLength(0);
   });
 
   // ── LB-new-2 ──────────────────────────────────────────────
-  it("LB-new-2: handleRefresh on alltime scope tab calls fetchAllTime (line 276)", async () => {
-    mockGetAllTimeLeaderboard.mockResolvedValue({ success: true, rows: [otherRow] });
+  it("LB-new-2: handleRefresh on annual scope tab calls fetchAnnual", async () => {
+    mockGetYearLeaderboard.mockResolvedValue({
+      success: true,
+      rows: [otherRow],
+      emptyReason: null,
+    });
 
     const { result } = renderHook(() =>
       useLeaderboard({
@@ -402,20 +411,20 @@ describe("useLeaderboard — Unit Suite", () => {
       })
     );
 
-    // Switch to all-time tab
+    // Switch to annual tab
     await act(async () => {
-      result.current.setScopeTab("alltime");
+      result.current.setScopeTab("annual");
     });
-    await waitFor(() => expect(result.current.alltimeLoading).toBe(false));
+    await waitFor(() => expect(result.current.annualLoading).toBe(false));
 
-    const callCountBefore = mockGetAllTimeLeaderboard.mock.calls.length;
+    const callCountBefore = mockGetYearLeaderboard.mock.calls.length;
 
     await act(async () => {
       result.current.handleRefresh();
     });
 
     await waitFor(() =>
-      expect(mockGetAllTimeLeaderboard.mock.calls.length).toBeGreaterThan(callCountBefore)
+      expect(mockGetYearLeaderboard.mock.calls.length).toBeGreaterThan(callCountBefore)
     );
   });
 
@@ -445,7 +454,7 @@ describe("useLeaderboard — Unit Suite", () => {
   });
 
   // ── LB-bonus: minGP constants ──────────────────────────────
-  it("minGP is MIN_SESSION_GP on session tab and MIN_ALLTIME_GP on alltime tab", async () => {
+  it("minGP is MIN_SESSION_GP on session, MIN_MONTH_GP on monthly, and no threshold on annual", async () => {
     const { result } = renderHook(() =>
       useLeaderboard({
         initialSessionId: SESSION_ID,
@@ -458,11 +467,17 @@ describe("useLeaderboard — Unit Suite", () => {
     expect(MIN_SESSION_GP).toBe(1);
 
     await act(async () => {
-      result.current.setScopeTab("alltime");
+      result.current.setScopeTab("monthly");
     });
 
-    expect(result.current.minGP).toBe(MIN_ALLTIME_GP);
-    expect(MIN_ALLTIME_GP).toBe(10);
+    expect(result.current.minGP).toBe(MIN_MONTH_GP);
+    expect(MIN_MONTH_GP).toBe(8);
+
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+
+    expect(result.current.minGP).toBeNull();
   });
 
   // ── LB-BG-1 ───────────────────────────────────────────────
@@ -496,16 +511,20 @@ describe("useLeaderboard — Unit Suite", () => {
     await flush();
     expect(result.current.monthlyLoading).toBe(false);
 
-    // Switching to all-time shows its lazy-loading state.
-    const alltimeDeferred = deferred<{ success: true; rows: LeaderboardRow[] }>();
-    mockGetAllTimeLeaderboard.mockReturnValueOnce(alltimeDeferred.promise);
+    // Switching to annual shows its year-keyed loading state.
+    const annualDeferred = deferred<{
+      success: true;
+      rows: LeaderboardRow[];
+      emptyReason: null;
+    }>();
+    mockGetYearLeaderboard.mockReturnValueOnce(annualDeferred.promise);
     await act(async () => {
-      result.current.setScopeTab("alltime");
+      result.current.setScopeTab("annual");
     });
-    expect(result.current.alltimeLoading).toBe(true);
-    alltimeDeferred.resolve({ success: true, rows: [myRow] });
+    expect(result.current.annualLoading).toBe(true);
+    annualDeferred.resolve({ success: true, rows: [myRow], emptyReason: null });
     await flush();
-    expect(result.current.alltimeLoading).toBe(false);
+    expect(result.current.annualLoading).toBe(false);
 
     unmount();
   });
@@ -754,19 +773,18 @@ describe("useLeaderboard — Unit Suite", () => {
     unmount();
   });
 
-  // ── LB-BG-6b ──────────────────────────────────────────────
-  it("LB-BG-6b: a stale fetchMyStats response is ignored when switching back to an on-board scope", async () => {
+  // ── LB-ANNUAL-1 ────────────────────────────────────────────
+  it("LB-ANNUAL-1: annual never uses getPlayerStats and drops a stale session hero lookup", async () => {
     vi.useFakeTimers();
     mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows: [otherRow] });
-    mockGetAllTimeLeaderboard.mockResolvedValue({ success: true, rows: [myRow] });
+    mockGetYearLeaderboard.mockResolvedValue({
+      success: true,
+      rows: [{ ...myRow, score: 3, score_mode: "wins", raw_win_pct: 60 }],
+      emptyReason: null,
+    });
 
-    const stale1 = deferred<{ success: true; row: LeaderboardRow }>();
-    const stale2 = deferred<{ success: true; row: LeaderboardRow }>();
-    const stale3 = deferred<{ success: true; row: LeaderboardRow }>();
-    mockGetPlayerStats
-      .mockReturnValueOnce(stale1.promise)
-      .mockReturnValueOnce(stale2.promise)
-      .mockReturnValueOnce(stale3.promise);
+    const staleStats = deferred<{ success: true; row: LeaderboardRow }>();
+    mockGetPlayerStats.mockReturnValueOnce(staleStats.promise);
 
     const { result, unmount } = renderHook(() =>
       useLeaderboard({
@@ -779,44 +797,28 @@ describe("useLeaderboard — Unit Suite", () => {
     expect(result.current.sessionLoading).toBe(false);
     expect(result.current.myStatsLoading).toBe(true);
 
-    // First visit to all-time: board includes the current user.
+    // Visit annual: the board includes the current user with score metadata,
+    // but the hook must not call the session-only getPlayerStats fallback.
     await act(async () => {
-      result.current.setScopeTab("alltime");
+      result.current.setScopeTab("annual");
     });
     await flush();
-    expect(result.current.alltimeRows).toEqual([myRow]);
-    expect(mockGetPlayerStats).toHaveBeenCalledTimes(2);
-
-    // Back to session, then to all-time again — the cached all-time board
-    // contains the user, so fetchMyStats takes the onBoard fast path.
-    await act(async () => {
-      result.current.setScopeTab("session");
+    expect(result.current.annualRows[0]).toMatchObject({
+      player_id: USER_ID,
+      score: 3,
+      score_mode: "wins",
     });
-    await flush();
-    expect(mockGetPlayerStats).toHaveBeenCalledTimes(3);
-
-    await act(async () => {
-      result.current.setScopeTab("alltime");
-    });
-    await flush();
-    expect(result.current.myStats).toEqual(myRow);
+    expect(mockGetPlayerStats).toHaveBeenCalledTimes(1);
+    expect(result.current.myStats).toBeNull();
     expect(result.current.myStatsLoading).toBe(false);
 
-    // All three in-flight fallback responses arrive late and must be ignored.
-    stale1.resolve({
+    // The late session lookup cannot repopulate the annual hero card.
+    staleStats.resolve({
       success: true,
-      row: makeRow({ player_id: USER_ID, display_name: "Stale 1", rank: 7 }),
-    });
-    stale2.resolve({
-      success: true,
-      row: makeRow({ player_id: USER_ID, display_name: "Stale 2", rank: 8 }),
-    });
-    stale3.resolve({
-      success: true,
-      row: makeRow({ player_id: USER_ID, display_name: "Stale 3", rank: 9 }),
+      row: makeRow({ player_id: USER_ID, display_name: "Stale", rank: 9 }),
     });
     await flush();
-    expect(result.current.myStats).toEqual(myRow);
+    expect(result.current.myStats).toBeNull();
     expect(result.current.myStatsLoading).toBe(false);
 
     unmount();
@@ -945,6 +947,311 @@ describe("useLeaderboard — Unit Suite", () => {
     await flush();
     expect(result.current.myStatsLoading).toBe(false);
     expect(result.current.myStats).toBeNull();
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-2: fetches the selected year, exposes the year list, and can pin a past year", async () => {
+    const currentYear = getCurrentManilaYear();
+    const pastYear = currentYear - 1;
+    const annualRow = { ...otherRow, score: 2, score_mode: "wins", raw_win_pct: 66.7 };
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [currentYear, pastYear] });
+    mockGetYearLeaderboard.mockImplementation(async (year: number) =>
+      year === pastYear
+        ? { success: true, rows: [annualRow], emptyReason: null }
+        : { success: true, rows: [], emptyReason: "no_data" }
+    );
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+
+    const initialYear = result.current.annualYear;
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await waitFor(() => expect(result.current.annualLoading).toBe(false));
+
+    expect(mockGetYearLeaderboard).toHaveBeenLastCalledWith(initialYear, null);
+    expect(result.current.availableYears).toEqual([currentYear, pastYear]);
+
+    await act(async () => {
+      result.current.handleYearPick(pastYear);
+    });
+    await waitFor(() => expect(result.current.annualLoading).toBe(false));
+
+    expect(result.current.annualYear).toBe(pastYear);
+    expect(result.current.followsCurrentYear).toBe(false);
+    expect(result.current.annualRows).toEqual([annualRow]);
+    expect(mockGetYearLeaderboard).toHaveBeenLastCalledWith(pastYear, null);
+
+    await act(async () => {
+      result.current.handleYearPick(1999);
+    });
+    expect(result.current.annualYear).toBe(pastYear);
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-3: rolls from 2026 to 2027 across the Manila New Year and clears old rows", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z")); // 23:59:59 in Manila
+
+    const row2026 = {
+      ...myRow,
+      player_id: "player-2026",
+      score: 10,
+      score_mode: "wins",
+      raw_win_pct: 66.7,
+    };
+    const row2027 = {
+      ...myRow,
+      player_id: "player-2027",
+      score: 1,
+      score_mode: "wins",
+      raw_win_pct: 100,
+    };
+    mockGetLeaderboardYears.mockImplementation(async () => ({
+      success: true,
+      years: [getCurrentManilaYear(), 2026],
+    }));
+    mockGetYearLeaderboard.mockImplementation(async (year: number) =>
+      year === 2027
+        ? { success: true, rows: [row2027], emptyReason: null }
+        : { success: true, rows: [row2026], emptyReason: null }
+    );
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2026);
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2026");
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z")); // 2027-01-01 00:00 Manila
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+
+    expect(result.current.annualYear).toBe(2027);
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2027");
+    expect(mockGetYearLeaderboard).toHaveBeenCalledWith(2027, null);
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-4: does not move a pinned past-year selection at the New Year", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [2026, 2025] });
+    mockGetYearLeaderboard.mockResolvedValue({ success: true, rows: [], emptyReason: "no_data" });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    await act(async () => {
+      result.current.handleYearPick(2025);
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2025);
+    expect(result.current.followsCurrentYear).toBe(false);
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+
+    expect(result.current.annualYear).toBe(2025);
+    expect(mockGetYearLeaderboard).not.toHaveBeenCalledWith(2027, null);
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-5: annual manual and visibility refreshes refresh the year list", async () => {
+    const currentYear = getCurrentManilaYear();
+    const pastYear = currentYear - 1;
+    const olderYear = currentYear - 2;
+    mockGetLeaderboardYears
+      .mockResolvedValueOnce({ success: true, years: [currentYear] })
+      .mockResolvedValueOnce({ success: true, years: [currentYear, pastYear] })
+      .mockResolvedValueOnce({ success: true, years: [currentYear, pastYear, olderYear] });
+    mockGetYearLeaderboard.mockResolvedValue({
+      success: true,
+      rows: [],
+      emptyReason: "no_data",
+    });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await waitFor(() => expect(result.current.availableYears).toEqual([currentYear]));
+
+    await act(async () => {
+      result.current.handleRefresh();
+    });
+    await waitFor(() => expect(result.current.availableYears).toEqual([currentYear, pastYear]));
+
+    setVisibilityState("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(result.current.availableYears).toEqual([currentYear, pastYear, olderYear])
+    );
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-6: retries an annual board that failed during the New Year rollover", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+
+    const row2026 = {
+      ...myRow,
+      player_id: "player-2026",
+      score: 10,
+      score_mode: "wins",
+      raw_win_pct: 66.7,
+    };
+    const row2027 = {
+      ...myRow,
+      player_id: "player-2027",
+      score: 1,
+      score_mode: "wins",
+      raw_win_pct: 100,
+    };
+    let calls2027 = 0;
+    mockGetYearLeaderboard.mockImplementation(async (year: number) => {
+      if (year === 2026) return { success: true, rows: [row2026], emptyReason: null };
+      if (year === 2027) {
+        calls2027 += 1;
+        return calls2027 === 1
+          ? { success: false, error: "Invalid leaderboard year." }
+          : { success: true, rows: [row2027], emptyReason: null };
+      }
+      return { success: true, rows: [], emptyReason: "no_data" };
+    });
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [2026] });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2026);
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2027);
+    expect(result.current.annualRows).toHaveLength(0);
+    expect(result.current.error).toBe("Invalid leaderboard year.");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await flush();
+    expect(calls2027).toBe(2);
+    expect(result.current.error).toBeNull();
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2027");
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-7: retries when the rollover fetch rejects instead of returning an error", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+
+    const row2026 = {
+      ...myRow,
+      player_id: "player-2026",
+      score: 10,
+      score_mode: "wins",
+      raw_win_pct: 66.7,
+    };
+    const row2027 = {
+      ...myRow,
+      player_id: "player-2027",
+      score: 1,
+      score_mode: "wins",
+      raw_win_pct: 100,
+    };
+    let calls2027 = 0;
+    mockGetYearLeaderboard.mockImplementation(async (year: number) => {
+      if (year === 2026) return { success: true, rows: [row2026], emptyReason: null };
+      if (year === 2027) {
+        calls2027 += 1;
+        if (calls2027 === 1) throw new Error("network");
+        return { success: true, rows: [row2027], emptyReason: null };
+      }
+      return { success: true, rows: [], emptyReason: "no_data" };
+    });
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [2026] });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2026);
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2027);
+    expect(result.current.error).toBe("network");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await flush();
+    expect(calls2027).toBe(2);
+    expect(result.current.error).toBeNull();
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2027");
 
     unmount();
   });

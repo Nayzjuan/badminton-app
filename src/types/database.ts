@@ -1237,6 +1237,28 @@ export type Database = {
           vip_theme: string | null;
         }[];
       };
+      // Annual leaderboard (migration 20261231000005). Live Manila-calendar-
+      // year aggregate over completed, non-hidden matches. Service-role-only;
+      // the server action authorizes and resolves p_club_ids before calling.
+      get_year_leaderboard: {
+        Args: { p_year: number; p_club_ids: string[] };
+        Returns: {
+          player_id: string;
+          display_name: string;
+          games_played: number;
+          wins: number;
+          losses: number;
+          points_for: number;
+          points_against: number;
+          point_diff: number;
+        }[];
+      };
+      // Years with completed matches in the caller's club scope, unioned with
+      // the current Manila year. Service-role-only like get_year_leaderboard.
+      get_leaderboard_years: {
+        Args: { p_club_ids: string[] };
+        Returns: { year: number }[];
+      };
       // Months selectable in the monthly picker — distinct Manila-months with
       // completed matches, plus the current month (always present), newest first.
       get_leaderboard_months: {

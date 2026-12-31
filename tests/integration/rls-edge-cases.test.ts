@@ -360,6 +360,25 @@ describe("RLS Edge Cases — Suite E", () => {
     );
     expect(board.data ?? []).toHaveLength(0);
 
+    // The annual RPCs are service-only too. A valid UUID is enough to prove
+    // the revoke: the permission check fails before the function body runs.
+    const annualBoard = await anon.rpc("get_year_leaderboard", {
+      p_year: 2026,
+      p_club_ids: [session.id],
+    });
+    expect(["42501", "PGRST202"], "get_year_leaderboard answered anon").toContain(
+      annualBoard.error?.code
+    );
+    expect(annualBoard.data ?? []).toHaveLength(0);
+
+    const annualYears = await anon.rpc("get_leaderboard_years", {
+      p_club_ids: [session.id],
+    });
+    expect(["42501", "PGRST202"], "get_leaderboard_years answered anon").toContain(
+      annualYears.error?.code
+    );
+    expect(annualYears.data ?? []).toHaveLength(0);
+
     // The browser-callable replacement is authenticated-only: anon must not
     // reach it either, even though it would gate itself if it did.
     const scoped = await anon.rpc("get_session_player_streaks", {

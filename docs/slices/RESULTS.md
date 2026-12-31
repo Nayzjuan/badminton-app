@@ -75,12 +75,12 @@ UI: `src/components/wrapped/*`. Routes: `/wrapped/[sessionId]/[playerId]` (publi
 | Board | Access | Source | Min GP |
 |---|---|---|---|
 | Session | Public per `sessionId` | RPC `get_session_leaderboard_public` | 1 |
-| All-time | Login + `getMyActiveClubIds` | `v_alltime_leaderboard_mat`; movement `get_alltime_snapshot_before` | 10 |
+| Annual | Login + `getMyActiveClubIds`; service-only RPC | `get_year_leaderboard(p_year, p_club_ids)`; `get_leaderboard_years(p_club_ids)` | none |
 | Monthly | Authenticated via invoker-rights RLS (no action-level auth gate) | `get_monthly_leaderboard` / `get_leaderboard_months`; optional `clubSlug` → `p_club_id` | 8 |
 
-Session and all-time boards merge streaks via `get_player_streaks`. Monthly does **not** — it sets `win_streak: 0` (the streak RPC is not month-scoped). Session streak failure degrades to 0; all-time streak failure fails the board; all-time snapshot failure only suppresses rank movement. All-time refresh is gated twice: a per-instance 30s pre-check in `shouldRefreshLeaderboard()` (`leaderboard-refresh.ts`) used by end-match, correction, and reconnect callers, and the authoritative global 30s + advisory-xact-lock gate inside `refresh_alltime_leaderboard()`. SQL callers (`fix_record_swap_player`, `compute_session_wrapped`) call the RPC directly and only hit the global gate.
+The annual board ranks with the pure `src/lib/annual-leaderboard.ts` module: under 100 games the score is wins; at 100+ it is exact `wins / games × 100`; ties use raw win percentage, point differential, points for, then name. It has no minimum-games filter, no confidence smoothing, and no lifetime streak or Δ. It reads a live Manila-year aggregate, so score corrections are reflected on the next fetch. Session and Monthly retain their existing confidence scoring and thresholds; Session merges streaks from `get_player_streaks`, Monthly sets `win_streak: 0`. The lifetime `v_alltime_leaderboard_mat` and its refresh gate remain for Wrapped awards, not for this board.
 
-Monthly club scope: `getMonthlyLeaderboard`, `getLeaderboardMonths`, and `getPlayerMonthlyStats` resolve `clubSlug` with `getClubBySlug`; a missing/unknown slug becomes `p_club_id = null`, which the RPC treats as all caller-visible clubs (RLS still applies). Unlike `getAllTimeLeaderboard`, the monthly path has no fail-closed check for an unknown slug.
+Monthly club scope: `getMonthlyLeaderboard`, `getLeaderboardMonths`, and `getPlayerMonthlyStats` resolve `clubSlug` with `getClubBySlug`; a missing/unknown slug becomes `p_club_id = null`, which the RPC treats as all caller-visible clubs (RLS still applies). Unlike `getYearLeaderboard`, the monthly path has no fail-closed check for an unknown slug.
 
 ---
 
@@ -95,7 +95,7 @@ Monthly club scope: `getMonthlyLeaderboard`, `getLeaderboardMonths`, and `getPla
 ```
 rg -l 'endMatchInternal|submitMatchScore|complete_match_with_score' src tests
 rg -l 'getWrappedData|compute_session_wrapped|session_wrapped_stats' src tests
-rg -l 'getSessionLeaderboard|getAllTimeLeaderboard|get_h2h_record' src tests
+rg -l 'getSessionLeaderboard|getYearLeaderboard|get_h2h_record' src tests
 ```
 
 **Tests:** `tests/integration/score-submission.test.ts`, `match-update.test.ts`, `fix-record-ledgers.test.ts`; `tests/unit/history-actions.test.ts`, `wrapped-actions.test.ts`, `leaderboard-refresh.test.ts`, `h2h-actions.test.ts`, `end-match-cas-code.test.ts`; e2e `scenario-d-session-wrapped-dismiss.spec.ts`, `scenario-n-leaderboard.spec.ts`, `scenario-g-h2h-records.spec.ts`.

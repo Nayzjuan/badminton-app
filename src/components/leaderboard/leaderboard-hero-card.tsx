@@ -20,12 +20,12 @@
 
 import { Trophy } from "lucide-react";
 import { VipTag } from "@/components/ui/vip-tag";
+import { annualScoreModeLabel, formatAnnualScore } from "@/lib/annual-leaderboard";
 import type { LeaderboardRow } from "@/types/leaderboard";
 
 // Minimum GP to appear on the board (matches server action constant)
 const MIN_SESSION_GP = 1;
 const MIN_MONTH_GP = 8;
-const MIN_ALLTIME_GP = 10;
 
 interface LeaderboardHeroCardProps {
   /** The logged-in player's enriched row, or null if not found */
@@ -33,7 +33,9 @@ interface LeaderboardHeroCardProps {
   /** Total qualified players (for "you're #N of M" display) */
   totalPlayers: number;
   /** Scope affects the minimum GP threshold and the zero-games copy */
-  scope: "session" | "monthly" | "alltime";
+  scope: "session" | "monthly" | "annual";
+  /** Selected Manila year for annual-scope copy. */
+  year?: number;
   /** True when data is still loading — show skeleton */
   loading?: boolean;
 }
@@ -48,16 +50,22 @@ export function LeaderboardHeroCard({
   row,
   totalPlayers,
   scope,
+  year,
   loading = false,
 }: LeaderboardHeroCardProps) {
-  const minGP =
-    scope === "session" ? MIN_SESSION_GP : scope === "monthly" ? MIN_MONTH_GP : MIN_ALLTIME_GP;
+  const minGP = scope === "session" ? MIN_SESSION_GP : scope === "monthly" ? MIN_MONTH_GP : null;
   const zeroGamesMsg =
     scope === "session"
       ? "You haven't played yet this session"
       : scope === "monthly"
         ? "You haven't played yet this month"
-        : "You haven't played any games yet";
+        : year
+          ? `You haven't completed a game in ${year} yet`
+          : "You haven't completed a game this season yet";
+  const zeroGamesSubtext =
+    scope === "annual"
+      ? `Complete a match to enter the ${year ?? "season"} leaderboard`
+      : "Complete a match to appear on the leaderboard";
 
   // ── Loading skeleton ────────────────────────────────────────
   if (loading) {
@@ -88,9 +96,7 @@ export function LeaderboardHeroCard({
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-amber-700 dark:text-amber-400">{zeroGamesMsg}</p>
-            <p className="text-xs text-muted-foreground">
-              Complete a match to appear on the leaderboard
-            </p>
+            <p className="text-xs text-muted-foreground">{zeroGamesSubtext}</p>
           </div>
           <span
             className="text-[10px] font-bold uppercase tracking-widest
@@ -104,7 +110,7 @@ export function LeaderboardHeroCard({
   }
 
   // ── Below threshold state ───────────────────────────────────
-  if (row.games_played < minGP) {
+  if (minGP !== null && row.games_played < minGP) {
     const gamesNeeded = minGP - row.games_played;
     return (
       <div
@@ -138,12 +144,19 @@ export function LeaderboardHeroCard({
   }
 
   // ── Qualified state — full stats ────────────────────────────
-  const streak = streakDisplay(row.win_streak);
+  const streak = scope === "annual" ? null : streakDisplay(row.win_streak);
+  const annualScore = scope === "annual" && row.score != null ? row.score : null;
+  const annualMode =
+    scope === "annual" && row.score_mode ? annualScoreModeLabel(row.score_mode) : null;
+  const ariaScore =
+    annualScore != null && annualMode
+      ? `, score ${formatAnnualScore(annualScore)} ${annualMode}`
+      : "";
 
   return (
     <div
       className={baseCard}
-      aria-label={`Your current rank: #${row.rank} of ${totalPlayers} players`}
+      aria-label={`Your current rank: #${row.rank} of ${totalPlayers} players${ariaScore}`}
     >
       <div className="flex items-center gap-3">
         {/* Rank number — visually large */}
@@ -176,9 +189,18 @@ export function LeaderboardHeroCard({
               <span className="text-red-500 dark:text-red-400">{row.losses}L</span>
             </span>
             <span className="text-border">·</span>
-            <span className="tabular-nums font-bold text-foreground">
-              {row.win_pct.toFixed(1)}%
-            </span>
+            {annualScore != null && annualMode ? (
+              <span className="tabular-nums font-bold text-foreground">
+                {formatAnnualScore(annualScore)}{" "}
+                <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-accent">
+                  {annualMode}
+                </span>
+              </span>
+            ) : (
+              <span className="tabular-nums font-bold text-foreground">
+                {row.win_pct.toFixed(1)}%
+              </span>
+            )}
           </div>
         </div>
 

@@ -32,6 +32,7 @@ import {
   getSandboxClubSlug,
 } from "../helpers/teardown";
 import { clubOrganizer, clubPlay } from "../../src/lib/club-paths";
+import { getCurrentManilaYear } from "../../src/lib/month";
 import {
   ensureOrganizerAccount,
   signInOrganizerBot,
@@ -93,6 +94,11 @@ test.describe("Leaderboard — [N-1] Player dashboard leaderboard tab", () => {
       const leaderboardTab = page.getByRole("tab", { name: /leaderboard/i });
       await expect(leaderboardTab).toBeVisible({ timeout: 10_000 });
       await leaderboardTab.click();
+
+      await expect(
+        page.getByRole("tab", { name: String(getCurrentManilaYear()), exact: true })
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole("tab", { name: /all-time/i })).toHaveCount(0);
 
       // After clicking, the leaderboard panel should mount.
       // Scope the assertion to the active tabpanel so the "Leaderboard" tab
@@ -248,6 +254,11 @@ test.describe("Leaderboard — [N-3] Data after completed match", () => {
       await page.getByRole("tab", { name: /leaderboard/i }).click();
       await page.waitForTimeout(3_000); // allow leaderboard refresh to land
 
+      await expect(
+        page.getByRole("tab", { name: String(getCurrentManilaYear()), exact: true })
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole("tab", { name: /all-time/i })).toHaveCount(0);
+
       const leaderPanel = page.locator('[id="tabpanel-leaderboard"]').first();
       await expect(leaderPanel).toBeVisible({ timeout: 10_000 });
 
@@ -372,6 +383,145 @@ test.describe("Leaderboard — [N-4] DB ordering correctness", () => {
 
     for (const p of [p1, p2, p3, p4, p5, p6]) {
       await db.auth.admin.deleteUser(p.id).catch(() => undefined);
+    }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// [N-5] Annual leaderboard — score, inclusivity, and VIP
+// ─────────────────────────────────────────────────────────────
+test.describe("Leaderboard — [N-5] annual scope", () => {
+  test("shows one-game winners and zero-win losers with score mode and no minimum", async ({
+    browser,
+  }) => {
+    const db = adminDb();
+    await softResetSandboxSession();
+
+    const runId = Date.now();
+    const tag = String(runId).slice(-6);
+    const makeBot = async (label: string) => {
+      const name = `E2E Annual ${label} ${tag}`;
+      const slug = name.toLowerCase().replace(/\s+/g, "-");
+      const { data: u, error } = await db.auth.admin.createUser({
+        email: `${slug}@playwright.local`,
+        email_confirm: true,
+        user_metadata: { display_name: name },
+      });
+      if (!u?.user) throw new Error(`[N-5] Could not create ${name}: ${error?.message ?? ""}`);
+      const { error: profileError } = await db.from("profiles").upsert(
+        {
+          id: u.user.id,
+          display_name: name,
+          skill_level: "intermediate",
+          pin: "1234",
+        },
+        { onConflict: "id" }
+      );
+      if (profileError) throw new Error(`[N-5] profile: ${profileError.message}`);
+      return { id: u.user.id, name };
+    };
+
+    const winner1 = await makeBot("Win1");
+    const winner2 = await makeBot("Win2");
+    const loser1 = await makeBot("Los1");
+    const loser2 = await makeBot("Los2");
+    let matchId: string | null = null;
+
+    try {
+      await db
+        .from("profiles")
+        .update({ vip_tag: "MVP", vip_theme: "cyber-neon" })
+        .eq("id", winner1.id);
+
+      const { data: match, error: matchError } = await db
+        .from("matches")
+        .insert({
+          session_id: SESSION_ID,
+          status: "completed",
+          is_mixed_level: false,
+          sort_order: 1,
+          team_a_score: 21,
+          team_b_score: 15,
+          started_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+          completed_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+          is_published: true,
+        })
+        .select("id")
+        .single();
+      if (matchError || !match) throw new Error(`[N-5] match: ${matchError?.message ?? ""}`);
+      matchId = match.id;
+
+      await db.from("match_players").insert([
+        { match_id: match.id, player_id: winner1.id, team: "a" as const },
+        { match_id: match.id, player_id: winner2.id, team: "a" as const },
+        { match_id: match.id, player_id: loser1.id, team: "b" as const },
+        { match_id: match.id, player_id: loser2.id, team: "b" as const },
+      ]);
+
+      const context = await browser.newContext({
+        storageState: ORGANIZER_STORAGE_STATE,
+        extraHTTPHeaders: BYPASS_HEADERS,
+      });
+      const page = await context.newPage();
+      try {
+        await page.goto(`${BASE_URL}${clubOrganizer(CLUB_SLUG, SESSION_ID)}`, {
+          waitUntil: "networkidle",
+        });
+        await page.waitForSelector('[id="tabpanel-courts"]', { timeout: 20_000 });
+        await page.getByRole("tab", { name: /leaderboard/i }).click();
+
+        const annualTab = page.getByRole("tab", {
+          name: String(getCurrentManilaYear()),
+          exact: true,
+        });
+        await expect(annualTab).toBeVisible({ timeout: 10_000 });
+        await annualTab.click();
+        await expect(page.getByRole("tab", { name: /all-time/i })).toHaveCount(0);
+
+        const leaderPanel = page.locator('[id="tabpanel-leaderboard"]').first();
+        await expect(leaderPanel.getByLabel("Find a player")).toBeVisible({ timeout: 15_000 });
+        await leaderPanel.getByLabel("Find a player").fill(`E2E Annual ${tag}`);
+
+        const tableRows = leaderPanel.locator("#annual-leaderboard-table tbody tr");
+        await expect(tableRows).toHaveCount(4);
+        await expect(
+          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
+            hasText: winner1.name,
+          })
+        ).toContainText("1.00");
+        await expect(
+          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
+            hasText: winner1.name,
+          })
+        ).toContainText(/wins/i);
+        await expect(
+          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
+            hasText: loser1.name,
+          })
+        ).toContainText("0.00");
+        await expect(
+          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
+            hasText: loser1.name,
+          })
+        ).toContainText(/wins/i);
+        await expect(
+          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
+            hasText: winner1.name,
+          })
+        ).toContainText("MVP");
+        await expect(leaderPanel.getByText("4 of", { exact: false })).toBeVisible();
+        await expect(leaderPanel).not.toContainText(/minimum games|play \d+ more games/i);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      if (matchId) {
+        await db.from("match_players").delete().eq("match_id", matchId);
+        await db.from("matches").delete().eq("id", matchId);
+      }
+      for (const player of [winner1, winner2, loser1, loser2]) {
+        await db.auth.admin.deleteUser(player.id).catch(() => undefined);
+      }
     }
   });
 });

@@ -17,7 +17,7 @@ import { RefreshCw, Zap } from "lucide-react";
 import type { LeaderboardRow } from "@/types/leaderboard";
 
 interface StadiumLeaderboardProps {
-  /** Small label above "LEADERBOARD" — session name, month ("June 2026"), or "All-Time". */
+  /** Small label above "LEADERBOARD" — session name or month ("June 2026"). */
   title?: string;
   /** @deprecated prefer `title`; kept for back-compat. `title` wins when both are set. */
   sessionName?: string;
@@ -26,12 +26,11 @@ interface StadiumLeaderboardProps {
   /** Optional refresh handler — when omitted, refresh button is hidden. */
   onRefresh?: () => void;
   /**
-   * Show the rank-movement (Δ) column. Default true (all-time). Pass false for
-   * the monthly board: every row has null movement, which would render a ✦ on
-   * every row ("everyone's new") — so the column is dropped entirely.
+   * Show the rank-movement (Δ) column. Session and monthly boards pass false:
+   * every row has null movement, which would render a ✦ on every row.
    */
   showMovement?: boolean;
-  /** Scope context shown opposite "Top 3" on the podium (e.g. "Monthly", "All-Time"). */
+  /** Scope context shown opposite "Top 3" on the podium (e.g. "Monthly"). */
   scopeLabel?: string;
   /** Minimum games to appear — rendered in the footer note. Omit to hide the "Min." part. */
   minGP?: number;
