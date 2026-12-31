@@ -1,6 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 vi.mock("@/utils/supabase/server", () => ({ createServerSupabaseClient: vi.fn() }));
+vi.mock("@/utils/supabase/service", () => ({ createServiceClient: vi.fn() }));
 vi.mock("@/lib/clubs", () => ({ getClubBySlug: vi.fn() }));
 vi.mock("@/lib/year-wrapped-data", () => ({ ensureYearWrappedData: vi.fn() }));
 vi.mock("@/lib/year-wrapped-gate", () => ({
@@ -11,6 +12,7 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createServiceClient } from "@/utils/supabase/service";
 import { getClubBySlug } from "@/lib/clubs";
 import { ensureYearWrappedData } from "@/lib/year-wrapped-data";
 import { prepareYearWrappedLaunch, setYearWrappedBypass } from "@/app/actions/year-wrapped";
@@ -78,9 +80,9 @@ function installClient(
         })),
       };
     }),
-    rpc: claim,
   };
   vi.mocked(createServerSupabaseClient).mockResolvedValue(supabase as never);
+  vi.mocked(createServiceClient).mockReturnValue({ rpc: claim } as never);
   return { claim };
 }
 
@@ -108,7 +110,9 @@ describe("prepareYearWrappedLaunch", () => {
     expect(claim).toHaveBeenCalledWith("claim_year_wrapped_launch", {
       p_club_id: "club-1",
       p_year: 2026,
+      p_player_id: UID,
     });
+    expect(createServiceClient).toHaveBeenCalled();
     expect(result).toEqual({ success: true, data: DATA, alreadyClaimed: false });
     expect(store.set).not.toHaveBeenCalled();
   });

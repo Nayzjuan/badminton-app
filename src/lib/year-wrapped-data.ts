@@ -3,9 +3,11 @@ import "server-only";
 // ============================================================
 // Year Wrapped — data mapping and reads
 // ============================================================
-// Self reads always go through the authenticated RPCs so RLS/definer
-// authorization remains the server's contract. Public share reads are the
-// existing Session-Wrapped-style service-role path and validate publication.
+// Gate/replay self reads always go through authenticated RPCs so RLS/definer
+// authorization remains the server's contract. Launch writes are service-role
+// RPCs called only by the authenticated launch server action, which passes the
+// resolved user id. Public share reads use the Session-Wrapped-style
+// service-role path and validate publication.
 // ============================================================
 
 import { getClubBySlug } from "@/lib/clubs";
@@ -19,7 +21,6 @@ import type {
 } from "@/lib/year-wrapped-types";
 import type { YearWrappedMonth, YearWrappedPerson } from "@/types/database";
 import { createServiceClient } from "@/utils/supabase/service";
-import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { isValidUUID } from "@/lib/validate";
 
 const HONOR_SLUGS = new Set<YearWrappedHonorSlug>([
@@ -122,10 +123,11 @@ export async function ensureYearWrappedData(
   playerId: string,
   playerName: string
 ): Promise<SelfResult> {
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.rpc("ensure_year_wrapped", {
+  const service = createServiceClient();
+  const { data, error } = await service.rpc("ensure_year_wrapped", {
     p_club_id: club.id,
     p_year: year,
+    p_player_id: playerId,
   });
 
   if (error) {

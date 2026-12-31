@@ -18,6 +18,7 @@
 
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createServiceClient } from "@/utils/supabase/service";
 import { getClubBySlug } from "@/lib/clubs";
 import { ensureYearWrappedData } from "@/lib/year-wrapped-data";
 import {
@@ -101,9 +102,13 @@ export async function prepareYearWrappedLaunch(input: {
       return fail(ensured.error);
     }
 
-    const { data: claimed, error: claimError } = await supabase.rpc("claim_year_wrapped_launch", {
+    // Launch writes are service-role RPCs; the only player id passed is the
+    // authenticated caller's.
+    const service = createServiceClient();
+    const { data: claimed, error: claimError } = await service.rpc("claim_year_wrapped_launch", {
       p_club_id: club.id,
       p_year: year,
+      p_player_id: user.id,
     });
     if (claimError) {
       return fail(
