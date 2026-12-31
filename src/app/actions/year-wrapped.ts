@@ -137,8 +137,9 @@ export async function prepareYearWrappedLaunch(input: {
 /**
  * Full-document-load check used by the root refresh gate. It only reads the
  * gate and returns the launch URL; the server action that ensures/claims runs
- * later from the launch screen. Returns null for entry/join/auth/Wrapped paths,
- * unauthenticated or incomplete profiles, and any lookup failure.
+ * later from the launch screen. Returns null for entry/join/auth/login/TV/
+ * sandbox/Wrapped/offline paths, unauthenticated or incomplete profiles, and
+ * any lookup failure.
  */
 export async function getYearWrappedRefreshRedirect(input: {
   next: string;

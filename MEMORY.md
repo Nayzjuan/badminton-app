@@ -20,7 +20,7 @@
 ## 2026-12-31 — Year Wrapped
 
 - Annual Wrapped live: 2026 release switched on 2026-12-31 (partial year; run compute_year_wrapped after final matches). Prod migrations 0000–0004; stamps in APP_MANIFEST §3.7.4.
-- Launch writes service-role only; full-document refresh gate on authenticated pages; login/join unchanged. Tests: 2,844 unit (1 skipped), schema-parity green.
+- Launch writes service-role only. Refresh gate skips TV, `/`, `/sandbox`, `/vip-preview`, `/clubs/new`; ignores a late launch URL after navigation.
 
 ## 2026-12-29 — onboarding recovery: invite/QR context, dead-link states, finalizer exits, joinability
 
