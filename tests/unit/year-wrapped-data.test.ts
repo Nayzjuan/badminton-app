@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getClubBySlug, createServiceClient } = vi.hoisted(() => ({
+const { getClubBySlug, getRequestUser, isClubMember, createServiceClient } = vi.hoisted(() => ({
   getClubBySlug: vi.fn(),
+  getRequestUser: vi.fn(),
+  isClubMember: vi.fn(),
   createServiceClient: vi.fn(),
 }));
 
-vi.mock("@/lib/clubs", () => ({ getClubBySlug }));
+vi.mock("@/lib/clubs", () => ({ getClubBySlug, getRequestUser, isClubMember }));
 vi.mock("@/utils/supabase/service", () => ({ createServiceClient }));
 
-import { getPublicYearWrappedData, mapYearWrappedStatsRow } from "@/lib/year-wrapped-data";
+import {
+  getPublicYearWrappedData,
+  mapYearWrappedStatsRow,
+  yearWrappedPublicExit,
+} from "@/lib/year-wrapped-data";
 import type { YearWrappedStats } from "@/types/database";
 
 const UID = "00000000-0000-4000-8000-00000000a001";
@@ -223,5 +229,55 @@ describe("getPublicYearWrappedData", () => {
     });
     expect(await getPublicYearWrappedData("chillax", 2026, UID)).toBeNull();
     expect(createServiceClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("yearWrappedPublicExit", () => {
+  const club = {
+    id: "club-1",
+    slug: "chillax",
+    name: "Chillax",
+    is_active: true,
+  };
+
+  beforeEach(() => {
+    getClubBySlug.mockReset();
+    getRequestUser.mockReset();
+    isClubMember.mockReset();
+    getClubBySlug.mockResolvedValue(club);
+  });
+
+  it("hides the leave control for a guest", async () => {
+    getRequestUser.mockResolvedValue(null);
+    expect(await yearWrappedPublicExit("chillax")).toBeNull();
+    expect(getClubBySlug).not.toHaveBeenCalled();
+    expect(isClubMember).not.toHaveBeenCalled();
+  });
+
+  it("hides the leave control for a signed-in non-member", async () => {
+    getRequestUser.mockResolvedValue({ id: UID });
+    isClubMember.mockResolvedValue(false);
+    expect(await yearWrappedPublicExit("chillax")).toBeNull();
+    expect(isClubMember).toHaveBeenCalledWith(UID, "club-1");
+  });
+
+  it("hides the leave control when the club is missing or inactive", async () => {
+    getRequestUser.mockResolvedValue({ id: UID });
+    getClubBySlug.mockResolvedValue(null);
+    expect(await yearWrappedPublicExit("chillax")).toBeNull();
+    expect(isClubMember).not.toHaveBeenCalled();
+
+    getClubBySlug.mockResolvedValue({ ...club, is_active: false });
+    expect(await yearWrappedPublicExit("chillax")).toBeNull();
+    expect(isClubMember).not.toHaveBeenCalled();
+  });
+
+  it("sends an active club member to the club lobby", async () => {
+    getRequestUser.mockResolvedValue({ id: UID });
+    isClubMember.mockResolvedValue(true);
+    expect(await yearWrappedPublicExit("chillax")).toEqual({
+      href: "/c/chillax",
+      label: "Back to club",
+    });
   });
 });

@@ -55,8 +55,8 @@ type StoryProps = {
   onShare: () => void;
   onDownload: () => void;
   onCopy: () => void;
-  onExit: () => void;
-  exitLabel: string;
+  onExit?: () => void;
+  exitLabel?: string;
 };
 
 function PeopleCards({
@@ -895,9 +895,11 @@ export function YearWrappedStory({
               Bigger year.
             </span>
           </div>
-          <button className="final-exit" type="button" onClick={onExit}>
-            {exitLabel}
-          </button>
+          {onExit && exitLabel && (
+            <button className="final-exit" type="button" onClick={onExit}>
+              {exitLabel}
+            </button>
+          )}
         </div>
       </section>
     </>

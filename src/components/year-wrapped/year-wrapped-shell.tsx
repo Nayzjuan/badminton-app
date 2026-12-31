@@ -73,9 +73,9 @@ export type YearWrappedShellProps = {
   autoStart?: boolean;
   /** public = the visitor opened a share link for another player's year. */
   viewerMode?: YearWrappedViewerMode;
-  /** Destination when the user leaves (validated on the server). */
-  exitHref: string;
-  exitLabel: string;
+  /** Destination when the user leaves (validated on the server). Omitted on public shares for guests. */
+  exitHref?: string;
+  exitLabel?: string;
 };
 
 export function YearWrappedShell({
@@ -87,6 +87,7 @@ export function YearWrappedShell({
 }: YearWrappedShellProps) {
   const router = useRouter();
   const isPublic = viewerMode === "public";
+  const canExit = Boolean(exitHref && exitLabel);
   const [phase, setPhase] = useState<IntroPhase>(() => (autoStart ? null : "greet"));
   const [leaving, setLeaving] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -341,7 +342,7 @@ export function YearWrappedShell({
   }, []);
 
   const goExit = useCallback(() => {
-    if (leaving) return;
+    if (leaving || !exitHref) return;
     router.replace(exitHref);
   }, [exitHref, leaving, router]);
 
@@ -354,7 +355,7 @@ export function YearWrappedShell({
     if (shareBusy) return;
     setShareBusy(true);
     try {
-      const outcome = await shareYearWrapped(data, { publicView: isPublic });
+      const outcome = await shareYearWrapped(data, { publicView: isPublic, url: shareUrl() });
       if (outcome === "downloaded") showToast("Card downloaded");
       else if (outcome === "error") showToast("Could not build the card. Try again.");
     } catch {
@@ -362,7 +363,7 @@ export function YearWrappedShell({
     } finally {
       setShareBusy(false);
     }
-  }, [data, isPublic, shareBusy, showToast]);
+  }, [data, isPublic, shareBusy, shareUrl, showToast]);
 
   const handleDownload = useCallback(async () => {
     if (shareBusy) return;
@@ -613,15 +614,17 @@ export function YearWrappedShell({
           >
             ↻
           </button>
-          <button
-            className="app-exit"
-            type="button"
-            aria-label={exitLabel}
-            title={exitLabel}
-            onClick={goExit}
-          >
-            ×
-          </button>
+          {canExit && (
+            <button
+              className="app-exit"
+              type="button"
+              aria-label={exitLabel}
+              title={exitLabel}
+              onClick={goExit}
+            >
+              ×
+            </button>
+          )}
         </header>
 
         <YearWrappedStory
@@ -633,8 +636,8 @@ export function YearWrappedShell({
           onShare={handleShare}
           onDownload={handleDownload}
           onCopy={handleCopy}
-          onExit={goExit}
-          exitLabel={exitLabel}
+          onExit={canExit ? goExit : undefined}
+          exitLabel={canExit ? exitLabel : undefined}
         />
 
         <nav className="chapter-nav" aria-label="Wrapped sections">

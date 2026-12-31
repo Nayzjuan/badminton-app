@@ -323,8 +323,8 @@ describe("Year Wrapped story copy and states", () => {
         data={makeData()}
         autoStart
         viewerMode="public"
-        exitHref="/"
-        exitLabel="Home"
+        exitHref="/c/chillax"
+        exitLabel="Back to club"
       />
     );
     expect(html).toMatch(/class="app-mark"[\s\S]*?Stelle[\s\S]*?2026 Wrapped/);
@@ -332,5 +332,18 @@ describe("Year Wrapped story copy and states", () => {
     expect(html).toContain("Top 2 partners");
     expect(html).not.toContain("Top 3 partners");
     expect(html).not.toContain("Your year is saved here");
+    expect(html).toContain("app-exit");
+    expect(html).toContain("Back to club");
+  });
+
+  it("hides in-app leave controls on a public share with no exit", () => {
+    const html = renderToStaticMarkup(
+      <YearWrappedShell data={makeData()} autoStart viewerMode="public" />
+    );
+    expect(html).toContain("Copy link");
+    expect(html).not.toContain("app-exit");
+    expect(html).not.toContain("final-exit");
+    expect(html).not.toContain("Open Badminton Queue");
+    expect(html).not.toContain("Back to club");
   });
 });
