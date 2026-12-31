@@ -152,7 +152,7 @@ describe("Year Wrapped share card model", () => {
 
   it("truncates fitted canvas text on grapheme boundaries", () => {
     const racket = "A".repeat(57) + "\u{1F3F8}B";
-    const fitted = fitShareCardText((text) => text.length * 12, racket, 80);
+    const fitted = fitShareCardText((text) => text.length * 12, racket, 708);
     expect(fitted.isWellFormed()).toBe(true);
     expect(fitted.endsWith("…")).toBe(true);
   });
