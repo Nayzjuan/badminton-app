@@ -10,8 +10,8 @@ import "server-only";
 // service-role path and validate publication.
 // ============================================================
 
-import { getClubBySlug } from "@/lib/clubs";
-import { clubYearWrappedPublic } from "@/lib/club-paths";
+import { getClubBySlug, getRequestUser, isClubMember } from "@/lib/clubs";
+import { clubBase, clubYearWrappedPublic } from "@/lib/club-paths";
 import type { YearWrappedStats as YearWrappedStatsRow } from "@/types/database";
 import type { Club } from "@/types/database";
 import type {
@@ -192,4 +192,22 @@ export async function getPublicYearWrappedData(
     playerId,
     playerName: profile.display_name,
   });
+}
+
+/**
+ * In-app leave target for a public share page. Guests and non-members get
+ * null so the recap cannot send them through login → /start → launch.
+ * Club members may continue to the club lobby.
+ */
+export async function yearWrappedPublicExit(
+  clubSlug: string
+): Promise<{ href: string; label: string } | null> {
+  const user = await getRequestUser();
+  if (!user) return null;
+
+  const club = await getClubBySlug(clubSlug);
+  if (!club || !club.is_active) return null;
+  if (!(await isClubMember(user.id, club.id))) return null;
+
+  return { href: clubBase(club.slug), label: "Back to club" };
 }

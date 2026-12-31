@@ -47,15 +47,18 @@ export function shareCardFootLine(data: YearWrappedData): string {
   return `${data.stats.sessions} ${plural(data.stats.sessions, "session")} · ${data.stats.activeMonths} ${plural(data.stats.activeMonths, "month")}`.toUpperCase();
 }
 
-export function shareTextFor(data: YearWrappedData, opts?: { publicView?: boolean }): string {
-  if (opts?.publicView) {
-    return data.stats.games > 0
+export function shareTextFor(
+  data: YearWrappedData,
+  opts?: { publicView?: boolean; url?: string }
+): string {
+  const line = opts?.publicView
+    ? data.stats.games > 0
       ? `${data.playerName} played ${data.stats.games} ${plural(data.stats.games, "game")} in ${data.year}. 🏸`
-      : `${data.playerName}’s ${data.year} Year Wrapped. 🏸`;
-  }
-  return data.stats.games > 0
-    ? `I played ${data.stats.games} ${plural(data.stats.games, "game")} in ${data.year}. 🏸`
-    : `Here's my ${data.year} Year Wrapped. 🏸`;
+      : `${data.playerName}’s ${data.year} Year Wrapped. 🏸`
+    : data.stats.games > 0
+      ? `I played ${data.stats.games} ${plural(data.stats.games, "game")} in ${data.year}. 🏸`
+      : `Here's my ${data.year} Year Wrapped. 🏸`;
+  return opts?.url ? `${line}\n${opts.url}` : line;
 }
 
 function canvasFonts(): { display: string; mono: string } {
@@ -202,7 +205,7 @@ export async function downloadYearCard(data: YearWrappedData): Promise<ShareOutc
 
 export async function shareYearWrapped(
   data: YearWrappedData,
-  opts?: { publicView?: boolean }
+  opts?: { publicView?: boolean; url?: string }
 ): Promise<ShareOutcome> {
   const blob = await makeShareCardBlob(data);
   if (!blob) return "error";
@@ -219,6 +222,8 @@ export async function shareYearWrapped(
     const file = new File([blob], filename, { type: "image/png" });
     if (navigator.canShare({ files: [file] })) {
       try {
+        // URL lives in `text` only. Passing it again as `url` duplicates the
+        // link in targets that concatenate both fields.
         await navigator.share({ title, text, files: [file] });
         return "shared";
       } catch (err) {
