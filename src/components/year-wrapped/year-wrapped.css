@@ -1136,15 +1136,16 @@
 }
 .yw-root .share-card {
   position: relative;
-  width: min(310px, 100%);
-  aspect-ratio: 4/5;
-  border-radius: 22px;
+  width: min(372px, 100%);
+  min-height: 468px;
+  height: auto;
+  border-radius: 24px;
   overflow: hidden;
   border: 1px solid rgba(245, 165, 36, 0.38);
   background:
     radial-gradient(ellipse 110% 70% at 85% 0%, rgba(245, 165, 36, 0.24), transparent 58%),
     radial-gradient(ellipse 80% 65% at 12% 100%, rgba(245, 165, 36, 0.08), transparent 66%), #071222;
-  padding: 20px;
+  padding: 18px 20px 16px;
   display: flex;
   flex-direction: column;
   box-shadow:
@@ -1189,78 +1190,190 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   font: 600 8px/1 var(--mono);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: rgba(245, 240, 230, 0.68);
 }
+.yw-root .share-card-top span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .yw-root .share-card-top span:last-child {
+  flex: none;
   color: var(--amber);
 }
 .yw-root .share-card-mark {
-  margin-top: 20px;
+  margin: 8px 0 0;
   font: 700 8px/1 var(--mono);
   letter-spacing: 0.19em;
   color: var(--amber);
   text-transform: uppercase;
 }
+.yw-root .share-card-volume {
+  margin: 6px 0 0;
+  font: italic 900 22px/0.9 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.yw-root .share-card-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
 .yw-root .share-card-number {
-  font: italic 900 clamp(104px, 30vw, 132px)/0.72 var(--display);
+  font: italic 900 64px/0.78 var(--display);
   letter-spacing: -0.035em;
   color: var(--ink);
-  margin: 16px 0 0 -3px;
+  margin: 0 0 0 -2px;
 }
 .yw-root .share-card-games {
-  font: 700 9px/1 var(--mono);
-  letter-spacing: 0.2em;
+  font: 700 8px/1 var(--mono);
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--amber);
-  margin-top: 10px;
+  margin-top: 5px;
 }
-.yw-root .share-card-rail {
+.yw-root .share-card-hero-record {
+  text-align: right;
+  padding-bottom: 2px;
+}
+.yw-root .share-card-wl {
+  font: italic 900 28px/0.9 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.yw-root .share-card-pct {
+  margin-top: 4px;
+  font: 700 9px/1 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.yw-root .share-card-bars {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
+  gap: 3px;
+  height: 52px;
+  margin-top: 12px;
+}
+.yw-root .share-card-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
   gap: 4px;
-  margin-top: 17px;
 }
-.yw-root .share-card-rail span {
-  height: 2px;
-  background: rgba(245, 240, 230, 0.13);
-  border-radius: 2px;
+.yw-root .share-card-bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
 }
-.yw-root .share-card-rail span.on {
+.yw-root .share-card-bar i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: rgba(245, 240, 230, 0.14);
+}
+.yw-root .share-card-bar.is-on i {
   background: var(--amber);
 }
-.yw-root .share-card-record {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  font: 600 11px/1.2 var(--mono);
+.yw-root .share-card-bar.is-peak i {
+  background: var(--ink);
+}
+.yw-root .share-card-bar b {
+  font: 600 8px/1 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(245, 240, 230, 0.42);
+}
+.yw-root .share-card-bar.is-on b {
+  color: rgba(245, 240, 230, 0.7);
+}
+.yw-root .share-card-bar.is-peak b {
   color: var(--ink);
+}
+.yw-root .share-card-span {
+  margin: 8px 0 0;
+  font: 600 8px/1.3 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(245, 240, 230, 0.62);
+}
+.yw-root .share-card-rows {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.yw-root .share-card-rows div {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.yw-root .share-card-rows dt {
+  font: 700 8px/1.3 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+  padding-top: 3px;
+}
+.yw-root .share-card-rows dd {
+  margin: 0;
+  min-width: 0;
+}
+.yw-root .share-card-rows strong {
+  display: block;
+  font: italic 600 13px/1.15 var(--display);
   letter-spacing: 0.01em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.yw-root .share-card-record i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(245, 240, 230, 0.35);
+.yw-root .share-card-rows span {
+  display: block;
+  margin-top: 1px;
+  font: 500 8px/1.3 var(--mono);
+  letter-spacing: 0.03em;
+  color: rgba(245, 240, 230, 0.55);
 }
-.yw-root .share-card-foot {
-  margin-top: auto;
+.yw-root .share-card-honors {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid rgba(245, 240, 230, 0.1);
+  display: grid;
+  gap: 4px;
+}
+.yw-root .share-card-honors li {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: baseline;
   gap: 10px;
-  font: 600 8px/1.4 var(--mono);
-  letter-spacing: 0.04em;
-  color: rgba(245, 240, 230, 0.55);
-  text-transform: uppercase;
+  min-width: 0;
 }
-.yw-root .share-card-foot span:last-child {
-  color: var(--amber);
-  letter-spacing: 0.11em;
-  white-space: nowrap;
+.yw-root .share-card-honors b {
+  font: 700 8px/1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(245, 240, 230, 0.82);
+}
+.yw-root .share-card-honors span {
+  font: 500 8px/1.2 var(--mono);
+  letter-spacing: 0.02em;
+  color: rgba(245, 240, 230, 0.52);
+  text-align: right;
+  min-width: 0;
 }
 .yw-root .share-copy {
   text-align: center;
@@ -2551,13 +2664,18 @@
   font-size: 10px;
   letter-spacing: 0.15em;
 }
-.yw-root .share-card-record {
-  font-size: 12px;
-}
-.yw-root .share-card-foot {
+.yw-root .share-card-pct {
   font-size: 10px;
-  letter-spacing: 0.02em;
-  color: rgba(245, 240, 230, 0.72);
+  letter-spacing: 0.04em;
+}
+.yw-root .share-card-span,
+.yw-root .share-card-rows dt,
+.yw-root .share-card-honors b {
+  font-size: 9px;
+}
+.yw-root .share-card-rows span,
+.yw-root .share-card-honors span {
+  font-size: 9px;
 }
 .yw-root .share-copy {
   font-size: 13px;

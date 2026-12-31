@@ -17,6 +17,10 @@
 
 ---
 
+## 2027-01-01 — Year Wrapped recap share card
+
+- Closing share card (in-app + PNG) is a recap of every chapter via `buildShareCardModel`, not a clone of the opening games card. Busiest month, streak, top partner, top rival, and non-volume honors sit under games/record/season bars. PNG stays 4:5; in-app card can grow past that.
+
 ## 2027-01-01 — JVL identity merge
 
 - Production: `JV Laguer` play history merged into `JVL` via `merge_guest_play_into_profile`. JVL 2026 Wrapped is now 181 games; July 33, August 34; April and June still 0. Details: `docs/incidents/2027-01-01-jvl-laguer-merge.md`.
