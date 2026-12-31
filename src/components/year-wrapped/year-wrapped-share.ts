@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  buildHonorViews,
-  plural,
-  volumeTierForGames,
-  VOLUME_HONORS,
-} from "@/lib/year-wrapped-honors";
+import { plural } from "@/lib/year-wrapped-honors";
+import { buildShareCardModel, shareCardSessionsLine } from "@/lib/year-wrapped-share-card";
 import type { YearWrappedData } from "@/lib/year-wrapped-types";
 
 export type ShareOutcome = "shared" | "downloaded" | "cancelled" | "error";
@@ -36,15 +32,17 @@ function slugForFile(name: string): string {
   return safe || "player";
 }
 
-function volumeTitleFor(data: YearWrappedData): string {
-  const volume = buildHonorViews(data.honors).find((h) => h.slug === "volume");
-  if (volume) return volume.title;
-  if (data.stats.games === 0) return "";
-  return VOLUME_HONORS[volumeTierForGames(data.stats.games)].title;
+export function shareCardFootLine(data: YearWrappedData): string {
+  return shareCardSessionsLine(data).toUpperCase();
 }
 
-export function shareCardFootLine(data: YearWrappedData): string {
-  return `${data.stats.sessions} ${plural(data.stats.sessions, "session")} · ${data.stats.activeMonths} ${plural(data.stats.activeMonths, "month")}`.toUpperCase();
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let next = text;
+  while (next.length > 1 && ctx.measureText(`${next}…`).width > maxWidth) {
+    next = next.slice(0, -1);
+  }
+  return `${next}…`;
 }
 
 export function shareTextFor(
@@ -88,10 +86,14 @@ export async function makeShareCardBlob(data: YearWrappedData): Promise<Blob | n
   if (!ctx) return null;
 
   const pad = 72;
-  const name = data.playerName.toUpperCase();
-  const volumeTitle = volumeTitleFor(data);
+  const inner = w - pad * 2;
+  const card = buildShareCardModel(data);
+  const name = card.playerName.toUpperCase();
   const { display, mono } = canvasFonts();
   const nameSize = Math.max(22, Math.min(34, 34 * (12 / Math.max(12, name.length))));
+  const labelX = pad;
+  const valueX = pad + 176;
+  const valueMax = inner - 176;
 
   roundedRectPath(ctx, 4, 4, w - 8, h - 8, 64);
   ctx.save();
@@ -125,52 +127,115 @@ export async function makeShareCardBlob(data: YearWrappedData): Promise<Blob | n
   ctx.textAlign = "left";
   ctx.font = `600 ${nameSize}px ${mono}`;
   ctx.fillStyle = "rgba(245,240,230,.86)";
-  ctx.fillText(name, pad, 122);
+  ctx.fillText(fitText(ctx, name, inner - 140), pad, 108);
   ctx.textAlign = "right";
   ctx.font = `600 34px ${mono}`;
   ctx.fillStyle = "#f5a524";
-  ctx.fillText(String(data.year), w - pad, 122);
+  ctx.fillText(String(card.year), w - pad, 108);
   ctx.textAlign = "left";
 
-  ctx.font = `700 30px ${mono}`;
+  ctx.font = `700 22px ${mono}`;
   ctx.fillStyle = "#f5a524";
-  ctx.fillText("YEAR WRAPPED", pad, 196);
+  ctx.fillText("YEAR WRAPPED", pad, 158);
 
-  const gamesSize = data.stats.games >= 1000 ? 300 : 410;
-  ctx.font = `italic 900 ${gamesSize}px ${display}`;
+  ctx.font = `italic 900 64px ${display}`;
   ctx.fillStyle = "#f5f0e6";
-  ctx.fillText(String(data.stats.games), 56, 590);
+  ctx.fillText(fitText(ctx, card.volumeTitle.toUpperCase(), inner), pad, 230);
 
-  ctx.font = `700 34px ${mono}`;
+  const gamesSize = card.games >= 1000 ? 118 : 148;
+  ctx.font = `italic 900 ${gamesSize}px ${display}`;
+  ctx.fillText(String(card.games), pad - 6, 372);
+
+  ctx.font = `700 20px ${mono}`;
   ctx.fillStyle = "#f5a524";
-  ctx.fillText("GAMES PLAYED", pad, 660);
+  ctx.fillText(card.gamesLabel.toUpperCase(), pad, 412);
 
-  const activeMonthSet = new Set(
-    data.monthly.filter((m) => m.games > 0).map((m) => Number(m.month))
-  );
-  for (let i = 0; i < 12; i++) {
-    ctx.fillStyle = activeMonthSet.has(i + 1) ? "#f5a524" : "rgba(245,240,230,.15)";
-    ctx.fillRect(pad + i * 60, 712, 46, 4);
+  ctx.textAlign = "right";
+  ctx.font = `italic 900 64px ${display}`;
+  ctx.fillStyle = "#f5f0e6";
+  ctx.fillText(card.record, w - pad, 352);
+  ctx.font = `700 22px ${mono}`;
+  ctx.fillStyle = "#f5a524";
+  ctx.fillText(card.winPct, w - pad, 392);
+  ctx.textAlign = "left";
+
+  const barTop = 448;
+  const barMax = 92;
+  const barGap = 14;
+  const barWidth = (inner - barGap * 11) / 12;
+  for (const month of card.months) {
+    const x = pad + (month.month - 1) * (barWidth + barGap);
+    const barH = month.games > 0 ? Math.max(10, month.height * barMax) : 4;
+    ctx.fillStyle = month.peak ? "#f5f0e6" : month.games > 0 ? "#f5a524" : "rgba(245,240,230,.16)";
+    ctx.fillRect(x, barTop + (barMax - barH), barWidth, barH);
+    ctx.font = `600 16px ${mono}`;
+    ctx.fillStyle = "rgba(245,240,230,.42)";
+    ctx.textAlign = "center";
+    ctx.fillText(month.letter, x + barWidth / 2, barTop + barMax + 24);
+  }
+  ctx.textAlign = "left";
+
+  ctx.font = `600 22px ${mono}`;
+  ctx.fillStyle = "rgba(245,240,230,.72)";
+  ctx.fillText(card.sessionsLine.toUpperCase(), pad, 596);
+
+  ctx.strokeStyle = "rgba(245,240,230,.12)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(pad, 628);
+  ctx.lineTo(w - pad, 628);
+  ctx.stroke();
+
+  let y = 678;
+  for (const row of card.rows) {
+    ctx.font = `700 18px ${mono}`;
+    ctx.fillStyle = "#f5a524";
+    ctx.fillText(row.label.toUpperCase(), labelX, y);
+    ctx.font = `italic 600 32px ${display}`;
+    ctx.fillStyle = "#f5f0e6";
+    ctx.fillText(fitText(ctx, row.value, valueMax), valueX, y);
+    if (row.sub) {
+      ctx.font = `500 20px ${mono}`;
+      ctx.fillStyle = "rgba(245,240,230,.55)";
+      ctx.fillText(fitText(ctx, row.sub, valueMax), valueX, y + 28);
+      y += 70;
+    } else {
+      y += 48;
+    }
   }
 
-  ctx.font = `600 34px ${mono}`;
-  ctx.fillStyle = "#f5f0e6";
-  const record = `${data.stats.wins}–${data.stats.losses}`;
-  ctx.fillText(record, pad, 820);
-  const recordWidth = ctx.measureText(record).width;
-  ctx.fillStyle = "rgba(245,240,230,.45)";
-  ctx.beginPath();
-  ctx.arc(pad + recordWidth + 28, 808, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#f5a524";
-  ctx.fillText(`${data.stats.winPct.toFixed(1)}%`, pad + recordWidth + 58, 820);
+  if (card.honors.length > 0) {
+    if (card.rows.length > 0) y += 8;
+    ctx.font = `700 18px ${mono}`;
+    ctx.fillStyle = "#f5a524";
+    ctx.fillText("HONORS", pad, y);
+    y += 40;
+    for (const honor of card.honors) {
+      if (y > 1228) break;
+      ctx.font = `700 20px ${mono}`;
+      ctx.fillStyle = "rgba(245,240,230,.86)";
+      ctx.fillText(honor.title.toUpperCase(), pad, y);
+      if (honor.detail) {
+        ctx.textAlign = "right";
+        ctx.font = `500 20px ${mono}`;
+        ctx.fillStyle = "rgba(245,240,230,.55)";
+        ctx.fillText(fitText(ctx, honor.detail, 360), w - pad, y);
+        ctx.textAlign = "left";
+      }
+      y += 36;
+    }
+  }
 
-  ctx.font = `600 26px ${mono}`;
-  ctx.fillStyle = "rgba(245,240,230,.74)";
-  ctx.fillText(shareCardFootLine(data), pad, 1248);
+  ctx.font = `600 20px ${mono}`;
+  ctx.fillStyle = "rgba(245,240,230,.5)";
+  ctx.fillText(
+    fitText(ctx, (card.clubName || "BADMINTON QUEUE").toUpperCase(), inner - 220),
+    pad,
+    1284
+  );
   ctx.textAlign = "right";
   ctx.fillStyle = "#f5a524";
-  ctx.fillText((volumeTitle || `${data.year} WRAPPED`).toUpperCase(), w - pad, 1248);
+  ctx.fillText(card.volumeTitle.toUpperCase(), w - pad, 1284);
   ctx.restore();
 
   ctx.strokeStyle = "rgba(245,165,36,.72)";

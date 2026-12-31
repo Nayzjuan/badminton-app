@@ -218,6 +218,34 @@ describe("Year Wrapped story copy and states", () => {
     expect(html).not.toContain("You basically moved in.");
     expect(html).not.toContain("Most games in the club");
     expect(html).toContain("0 sessions · 0 months");
+    expect(html).not.toContain(">Busiest<");
+    expect(html).not.toContain(">Partner<");
+    expect(html).not.toContain(">Rival<");
+  });
+
+  it("renders the share card as a recap of every chapter", () => {
+    const html = render(makeData());
+    expect(html).toContain("Year Wrapped");
+    expect(html).toContain("games played");
+    expect(html).toContain("207–95");
+    expect(html).toContain("68.5%");
+    expect(html).toContain("51 sessions · 9 months");
+    expect(html).toContain("Iron Court");
+    expect(html).toContain("Busiest");
+    expect(html).toContain("October · 55");
+    expect(html).toContain("13 wins");
+    expect(html).toContain("23 Jul → 6 Aug 2026");
+    expect(html).toContain("Frank");
+    expect(html).toContain("26 games · 18–8");
+    expect(html).toContain("Veejay Banda");
+    expect(html).toContain("56 games · 44–12");
+    expect(html).toContain("Night of the Year");
+    expect(html).toContain("7–0 · 25 Jul");
+    expect(html).toContain("Longest Night");
+    expect(html).toContain("Best Month");
+    expect(html).toContain("Closest Win");
+    expect(html).toContain("Biggest Blowout");
+    expect(html).not.toContain("share-card-rail");
   });
 
   it("uses singular units for a one-game, one-session year", () => {

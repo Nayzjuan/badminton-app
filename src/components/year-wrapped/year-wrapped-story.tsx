@@ -25,6 +25,7 @@ import type {
 } from "@/lib/year-wrapped-types";
 import type { YearWrappedPerson } from "@/types/database";
 import { HonorIcon } from "./year-wrapped-icons";
+import { YearWrappedShareCard } from "./year-wrapped-share-card";
 import { useCountUp } from "./use-count-up";
 
 const MONTH_SHORT = [
@@ -445,9 +446,6 @@ export function YearWrappedStory({
       </>
     );
 
-  const volumeTitle =
-    volumeHonor?.title ?? (stats.games > 0 ? `Season Starter` : `${year} Wrapped`);
-
   return (
     <>
       {/* 02 · THE NUMBER */}
@@ -821,37 +819,7 @@ export function YearWrappedStory({
           </h2>
 
           <div className="share-wrap">
-            <div className="share-card" data-reveal>
-              <div className="share-card-top">
-                <span>{data.playerName}</span>
-                <span>{year}</span>
-              </div>
-              <div className="share-card-mark">Year Wrapped</div>
-              <div className="share-card-number">{stats.games}</div>
-              <div className="share-card-games">games played</div>
-              <div className="share-card-rail" aria-hidden="true">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <span
-                    key={i}
-                    className={months.some((m) => m.month === i + 1 && m.games > 0) ? "on" : ""}
-                  />
-                ))}
-              </div>
-              <div className="share-card-record">
-                <span>
-                  {stats.wins}–{stats.losses}
-                </span>
-                <i />
-                <span>{formatPercent(stats.winPct)}</span>
-              </div>
-              <div className="share-card-foot">
-                <span>
-                  {stats.sessions} {plural(stats.sessions, "session")} · {stats.activeMonths}{" "}
-                  {plural(stats.activeMonths, "month")}
-                </span>
-                <span>{volumeTitle}</span>
-              </div>
-            </div>
+            <YearWrappedShareCard data={data} />
           </div>
 
           <p className="share-copy" data-reveal style={delay(220)}>
