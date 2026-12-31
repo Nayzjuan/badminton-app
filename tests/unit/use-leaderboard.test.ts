@@ -1117,9 +1117,7 @@ describe("useLeaderboard — Unit Suite", () => {
     await act(async () => {
       result.current.handleRefresh();
     });
-    await waitFor(() =>
-      expect(result.current.availableYears).toEqual([currentYear, pastYear])
-    );
+    await waitFor(() => expect(result.current.availableYears).toEqual([currentYear, pastYear]));
 
     setVisibilityState("visible");
     await act(async () => {
@@ -1184,6 +1182,68 @@ describe("useLeaderboard — Unit Suite", () => {
     expect(result.current.annualYear).toBe(2027);
     expect(result.current.annualRows).toHaveLength(0);
     expect(result.current.error).toBe("Invalid leaderboard year.");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await flush();
+    expect(calls2027).toBe(2);
+    expect(result.current.error).toBeNull();
+    expect(result.current.annualRows[0]?.player_id).toBe("player-2027");
+
+    unmount();
+  });
+
+  it("LB-ANNUAL-7: retries when the rollover fetch rejects instead of returning an error", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T15:59:59Z"));
+
+    const row2026 = {
+      ...myRow,
+      player_id: "player-2026",
+      score: 10,
+      score_mode: "wins",
+      raw_win_pct: 66.7,
+    };
+    const row2027 = {
+      ...myRow,
+      player_id: "player-2027",
+      score: 1,
+      score_mode: "wins",
+      raw_win_pct: 100,
+    };
+    let calls2027 = 0;
+    mockGetYearLeaderboard.mockImplementation(async (year: number) => {
+      if (year === 2026) return { success: true, rows: [row2026], emptyReason: null };
+      if (year === 2027) {
+        calls2027 += 1;
+        if (calls2027 === 1) throw new Error("network");
+        return { success: true, rows: [row2027], emptyReason: null };
+      }
+      return { success: true, rows: [], emptyReason: "no_data" };
+    });
+    mockGetLeaderboardYears.mockResolvedValue({ success: true, years: [2026] });
+
+    const { result, unmount } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: null,
+        initialSessionName: undefined,
+        currentUserId: USER_ID,
+      })
+    );
+    await act(async () => {
+      result.current.setScopeTab("annual");
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2026);
+
+    vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await flush();
+    expect(result.current.annualYear).toBe(2027);
+    expect(result.current.error).toBe("network");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);

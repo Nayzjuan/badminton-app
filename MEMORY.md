@@ -25,7 +25,7 @@
 ## 2026-12-31 — Annual leaderboard (branch, pending merge)
 
 - `feat/annual-leaderboard`: All-Time tab is now the selected Manila calendar year. Live service-only `get_year_leaderboard` / `get_leaderboard_years`; no minimum games; wins below 100 games, exact win % at 100+; ties raw %, differential, points for, name. `v_alltime_leaderboard_mat` is untouched and still feeds Wrapped awards.
-- Prod migration `20261231000005_annual_leaderboard` applied (stamp `20261231100921`); function ACLs, Manila boundaries, hidden-session exclusion and cross-club folding verified. **UNMERGED / NOT YET DEPLOYED** pending review.
+- Prod migration `20261231000005_annual_leaderboard` applied (stamp `20261231100921`); function ACLs, Manila boundaries, hidden-session exclusion and cross-club folding verified. **UNMERGED / NOT YET DEPLOYED**; independent review completed and all findings fixed.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
 

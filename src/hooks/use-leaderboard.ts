@@ -244,14 +244,22 @@ export function useLeaderboard({
       const seq = ++fetchAnnualSeq.current;
       if (!background) setAnnualLoading(true);
       setError(null);
-      const result = await getYearLeaderboard(annualYear, clubSlug);
-      if (seq !== fetchAnnualSeq.current) return;
-      setAnnualLoading(false);
-      if (result.success) {
-        setAnnualRows(result.rows);
-        setAnnualEmptyReason(result.emptyReason);
-      } else {
-        setError(result.error);
+      try {
+        const result = await getYearLeaderboard(annualYear, clubSlug);
+        if (seq !== fetchAnnualSeq.current) return;
+        setAnnualLoading(false);
+        if (result.success) {
+          setAnnualRows(result.rows);
+          setAnnualEmptyReason(result.emptyReason);
+        } else {
+          setError(result.error);
+        }
+      } catch (err) {
+        if (seq !== fetchAnnualSeq.current) return;
+        setAnnualLoading(false);
+        // A rejected server action (network drop, deploy 500) must enter the
+        // same error state as a returned failure so the retry timer arms.
+        setError(err instanceof Error ? err.message : "Unknown error");
       }
     },
     [annualYear, clubSlug]
@@ -259,14 +267,22 @@ export function useLeaderboard({
 
   const fetchAnnualYears = useCallback(async () => {
     const seq = ++fetchAnnualYearsSeq.current;
-    const result = await getLeaderboardYears(clubSlug);
-    if (seq !== fetchAnnualYearsSeq.current) return;
-    if (result.success) {
-      setAvailableYears(result.years);
-    } else {
-      // The board is still usable without the picker. Do not blank it for a
-      // secondary metadata read; log for diagnosis and keep the current-year tab.
-      console.warn("[useLeaderboard] years unavailable:", result.error);
+    try {
+      const result = await getLeaderboardYears(clubSlug);
+      if (seq !== fetchAnnualYearsSeq.current) return;
+      if (result.success) {
+        setAvailableYears(result.years);
+      } else {
+        // The board is still usable without the picker. Do not blank it for a
+        // secondary metadata read; log for diagnosis and keep the current-year tab.
+        console.warn("[useLeaderboard] years unavailable:", result.error);
+      }
+    } catch (err) {
+      if (seq !== fetchAnnualYearsSeq.current) return;
+      console.warn(
+        "[useLeaderboard] years unavailable:",
+        err instanceof Error ? err.message : "Unknown error"
+      );
     }
   }, [clubSlug]);
 
