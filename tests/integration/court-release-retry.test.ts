@@ -15,6 +15,8 @@
 //       court re-read fails
 // CR-11 a failed seated-match check after the free write puts the court
 //       back in_use when a match started in the gap
+// CR-12 the same occupancy restore runs when the free write's response
+//       is lost and the court already reads available
 // ============================================================
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -383,6 +385,59 @@ describe("court release retry", () => {
 
     expect(ended.success).toBe(true);
     expect(liveChecks).toBeGreaterThanOrEqual(2);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
+  });
+
+  it("CR-12: a lost free-write response still restores a match that started in the gap", async () => {
+    const s = await draftSession("off");
+    let liveChecks = 0;
+    let lost = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const liveMatchRead =
+        method === "GET" &&
+        url.includes("/rest/v1/matches") &&
+        url.includes("court_id=eq.") &&
+        url.includes("status=eq.in_progress");
+      if (liveMatchRead && liveChecks === 0) {
+        liveChecks++;
+        const res = await realFetch(input, init);
+        await s.db
+          .from("matches")
+          .update({ is_published: true })
+          .eq("session_id", s.sessionId)
+          .eq("status", "pending");
+        const next = await callNextMatch(s.sessionId, s.courtId);
+        expect(next.success).toBe(true);
+        return res;
+      }
+      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+        lost = true;
+        const res = await realFetch(input, init);
+        expect(res.ok).toBe(true);
+        return new Response(JSON.stringify({ message: "injected lost response" }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 4);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(lost).toBe(true);
     expect(await courtStatus(s.courtId)).toBe("in_use");
     const { data: live } = await s.db
       .from("matches")

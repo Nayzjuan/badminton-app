@@ -86,9 +86,17 @@ async function releaseCourtAfterMatch(
         );
         continue;
       }
-      // Already free, or closed by the organizer. Do not write again: a later
-      // `in_use` can be the next start.
-      if (court.status === "available" || court.status === "closed") return;
+      // Already free, or closed by the organizer. Do not free it again.
+      // If this release already saw the court in_use, an available read can
+      // mean our free write committed and the response was lost. A match
+      // may have started in that gap, so occupancy still has to be checked.
+      if (court.status === "closed") return;
+      if (court.status === "available") {
+        if (releaseVersion !== null) {
+          await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
+        }
+        return;
+      }
       if (releaseVersion === null) releaseVersion = court.status_version;
       else if (court.status_version !== releaseVersion) return;
 
@@ -131,7 +139,11 @@ async function releaseCourtAfterMatch(
         .eq("session_id", sessionId)
         .maybeSingle();
       if (!readErr && row) {
-        if (row.status === "available" || row.status === "closed") return;
+        if (row.status === "closed") return;
+        if (row.status === "available") {
+          await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
+          return;
+        }
         if (row.status_version !== releaseVersion) return;
       }
       if (!error) continue;
