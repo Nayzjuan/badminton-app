@@ -140,8 +140,47 @@ describe("court release retry", () => {
     const next = await callNextMatch(s.sessionId, s.courtId);
     await flushAfterCallbacks();
     expect(next.success).toBe(false);
-    expect(next.message).toMatch(/marked in use but has no match/i);
+    expect(next.message).toMatch(/marked in use but has no match yet/i);
+    expect(next.message).toMatch(/close and reopen/i);
     expect(await courtStatus(s.courtId)).toBe("in_use");
+  });
+
+  it("CR-5: a successful release is not repeated after the next match has started", async () => {
+    const s = await draftSession("on");
+    let released = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await realFetch(input, init);
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (!released && method === "PATCH" && url.includes("/rest/v1/courts") && res.ok) {
+        released = true;
+        // The next match starts in the gap after the court is freed.
+        await s.db
+          .from("matches")
+          .update({ is_published: true })
+          .eq("session_id", s.sessionId)
+          .eq("status", "pending");
+        const next = await callNextMatch(s.sessionId, s.courtId);
+        expect(next.success).toBe(true);
+      }
+      return res;
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 11);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(released).toBe(true);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
   });
 
   it("CR-4: with the rematch flag off, Call Next still starts on a stuck court", async () => {

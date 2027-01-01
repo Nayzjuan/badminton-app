@@ -524,7 +524,7 @@ async function runScenario(cfg: SimConfig, seed: number): Promise<any> {
           await registerStart(court.id);
         } else if (
           /not available|marked in use/i.test(res.message ?? "") ||
-          !/no on-deck|no match|waiting|not enough|paused|auto-matchmaking|draft|review/i.test(
+          !/no on-deck|no match|no legal match|waiting|not enough|paused|auto-matchmaking|draft|review/i.test(
             res.message ?? ""
           )
         ) {
@@ -716,6 +716,7 @@ async function runScenario(cfg: SimConfig, seed: number): Promise<any> {
       label: cfg.label,
       players: cfg.players,
       courts: cfg.courts,
+      courtIds: courts.map((c) => c.id),
       autoPublish,
       publishDelayMin: cfg.publishDelayMin,
       rematchDefer: cfg.rematchDefer,
@@ -857,6 +858,7 @@ describe("matchmaking simulations — opt-in, real DB, 240-minute sessions", () 
     const stalled = results.flatMap((r) => {
       if (r.failed) return [];
       const byCourt = new Map<string, number[]>();
+      for (const courtId of r.courtIds ?? []) byCourt.set(courtId, []);
       for (const m of r.playedMatches ?? []) {
         const list = byCourt.get(m.courtId) ?? [];
         list.push(m.startMin);

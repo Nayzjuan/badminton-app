@@ -250,18 +250,20 @@ export async function callNextMatch(
         .eq("session_id", sessionId)
         .maybeSingle();
       if (stuck?.status === "in_use") {
-        const { data: live } = await service
+        const { data: live, error: liveErr } = await service
           .from("matches")
           .select("id")
           .eq("session_id", sessionId)
           .eq("court_id", courtId)
           .eq("status", "in_progress")
           .limit(1);
-        if ((live ?? []).length === 0) {
+        // A failed read is not "no match". The same empty-looking court is
+        // also a start that has claimed it and not yet written the match.
+        if (!liveErr && (live ?? []).length === 0) {
           return {
             success: false,
             message:
-              "That court is marked in use but has no match. Close and reopen the court, then call next.",
+              "That court is marked in use but has no match yet. Wait a moment and call next again. If this keeps happening, close and reopen the court.",
           };
         }
       }

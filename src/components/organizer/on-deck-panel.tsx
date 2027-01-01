@@ -697,7 +697,9 @@ function OnDeckPanelInner({
     !autoPublishIsOn &&
     waiting >= PLAYERS_PER_MATCH &&
     (draftCapBlocked || totalCapBlocked);
-  const totalLimited = !draftCapBlocked && totalCapBlocked;
+  // Publishing drafts does not reduce total pending, so when the total budget
+  // is full the notice must say that even if the draft cap is also full.
+  const totalLimited = totalCapBlocked;
 
   // Stable identity for SortableContext — recreated only when the match
   // set changes, not on every loading-state update inside the component.

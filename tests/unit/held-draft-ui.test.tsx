@@ -401,4 +401,15 @@ describe("OnDeckPanel — MATCHMAKING_DRAFT_TOTAL_CAP notice", () => {
     expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
     expect(screen.getByText(/1\/1 draft slots filled/)).toBeInTheDocument();
   });
+
+  it("UI-DTC-6: when the draft cap and the total budget are both full, the notice names the total budget", () => {
+    renderPanel([makeMatch({ id: "d1" }), makeMatch({ id: "d2" }), makeMatch({ id: "d3" })], {
+      draftTotalCapEnabled: true,
+    });
+
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 pending matches filled/)).toBeInTheDocument();
+    expect(screen.queryByText(/draft slots filled/)).toBeNull();
+    expect(screen.getByRole("button", { name: /publish all draft matches/i })).toBeInTheDocument();
+  });
 });

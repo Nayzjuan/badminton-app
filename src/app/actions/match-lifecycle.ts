@@ -63,22 +63,49 @@ async function releaseCourtAfterMatch(
 ): Promise<void> {
   for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
     try {
+      // Never free a court that already has a live match, and never write a
+      // second time after a successful release. A later read of `in_use` can
+      // mean Call Next has claimed the court or started the next match.
+      const { data: live, error: liveErr } = await db
+        .from("matches")
+        .select("id")
+        .eq("session_id", sessionId)
+        .eq("court_id", courtId)
+        .eq("status", "in_progress")
+        .limit(1);
+      if (liveErr) {
+        console.error(
+          `[${label}] court release stopped: live-match check failed:`,
+          liveErr.message
+        );
+        return;
+      }
+      if ((live ?? []).length > 0) return;
       const { error } = await db
         .from("courts")
         .update({ status: "available" as const })
         .eq("id", courtId)
         .eq("session_id", sessionId);
-      const { data: row, error: readErr } = await db
-        .from("courts")
-        .select("status")
-        .eq("id", courtId)
-        .eq("session_id", sessionId)
-        .maybeSingle();
-      if (!readErr && row?.status === "available") return;
-      if (!error && !readErr && row?.status === "closed") return;
+      if (!error) {
+        const { data: seated, error: seatedErr } = await db
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("court_id", courtId)
+          .eq("status", "in_progress")
+          .limit(1);
+        if (!seatedErr && (seated ?? []).length > 0) {
+          await db
+            .from("courts")
+            .update({ status: "in_use" as const })
+            .eq("id", courtId)
+            .eq("session_id", sessionId);
+        }
+        return;
+      }
       console.error(
         `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
-        error?.message ?? readErr?.message ?? `court status is ${row?.status ?? "unreadable"}`
+        error.message
       );
     } catch (err) {
       console.error(
