@@ -35,6 +35,7 @@ import { clubOrganizer, clubPlay } from "../../src/lib/club-paths";
 import { getCurrentManilaYear } from "../../src/lib/month";
 import {
   ensureOrganizerAccount,
+  getOrganizerUserId,
   signInOrganizerBot,
   ORGANIZER_STORAGE_STATE,
 } from "../fixtures/auth";
@@ -397,8 +398,16 @@ test.describe("Leaderboard — [N-5] annual scope", () => {
     const db = adminDb();
     await softResetSandboxSession();
 
+    const organizerId = await getOrganizerUserId();
     const runId = Date.now();
     const tag = String(runId).slice(-6);
+    const year = getCurrentManilaYear();
+
+    let clubId: string | null = null;
+    let annualSessionId: string | null = null;
+    let matchId: string | null = null;
+    const players: { id: string; name: string }[] = [];
+
     const makeBot = async (label: string) => {
       const name = `E2E Annual ${label} ${tag}`;
       const slug = name.toLowerCase().replace(/\s+/g, "-");
@@ -418,16 +427,56 @@ test.describe("Leaderboard — [N-5] annual scope", () => {
         { onConflict: "id" }
       );
       if (profileError) throw new Error(`[N-5] profile: ${profileError.message}`);
-      return { id: u.user.id, name };
+      const player = { id: u.user.id, name };
+      players.push(player);
+      return player;
     };
 
-    const winner1 = await makeBot("Win1");
-    const winner2 = await makeBot("Win2");
-    const loser1 = await makeBot("Los1");
-    const loser2 = await makeBot("Los2");
-    let matchId: string | null = null;
-
     try {
+      // The annual board intentionally excludes hidden sessions, and the shared
+      // E2E sandbox is hidden (scenario-q). Give this fixture its own throwaway
+      // VISIBLE club + session so the annual query can see it without ever
+      // touching the real club's annual standings. Everything is removed in
+      // finally.
+      const { data: tempClub, error: clubError } = await db
+        .from("clubs")
+        .insert({
+          name: `E2E Annual Club ${tag}`,
+          slug: `e2e-annual-${tag}`,
+          created_by: organizerId,
+        })
+        .select("id, slug")
+        .single();
+      if (clubError || !tempClub) throw new Error(`[N-5] club: ${clubError?.message ?? ""}`);
+      clubId = tempClub.id;
+
+      const { error: memberError } = await db
+        .from("club_members")
+        .upsert(
+          { club_id: clubId, player_id: organizerId, role: "owner" as const, is_active: true },
+          { onConflict: "club_id,player_id" }
+        );
+      if (memberError) throw new Error(`[N-5] club member: ${memberError.message}`);
+
+      const { data: tempSession, error: sessionError } = await db
+        .from("sessions")
+        .insert({
+          name: `E2E Annual Session ${tag}`,
+          created_by: organizerId,
+          club_id: clubId,
+        })
+        .select("id")
+        .single();
+      if (sessionError || !tempSession) {
+        throw new Error(`[N-5] session: ${sessionError?.message ?? ""}`);
+      }
+      annualSessionId = tempSession.id;
+
+      const winner1 = await makeBot("Win1");
+      const winner2 = await makeBot("Win2");
+      const loser1 = await makeBot("Los1");
+      const loser2 = await makeBot("Los2");
+
       await db
         .from("profiles")
         .update({ vip_tag: "MVP", vip_theme: "cyber-neon" })
@@ -436,14 +485,14 @@ test.describe("Leaderboard — [N-5] annual scope", () => {
       const { data: match, error: matchError } = await db
         .from("matches")
         .insert({
-          session_id: SESSION_ID,
+          session_id: annualSessionId,
           status: "completed",
           is_mixed_level: false,
           sort_order: 1,
           team_a_score: 21,
           team_b_score: 15,
-          started_at: new Date(Date.now() - 20 * 60_000).toISOString(),
-          completed_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+          started_at: new Date(Date.now() - 18 * 60_000).toISOString(),
+          completed_at: new Date().toISOString(),
           is_published: true,
         })
         .select("id")
@@ -464,14 +513,14 @@ test.describe("Leaderboard — [N-5] annual scope", () => {
       });
       const page = await context.newPage();
       try {
-        await page.goto(`${BASE_URL}${clubOrganizer(CLUB_SLUG, SESSION_ID)}`, {
+        await page.goto(`${BASE_URL}${clubOrganizer(tempClub.slug, tempSession.id)}`, {
           waitUntil: "networkidle",
         });
         await page.waitForSelector('[id="tabpanel-courts"]', { timeout: 20_000 });
         await page.getByRole("tab", { name: /leaderboard/i }).click();
 
         const annualTab = page.getByRole("tab", {
-          name: String(getCurrentManilaYear()),
+          name: String(year),
           exact: true,
         });
         await expect(annualTab).toBeVisible({ timeout: 10_000 });
@@ -480,47 +529,54 @@ test.describe("Leaderboard — [N-5] annual scope", () => {
 
         const leaderPanel = page.locator('[id="tabpanel-leaderboard"]').first();
         await expect(leaderPanel.getByLabel("Find a player")).toBeVisible({ timeout: 15_000 });
-        await leaderPanel.getByLabel("Find a player").fill(`E2E Annual ${tag}`);
+        // Every fixture name ends with the tag; "E2E Annual <tag>" would not be a
+        // contiguous substring (the label sits between "Annual" and the tag).
+        await leaderPanel.getByLabel("Find a player").fill(tag);
 
         const tableRows = leaderPanel.locator("#annual-leaderboard-table tbody tr");
         await expect(tableRows).toHaveCount(4);
-        await expect(
-          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
-            hasText: winner1.name,
-          })
-        ).toContainText("1.00");
-        await expect(
-          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
-            hasText: winner1.name,
-          })
-        ).toContainText(/wins/i);
-        await expect(
-          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
-            hasText: loser1.name,
-          })
-        ).toContainText("0.00");
-        await expect(
-          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
-            hasText: loser1.name,
-          })
-        ).toContainText(/wins/i);
-        await expect(
-          leaderPanel.locator("#annual-leaderboard-table tbody tr").filter({
-            hasText: winner1.name,
-          })
-        ).toContainText("MVP");
+        // Match the exact player-name cell, not row text: a tie-ordering note on
+        // a later row can mention the player ranked directly above it.
+        const rowFor = (playerName: string) =>
+          tableRows.filter({ has: page.getByText(playerName, { exact: true }) });
+        await expect(rowFor(winner1.name)).toContainText("1.00");
+        await expect(rowFor(winner1.name)).toContainText(/wins/i);
+        await expect(rowFor(loser1.name)).toContainText("0.00");
+        await expect(rowFor(loser1.name)).toContainText(/wins/i);
+        await expect(rowFor(winner1.name)).toContainText("MVP");
         await expect(leaderPanel.getByText("4 of", { exact: false })).toBeVisible();
         await expect(leaderPanel).not.toContainText(/minimum games|play \d+ more games/i);
       } finally {
         await context.close();
       }
     } finally {
+      const cleanupErrors: string[] = [];
+      const note = (label: string, error: { message?: string } | null | undefined) => {
+        if (error) cleanupErrors.push(`${label}: ${error.message ?? "unknown"}`);
+      };
       if (matchId) {
-        await db.from("match_players").delete().eq("match_id", matchId);
-        await db.from("matches").delete().eq("id", matchId);
+        const mp = await db.from("match_players").delete().eq("match_id", matchId);
+        note("match_players", mp.error);
+        const m = await db.from("matches").delete().eq("id", matchId);
+        note("matches", m.error);
       }
-      for (const player of [winner1, winner2, loser1, loser2]) {
+      if (annualSessionId) {
+        const so = await db.from("session_organizers").delete().eq("session_id", annualSessionId);
+        note("session_organizers", so.error);
+        const s = await db.from("sessions").delete().eq("id", annualSessionId);
+        note("sessions", s.error);
+      }
+      if (clubId) {
+        const cm = await db.from("club_members").delete().eq("club_id", clubId);
+        note("club_members", cm.error);
+        const c = await db.from("clubs").delete().eq("id", clubId);
+        note("clubs", c.error);
+      }
+      for (const player of players) {
         await db.auth.admin.deleteUser(player.id).catch(() => undefined);
+      }
+      if (cleanupErrors.length > 0) {
+        throw new Error(`[N-5] cleanup failed: ${cleanupErrors.join("; ")}`);
       }
     }
   });

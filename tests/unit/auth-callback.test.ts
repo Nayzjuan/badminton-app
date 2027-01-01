@@ -27,6 +27,9 @@ vi.mock("@/lib/clubs", () => ({ ensureClubMembership }));
 vi.mock("@/lib/oauth-guest-merge", () => ({ mergeGuestPlayIntoKeeper: vi.fn() }));
 
 import { GET } from "@/app/auth/callback/route";
+import { cookies } from "next/headers";
+import { mergeGuestPlayIntoKeeper } from "@/lib/oauth-guest-merge";
+import { createMergeToken, OAUTH_MERGE_COOKIE } from "@/lib/oauth-merge";
 
 const ORIGIN = "https://app.example";
 const SID = "00000000-0000-4000-8000-000000000001";
@@ -41,6 +44,7 @@ async function call(query: string) {
 describe("/auth/callback errors", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never);
     getUser.mockResolvedValue({ data: { user: null } });
     exchange.mockResolvedValue({ error: null });
     ensureOAuthProfile.mockResolvedValue({ requiresRename: false });
@@ -137,5 +141,41 @@ describe("/auth/callback errors", () => {
     const { url } = await call("?code=abc&next=" + encodeURIComponent("/j/" + SID));
     expect(url?.pathname).toBe("/rename");
     expect(url?.searchParams.get("next")).toBe(`/start?next=${encodeURIComponent(`/j/${SID}`)}`);
+  });
+
+  it("AC-10: a link collision with no signed-in guest goes back to next with already_linked", async () => {
+    getUser.mockResolvedValue({ data: { user: null } });
+    const next = `/j/${SID}?joined=1`;
+    const { url } = await call(
+      "?error_code=identity_already_exists&intent=link&next=" + encodeURIComponent(next)
+    );
+    expect(url?.pathname).toBe(`/j/${SID}`);
+    expect(url?.searchParams.get("joined")).toBe("1");
+    expect(url?.searchParams.get("error")).toBe("already_linked");
+  });
+
+  it("AC-11: the merge hop moves the guest play onto the keeper and clears the cookie", async () => {
+    const guestId = "00000000-0000-4000-8000-0000000000e5";
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-merge-secret";
+    try {
+      const token = createMergeToken(guestId);
+      vi.mocked(cookies).mockResolvedValue({
+        get: (name: string) => (name === OAUTH_MERGE_COOKIE ? { value: token } : undefined),
+      } as never);
+      exchange.mockResolvedValue({ error: null });
+      getUser.mockResolvedValue({
+        data: { user: { id: UID, email: "a@b.c", user_metadata: { full_name: "Alice" } } },
+      });
+      const { res, url } = await call("?code=abc&merge=1&next=" + encodeURIComponent("/play"));
+      expect(url?.pathname).toBe("/play");
+      expect(mergeGuestPlayIntoKeeper).toHaveBeenCalledWith(guestId, UID);
+      const setCookie = res.headers.get("set-cookie") ?? "";
+      expect(setCookie).toContain(`${OAUTH_MERGE_COOKIE}=`);
+      expect(setCookie).toMatch(/Max-Age=0/i);
+    } finally {
+      if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+    }
   });
 });

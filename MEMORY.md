@@ -17,6 +17,13 @@
 
 ---
 
+## 2027-01-01 — QA: auth/login review
+
+- E2E Regression red nightly since Dec 23: stale Group 1 skill selector + N-5 fixture in hidden sandbox. Fixed; Groups 1–2 + N-5 pass on prod.
+- Auth login/OAuth files pinned to the unit coverage ratchet (auth.ts 94% lines); continue-google/reconnect tests added.
+- `reconnectPlayer` fails closed on `getUserById` error (never strips Google link; RP-7).
+- Open: R-2a probe-timeout fallback (OBC-10d); scenario-c toast flake.
+
 ## 2027-01-01 — Year Wrapped MATCHS typo
 
 - Greeting + share copy used `plural(n, "match")`, which became `matchs` and CSS uppercased it to MATCHS. `plural()` now maps match→matches and loss→losses.
@@ -39,11 +46,6 @@
 - Annual Wrapped live: 2026 release switched on 2026-12-31 (partial year; run compute_year_wrapped after final matches). Prod migrations 0000–0004; stamps in APP_MANIFEST §3.7.4.
 - Launch writes service-role only. Refresh gate skips TV, `/`, `/sandbox`, `/vip-preview`, `/clubs/new`; ignores a late launch URL after navigation.
 - Public share needs no auth. Copy/share include `/c/<slug>/wrapped/year/<year>/<playerId>`. Exit is club lobby only for active members; guests/non-members have no Continue.
-
-## 2026-12-31 — Annual leaderboard (branch, pending merge)
-
-- `feat/annual-leaderboard`: All-Time tab is now the selected Manila calendar year. Live service-only `get_year_leaderboard` / `get_leaderboard_years`; no minimum games; wins below 100 games, exact win % at 100+; ties raw %, differential, points for, name. `v_alltime_leaderboard_mat` is untouched and still feeds Wrapped awards.
-- Prod migration `20261231000005_annual_leaderboard` applied (stamp `20261231100921`); function ACLs, Manila boundaries, hidden-session exclusion and cross-club folding verified. **UNMERGED / NOT YET DEPLOYED**; independent review completed and all findings fixed.
 
 ## 🔴 OPEN — committed credentials removed from the tree, NOT yet revoked
 
