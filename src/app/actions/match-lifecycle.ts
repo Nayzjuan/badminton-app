@@ -36,6 +36,59 @@ import { closePendingScoreCorrections } from "@/lib/session-notice-write";
 import { DUPLICATE_ROSTER_WINDOW_MINUTES } from "@/lib/constants";
 import { parseJsonRpcResult, scoreActorType } from "@/lib/score-attribution";
 
+/** Attempts to mark a court available after a match ends or is cancelled. */
+const COURT_RELEASE_ATTEMPTS = 3;
+
+/**
+ * Mark a court `available` once its match has ended or been cancelled and
+ * nothing was promoted onto it.
+ *
+ * The write used to be fire-and-forget. A single failed update left the court
+ * `in_use` with no live match. With MATCHMAKING_REMATCH_DEFER on, Call Next
+ * then refuses that court ("That court is not available.") and the organizer
+ * sees a free-looking card that will not start. Retrying covers a transient
+ * failure; a court that is already `available` counts as done. Call Next does
+ * not reclaim an `in_use` court on its own: during a start the same status
+ * means another request holds the claim, and freeing it could seat two
+ * matches on one court.
+ *
+ * Never throws. The score or cancel is already committed, so a court that
+ * stays stuck is logged and the action still succeeds.
+ */
+async function releaseCourtAfterMatch(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    try {
+      const { error } = await db
+        .from("courts")
+        .update({ status: "available" as const })
+        .eq("id", courtId)
+        .eq("session_id", sessionId);
+      const { data: row, error: readErr } = await db
+        .from("courts")
+        .select("status")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (!readErr && row?.status === "available") return;
+      if (!error && !readErr && row?.status === "closed") return;
+      console.error(
+        `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+        error?.message ?? readErr?.message ?? `court status is ${row?.status ?? "unreadable"}`
+      );
+    } catch (err) {
+      console.error(
+        `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} threw:`,
+        err
+      );
+    }
+  }
+}
+
 /**
  * R3-1 / cancel restore: a player named in `pulled_player_ids` is reserved
  * as drafted only if they are still on that hold's roster. The pointer is
@@ -414,10 +467,7 @@ async function endMatchInternal(
 
     if (!promoted.success && promoted.code !== "start_logging_missing") {
       // No on-deck match — free the court immediately.
-      await db
-        .from("courts")
-        .update({ status: "available" as const })
-        .eq("id", match.court_id);
+      await releaseCourtAfterMatch(db, match.session_id, match.court_id, "endMatch");
     }
     if (promoted.code !== "start_logging_missing") {
       if (!promoted.success) {
@@ -1015,10 +1065,7 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
     promotedOnFree = promoted.success;
     if (!promoted.success && !startLoggingMissing) {
       // Nothing on deck — free the court for manual use.
-      await db
-        .from("courts")
-        .update({ status: "available" as const })
-        .eq("id", match.court_id);
+      await releaseCourtAfterMatch(db, match.session_id, match.court_id, "cancelMatch");
     }
     // Task 3a: on a failed promotion, run the engine inline and try THIS
     // court once more (auto-publish + flag on; flag off = old schedule).

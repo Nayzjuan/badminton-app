@@ -523,6 +523,7 @@ async function runScenario(cfg: SimConfig, seed: number): Promise<any> {
         if (res.success) {
           await registerStart(court.id);
         } else if (
+          /not available|marked in use/i.test(res.message ?? "") ||
           !/no on-deck|no match|waiting|not enough|paused|auto-matchmaking|draft|review/i.test(
             res.message ?? ""
           )
@@ -851,6 +852,39 @@ describe("matchmaking simulations — opt-in, real DB, 240-minute sessions", () 
     writeFileSync(path.join(outDir, "all-results.json"), JSON.stringify(results, null, 2));
     expect(results.filter((r) => r.failed)).toEqual([]);
     expect(results.flatMap((r) => (r.failed ? [] : (r.actionErrors ?? [])))).toEqual([]);
+    // A court that sits empty for half an hour while another court keeps
+    // starting matches is a stall, not organizer delay (normal fill is ~3 min).
+    const stalled = results.flatMap((r) => {
+      if (r.failed) return [];
+      const byCourt = new Map<string, number[]>();
+      for (const m of r.playedMatches ?? []) {
+        const list = byCourt.get(m.courtId) ?? [];
+        list.push(m.startMin);
+        byCourt.set(m.courtId, list);
+      }
+      const gaps: string[] = [];
+      for (const [courtId, starts] of byCourt) {
+        const ordered = [...starts].sort((a, b) => a - b);
+        const marks = [0, ...ordered, HORIZON];
+        for (let i = 1; i < marks.length; i++) {
+          const gap = marks[i]! - marks[i - 1]!;
+          if (gap < 30) continue;
+          const from = marks[i - 1]!;
+          const to = marks[i]!;
+          const otherStarted = (r.playedMatches ?? []).some(
+            (m: { courtId: string; startMin: number }) =>
+              m.courtId !== courtId && m.startMin > from && m.startMin < to
+          );
+          if (otherStarted) {
+            gaps.push(
+              `${r.config} seed ${r.seed} court ${courtId.slice(0, 8)} idle ${gap.toFixed(0)} min`
+            );
+          }
+        }
+      }
+      return gaps;
+    });
+    expect(stalled).toEqual([]);
     await pg.end();
   }, 3600000);
 

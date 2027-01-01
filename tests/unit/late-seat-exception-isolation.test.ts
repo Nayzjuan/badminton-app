@@ -129,6 +129,7 @@ describe("LS: a late-seat engine failure cannot fail an already-committed score/
         { data: ROSTER, error: null }, // 2 match_players (step 3)
         { data: [], error: null }, // 3 held-draft reservation read
         { data: null, error: null }, // 4 courts → available
+        { data: { status: "available" }, error: null }, // 5 court release read-back
       ],
       async (name) => {
         if (name === "complete_match_with_score") {
@@ -163,6 +164,7 @@ describe("LS: a late-seat engine failure cannot fail an already-committed score/
         { data: [], error: null }, // 4 held-draft reservation read
         { data: null, error: null }, // 5 queue_entries → waiting
         { data: null, error: null }, // 6 courts → available
+        { data: { status: "available" }, error: null }, // 7 court release read-back
       ],
       async () => ({ data: null, error: null })
     );

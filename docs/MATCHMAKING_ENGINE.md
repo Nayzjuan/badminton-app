@@ -235,7 +235,9 @@ If a published ready pending match exists, promote the front-most one (`sort_ord
 
 If not, and auto-matchmaking is ON: `runEngineInternal(sessionId, true)`, then retry promotion once.
 
-With `MATCHMAKING_REMATCH_DEFER=on`, Call Next first **claims** the court (atomic `courts.status` update `available` → `in_use`, matched on court id + session id). If no row changes the court is no longer available and the call stops; every later failure returns the claim to `available`. The same claim is used by Task 3a’s late-draft retry, so two competing starts on one court can seat at most one match.
+With `MATCHMAKING_REMATCH_DEFER=on`, Call Next first **claims** the court (atomic `courts.status` update `available` → `in_use`, matched on court id + session id). If no row changes the court is no longer available and the call stops; every later failure returns the claim to `available`. If the court is `in_use` and has no `in_progress` match, the message is “marked in use but has no match” and asks the organizer to close and reopen it. Call Next does not clear that status, because a concurrent start can hold the same claim before its match row exists.
+
+When a match ends or is cancelled and nothing is promoted, `releaseCourtAfterMatch` in `match-lifecycle.ts` sets the court `available`, retries a failed write, and confirms the status. A court left `in_use` with no live match is what makes the next Call Next fail while the card looks free. The same claim is used by Task 3a’s late-draft retry, so two competing starts on one court can seat at most one match.
 
 `bypassGate = true` means:
 

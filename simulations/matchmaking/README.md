@@ -48,3 +48,7 @@ Metrics per run: matches, games min/avg/max/σ, wait p50/p90/max, first-game max
 wait, consecutive-opponent rate (repo `scripts/replay/metrics.ts`), rematch
 matches/pairs, court idle minutes, court fill-delay p50/p90/max, engine event
 counts, pool sizes. See the JSON output.
+
+A run also fails if Call Next reports the court unavailable or stuck, or if one
+court goes 30 or more simulated minutes without a start while another court
+starts a match in that gap.

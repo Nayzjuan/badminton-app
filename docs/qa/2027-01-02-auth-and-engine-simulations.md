@@ -5,7 +5,7 @@ Local QA run (Asia/Manila). **Corrections after independent review** are applied
 ## Corrections to the first report
 
 1. **`MATCHMAKING_REMATCH_DEFER` is already ON in production.** [MEMORY_HISTORY.md](../archive/MEMORY_HISTORY.md) records it set in Vercel Production and redeployed on 2026-12-23 (`MATCHMAKING_REMATCH_DEFER=on`, code default still off). The first report's "try enabling the flag" recommendation was wrong. In the original 13-scenario run every scenario except R1 ran with the flag **off**, so those runs did not match production.
-2. **The first report's "the flag helps" claim was not supported.** R1 was a single, unpaired seed (flag on) at 7.1% consecutive-opponent repeats — worse than A1 (1.2%) and X1 (12.9%), both flag-off. That comparison showed nothing either way. A **paired, production-shaped** rerun (below) is the evidence used now.
+2. **The first report's "the flag helps" claim was not supported.** R1 was a single, unpaired seed (flag on) at 7.1% consecutive-opponent repeats. A1 (flag off) was 1.2% and X1 (flag off) was 12.9%, so R1 sat between the two controls and proved nothing either way. A production-shaped rerun (below) is the evidence used now. The flag-off controls in that rerun used 3 seeds, and the 4-court auto-publish control used 2 seeds that were not the draft family's seeds.
 3. **The "longest-wait manual picks are the worst" simulation did not model the real manual UI.** The harness called `createManualMatchAction` directly and never showed the organizer the repeat warnings or the "Suggest a fresher four" action. Production 4-court sessions (completed matches, read-only SQL) show **manual 19.8% vs auto 19.0%** consecutive-opponent (held 10.7%) — manual is not materially worse on real 4-court nights.
 4. **The first report only tested 38 players / 4 courts.** That was the requested scope, not production shape: 15 of 25 real sessions are **2 courts / 15–19 players**, and 2-court nights repeat far more (34.9% vs 18.5% for 4-court).
 5. **No session has run since the flag was enabled.** The last non-hidden production session was created 2026-12-19; the flag was enabled 2026-12-23. Therefore #3 (review the first flag-on night) cannot be done yet.
@@ -70,12 +70,12 @@ Production-shaped settings:
 | draft · 4c · 35p | **on** | **on** | 58.4 | 6.67 (5–8) | 0.61 | 17.1 / 30.2 | 48 / 48 | 2.6% (1.0–5.9) |
 | draft · 4c · 38p | **on** | off | 59.8 | 6.29 (4–8) | 0.72 | 19.1 / 31.6 | 43 / 47 | **2.6%** (0.0–5.9) |
 | draft · 4c · 38p | **on** | **on** | 58.8 | 6.19 (4–7) | 0.72 | 18.8 / 33.1 | 48 / 48 | 3.4% (0.0–5.8) |
-| draft · 4c · 38p | off | off | 59.3 | 6.25 (5–8) | 0.82 | 19.5 / 30.8 | 44 / 45 | **10.0%** (7.1–11.9) |
+| draft · 4c · 38p | off | off | 59.3 | 6.25 (5–8) | 0.82 | 19.5 / 30.8 | 44 / 45 | **10.0%** (7.1–11.9); an earlier saved pass of the same 3 seeds was 6.4% |
 | draft · 4c · 38p | off | on | 57.7 | 6.07 (4–7) | 0.68 | 18.8 / 34.2 | 47 / 47 | 5.5% (2.1–8.2) |
 | auto-publish · 4c · 38p | on | — | 60.0 | 6.32 (4–8) | 0.72 | 17.7 / 31.8 | **7 / 4** | **1.5%** (0.0–3.0) |
 | auto-publish · 2c · 18p (control, 3 seeds) | on | — | 30.7 | 6.82 (5–8) | 0.81 | 16.8 / 32.6 | **8 / 9** | **0.0%** (0.0–0.0) |
 
-\* The 4c/35 flag-on/cap-off family includes one run (seed 1205) where a court sat idle 168.6 min and only 47 matches ran (idle 202 m); its immediate rerun produced 57 matches, 53 idle minutes and 0 errors, with the same repeat result. The row shows the all-seed values; excluding it, 4c/35 flag-on/cap-off is 59.8 matches, 6.80 avg games, idle 48.5 mean / 51 median. That anomaly was not reproducible; it is not used to justify any change.
+\* The 4c/35 flag-on/cap-off family includes one run (seed 1205) where one court started no match after minute 71 and only 47 matches ran (idle 202 m). The other three courts kept playing, and the four players from that court's last match played again later, so the match itself had ended. The harness recorded 0 action errors: Call Next's "court is not available" reply was treated as a normal empty result. Later reruns of the same seed were normal (about 57–59 matches, 44–54 idle minutes). The row keeps the all-seed values, including this run. The stall is consistent with a court left `in_use` after its match ended, which is the release bug fixed after this report; that cause was not proven from the saved log. The harness now fails a run on that Call Next reply and on a court idle for 30 minutes while another court starts.
 
 ### What the rerun shows
 
@@ -85,7 +85,7 @@ Production-shaped settings:
    - 4-court/35p draft nights: **2.1%** repeats.
    - Auto-publish controls: 4-court 1.5% with 7 idle court-min; 2-court 0.0% with 8 idle court-min. The draft-mode cost is **idle courts** (publish/seat delay) plus a repeat gap, largest on 2-court nights.
 2. **The flag-on effect is now shown in a paired design, not in isolation.** Same seeds/arrivals/durations, production-shaped draft mode: flag on vs off — 9.9% vs 34.3% (2c/18p, 5 vs 3 seeds), 2.6% vs 10.0% (4c/38p, 5 vs 3 seeds). Idle and match counts were similar (flag-on idle 31 vs 26 m on 2c; 43 vs 44 m on 4c; matches 29.2 vs 29.3 and 59.8 vs 59.3). This is evidence the production flag-on setting is working as intended; it is still a simulation, so the first real flag-on night remains the confirmation (#3).
-3. **Draft mode's real cost is court idle time, not repeats.** With organizer response modelled (0.4–2.8 min), draft-mode sessions averaged 30–48 court-idle minutes (fill p50 0–0.8, p90 ~2.4–2.5 min) vs 7 idle minutes (fill p50/p90 0) for auto-publish. That matches the owner's stated draft-mode trade-off (organizer tap latency), not a need to loosen the skill window or change seeding.
+3. **Draft mode costs court idle time, and on 2-court nights it still repeats more than auto-publish.** With organizer response modelled (0.4–2.8 min), draft-mode sessions averaged 30–48 court-idle minutes (fill p50 0–0.8, p90 ~2.4–2.5 min) vs about 7 idle minutes for auto-publish. The idle gap matches the owner's draft-mode trade-off (organizer tap latency). The 2-court repeat gap (about 10% draft vs about 0–6% auto-publish across reruns) is a separate result. Neither result calls for loosening the skill window.
 
 ## Part 3 — #4 total pending cap experiment: NOT ENABLED
 
@@ -101,11 +101,11 @@ Implemented behind `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default **
 
 | Family | Repeats mean: off → on | Idle median: off → on | Matches mean: off → on | Verdict |
 |---|---|---|---|---|
-| draft · 2c · 18p | 9.9% → 10.2% | 31 → 30 m | 29.2 → 28.8 | no improvement |
-| draft · 4c · 35p | 2.1% → 2.6% | 51 → 48 m | 59.8* → 58.4 | no improvement |
-| draft · 4c · 38p | 2.6% → 3.4% | 47 → 48 m | 59.8 → 58.8 | slightly worse repeats, fewer matches |
+| draft · 2c · 18p | 9.9% → 10.2% | 31 → 30 m | 29.2 → 28.8 | no reliable change |
+| draft · 4c · 35p | 2.1% → 2.6% | 51 → 48 m | 57.0 → 58.4 (all five seeds) | no reliable change |
+| draft · 4c · 38p | 2.6% → 3.4% | 47 → 48 m | 59.8 → 58.8 | no reliable change |
 
-Per-seed differences (cap on − off) are mixed around zero (e.g. 4c/38 repeats +4.8, +4.1, +2.1, −1.1, −5.9 pp) and the mean is slightly worse. **Conclusion: the #2 rerun does confirm a draft-mode repeat gap versus auto-publish on 2-court nights (roughly 10% vs 0% at matched seeds), but the #4 lever — limiting TOTAL pending matches — does not fix it (2c 9.9% → 10.2%; 4c/35 2.1% → 2.6%; 4c/38 2.6% → 3.4%) and slightly reduces matches/games. Therefore #4 is NOT justified and `MATCHMAKING_DRAFT_TOTAL_CAP` must stay OFF (explicit-on opt-in only).** The next hypothesis for the remaining 2-court draft-mode gap is the draft publish/Call-Next path bypassing the rematch-deferral gate (Call Next uses `bypassGate=true`; draft-mode courts wait for organizer publish before a match is on deck), not total-pending volume. That is a separate experiment; do not enable the total cap as a proxy. (Same-seed comparison used 5 seeds per family; small sample and DB-clock jitter remain.)
+Per-seed differences (cap on − off) are mixed around zero (e.g. 4c/38 repeats +4.8, +4.1, +2.1, −1.1, −5.9 pp). A later 2-court rerun moved the other way (cap off 13.1%, cap on 9.8%), so the first table's small upward move is inside run-to-run noise. The 4c/35 match counts above include seed 1205; dropping that stalled run from the cap-off side only would make the cap look worse than it was. **Conclusion: limiting total pending matches showed no reliable benefit, so `MATCHMAKING_DRAFT_TOTAL_CAP` stays OFF.** The remaining 2-court draft-mode gap is still unexplained. One untested hypothesis is the draft publish / Call Next path (`bypassGate=true`). That is a separate experiment; do not enable the total cap as a proxy.
 
 ## Part 4 — #3 first real flag-on night: BLOCKED, not possible yet
 
@@ -126,8 +126,9 @@ The original PICT pairwise model (AutoRegime, ManualSelection, ManualWindow, Ski
 - All simulations run against **local Supabase**, not production; no production writes.
 - Google consent is simulated; a real-Google-account manual test remains.
 - Production stats are completed matches only; the 2-court/4-court breakdown reflects Sep 3–Dec 19 2026 (pre-flag-on).
-- One non-reproducible court-idle anomaly in a 4c/35 cap-off seed (202 m idle; rerun 53 m) is called out rather than hidden.
-- Draft total cap result is 5 seeds per family; variance from DB clock is non-zero (same seed reruns can differ a few points).
+- The 202 m idle run (4c/35, seed 1205) is kept in the averages. Its cause was not proven; the harness that produced it hid the Call Next refusal.
+- Draft total cap: 5 seeds per family. Same-seed reruns move by several points, so a 1-point mean change is not a result.
+- Flag-off controls used 3 seeds. The 4-court auto-publish control used seeds 1401–1402, not the draft seeds.
 
 
 ---

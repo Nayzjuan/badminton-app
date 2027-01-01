@@ -239,6 +239,32 @@ export async function callNextMatch(
   if (rematchDefer) {
     const claimed = await claimAvailableCourt(service, sessionId, courtId);
     if (!claimed) {
+      // A court left `in_use` with no live match is the stuck-release case:
+      // the card looks free, but the claim requires `available`. Say so.
+      // Do not free it here — the same status is also a start that has
+      // claimed the court and not yet written its match.
+      const { data: stuck } = await service
+        .from("courts")
+        .select("status")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (stuck?.status === "in_use") {
+        const { data: live } = await service
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("court_id", courtId)
+          .eq("status", "in_progress")
+          .limit(1);
+        if ((live ?? []).length === 0) {
+          return {
+            success: false,
+            message:
+              "That court is marked in use but has no match. Close and reopen the court, then call next.",
+          };
+        }
+      }
       return { success: false, message: "That court is not available." };
     }
   }

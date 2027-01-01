@@ -17,12 +17,11 @@
 
 ---
 
-## 2027-01-01 — Matchmaking sim harness + draft total cap (off)
+## 2027-01-02 — Court release retry; sim report corrections
 
-- Opt-in harness: `npm run test:simulation` (`simulations/matchmaking/draft-cap-fairness.test.ts`, not CI; local Supabase, 240 min, real actions). Matrix: draft mode, rematch flag on/off paired, 0.4–2.8 min publish/seat delay, 2c/18p & 4c/35p/38p, 5 seeds.
-- Flag-on rerun: draft repeats 2c 9.9% (flag off 34.3%), 4c/38 2.6% (flag off 10.0%), 4c/35 2.1%; auto-publish 4c 1.5%. Draft cost is court idle (30–48 m vs 7). Earlier 26–38% draft gap was flag-off + instant publish.
-- `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default OFF): total pending (published+unpublished+held) bounded by dynamic 3/5/6; override still bounds unpublished. Paired 5-seed: repeats 2c 10.2 vs 9.9%, 4c/35 2.6 vs 2.1%, 4c/38 3.4 vs 2.6%, slightly fewer matches → **do NOT enable**.
-- No session since flag enabled (last 2026-12-19) → #3 first flag-on night pending.
+- End/cancel now retry the court `available` write and read it back (`releaseCourtAfterMatch`). A court left `in_use` with no match made Call Next fail while the card looked free, when `MATCHMAKING_REMATCH_DEFER` is on. Call Next names that state and does not free the court (a concurrent start can hold the same claim). Tests: `court-release-retry.test.ts` CR-1…4.
+- Sim harness fails on a stuck/unavailable court and on a court idle ≥30 min while another court starts. The 202 min 4c/35 seed-1205 run was one court with no further starts; cause not proven.
+- Total cap stays OFF. Cap on vs off is within run-to-run noise; do not treat the earlier 2c 9.9→10.2 as a measured regression. Flag-off 4c/38 repeats were 6.4% in one saved pass and 10.0% in another. No session since the rematch flag was enabled (last 2026-12-19).
 
 ## 2027-01-01 — QA: auth/login review
 
