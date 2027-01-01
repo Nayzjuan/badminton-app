@@ -17,16 +17,28 @@
 //       back in_use when a match started in the gap
 // CR-12 the same occupancy restore runs when the free write's response
 //       is lost and the court already reads available
+// CR-13 flag off: a match started between the live check and the free
+//       write cannot be joined by a second match on that court
+// CR-14 flag off: Call Next refuses a court that already has a live match
+// CR-15 an uncommitted revert cannot overlap a start on the same court
+// CR-16 an uncommitted revert cannot overlap a court release
+// CR-17 a claim after revert does not detach the reverted match
+// CR-18 a free after the RPC detached the revert does not reseat an empty court
 // ============================================================
 
 import { afterEach, describe, expect, it } from "vitest";
+import pg from "pg";
 import { Faker, en } from "@faker-js/faker";
-import { makeProfile, makeSession, makeQueueEntry, makeCourt } from "./factories";
+import { makeProfile, makeSession, makeQueueEntry, makeCourt, makeMatch } from "./factories";
 import { serviceClient, truncateTracked } from "./helpers/truncate";
 import { mockAuthAs, clearMockAuth } from "./helpers/mock-auth";
 import { flushAfterCallbacks } from "./helpers/after-queue";
 import { callNextMatch } from "@/app/actions/matchmaking";
-import { endMatchAction, cancelMatchAction } from "@/app/actions/match-lifecycle";
+import {
+  endMatchAction,
+  cancelMatchAction,
+  updateMatchDetails,
+} from "@/app/actions/match-lifecycle";
 import { toggleAutoMatchmaking } from "@/app/actions/sessions";
 import { publishAllDraftMatchesAction } from "@/app/actions/match-drafts";
 import { queryCommitted } from "./helpers/withTx";
@@ -42,7 +54,7 @@ afterEach(async () => {
   await truncateTracked();
 });
 
-/** Fail the next `times` PATCH requests that update a court row. */
+/** Fail the next `times` court-release RPC calls. */
 function failCourtUpdates(times: number): { failed: number } {
   const state = { failed: 0 };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,7 +62,11 @@ function failCourtUpdates(times: number): { failed: number } {
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
-    if (state.failed < times && method === "PATCH" && url.includes("/rest/v1/courts")) {
+    if (
+      state.failed < times &&
+      method === "POST" &&
+      url.includes("/rest/v1/rpc/release_court_if_idle")
+    ) {
       state.failed++;
       return new Response(JSON.stringify({ message: "injected court update failure" }), {
         status: 502,
@@ -60,6 +76,10 @@ function failCourtUpdates(times: number): { failed: number } {
     return realFetch(input, init);
   }) as typeof fetch;
   return state;
+}
+
+function isReleaseRpc(method: string, url: string): boolean {
+  return method === "POST" && url.includes("/rest/v1/rpc/release_court_if_idle");
 }
 
 async function draftSession(flag: "on" | "off") {
@@ -165,7 +185,7 @@ describe("court release retry", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      if (!released && method === "PATCH" && url.includes("/rest/v1/courts") && res.ok) {
+      if (!released && isReleaseRpc(method, url) && res.ok) {
         released = true;
         // The next match starts in the gap after the court is freed.
         await s.db
@@ -234,7 +254,7 @@ describe("court release retry", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+      if (!lost && isReleaseRpc(method, url)) {
         lost = true;
         const res = await realFetch(input, init);
         expect(res.ok).toBe(true);
@@ -262,7 +282,7 @@ describe("court release retry", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+      if (!lost && isReleaseRpc(method, url)) {
         lost = true;
         const res = await realFetch(input, init);
         expect(res.ok).toBe(true);
@@ -307,7 +327,7 @@ describe("court release retry", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+      if (!lost && isReleaseRpc(method, url)) {
         lost = true;
         const res = await realFetch(input, init);
         expect(res.ok).toBe(true);
@@ -397,21 +417,16 @@ describe("court release retry", () => {
 
   it("CR-12: a lost free-write response still restores a match that started in the gap", async () => {
     const s = await draftSession("off");
-    let liveChecks = 0;
     let lost = false;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      const liveMatchRead =
-        method === "GET" &&
-        url.includes("/rest/v1/matches") &&
-        url.includes("court_id=eq.") &&
-        url.includes("status=eq.in_progress");
-      if (liveMatchRead && liveChecks === 0) {
-        liveChecks++;
+      if (!lost && isReleaseRpc(method, url)) {
+        lost = true;
         const res = await realFetch(input, init);
+        expect(res.ok).toBe(true);
         await s.db
           .from("matches")
           .update({ is_published: true })
@@ -419,12 +434,6 @@ describe("court release retry", () => {
           .eq("status", "pending");
         const next = await callNextMatch(s.sessionId, s.courtId);
         expect(next.success).toBe(true);
-        return res;
-      }
-      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
-        lost = true;
-        const res = await realFetch(input, init);
-        expect(res.ok).toBe(true);
         return new Response(JSON.stringify({ message: "injected lost response" }), {
           status: 502,
           headers: { "content-type": "application/json" },
@@ -446,6 +455,304 @@ describe("court release retry", () => {
       .eq("court_id", s.courtId)
       .eq("status", "in_progress");
     expect(live ?? []).toHaveLength(1);
+  });
+
+  it("CR-13: release_court_if_idle does not free a court seated during the release", async () => {
+    const s = await draftSession("off");
+    let liveChecks = 0;
+    let secondStart: boolean | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const liveMatchRead =
+        method === "GET" &&
+        url.includes("/rest/v1/matches") &&
+        url.includes("court_id=eq.") &&
+        url.includes("status=eq.in_progress");
+      if (liveMatchRead && liveChecks === 0) {
+        liveChecks++;
+        const res = await realFetch(input, init);
+        await s.db
+          .from("matches")
+          .update({ is_published: true })
+          .eq("session_id", s.sessionId)
+          .eq("status", "pending");
+        const first = await callNextMatch(s.sessionId, s.courtId);
+        expect(first.success).toBe(true);
+        return res;
+      }
+      const releaseCall = method === "POST" && url.includes("/rest/v1/rpc/release_court_if_idle");
+      if (releaseCall && secondStart === null) {
+        const res = await realFetch(input, init);
+        const next = await callNextMatch(s.sessionId, s.courtId);
+        secondStart = next.success;
+        return res;
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const ended = await endMatchAction(s.matchId, 21, 11);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(secondStart).toBe(false);
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+  });
+
+  it("CR-14: flag-off Call Next refuses a court that already has a live match", async () => {
+    const s = await draftSession("off");
+    await s.db
+      .from("matches")
+      .update({ is_published: true })
+      .eq("session_id", s.sessionId)
+      .eq("status", "pending");
+    const second = await callNextMatch(s.sessionId, s.courtId);
+    await flushAfterCallbacks();
+    expect(second.success).toBe(false);
+    expect(second.message).toMatch(/already has a match/i);
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
+  });
+
+  it("CR-15: a revert in flight blocks a start until the reverted match is visible", async () => {
+    const faker = new Faker({ locale: [en] });
+    faker.seed(91);
+    const org = await makeProfile({ faker, skill: "intermediate" });
+    const session = await makeSession({ faker, organizer: org.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1", status: "available" });
+    const players = await Promise.all(
+      Array.from({ length: 8 }, () => makeProfile({ faker, skill: "intermediate" }))
+    );
+    const finished = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[0].id, players[1].id],
+      teamB: [players[2].id, players[3].id],
+      courtId: court.id,
+      status: "completed",
+      isPublished: true,
+    });
+    const pending = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[4].id, players[5].id],
+      teamB: [players[6].id, players[7].id],
+      status: "pending",
+      isPublished: true,
+    });
+
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    const revertConn = await pool.connect();
+    const startConn = await pool.connect();
+    try {
+      await revertConn.query("BEGIN");
+      await revertConn.query("SELECT public.revert_match_to_active($1, $2)", [
+        finished.id,
+        session.id,
+      ]);
+      const startPromise = startConn.query<{
+        start_match_on_court: { success: boolean; code?: string };
+      }>(
+        `SELECT public.start_match_on_court($1, $2, $3, 'call_next', 'organizer', $4, 'Org', NULL, NULL, NULL)`,
+        [pending.id, session.id, court.id, org.id]
+      );
+      await revertConn.query("COMMIT");
+      const started = await startPromise;
+      expect(started.rows[0]?.start_match_on_court.success).toBe(false);
+      expect(started.rows[0]?.start_match_on_court.code).toBe("court_occupied");
+      const live = await startConn.query<{ id: string }>(
+        `SELECT id FROM public.matches WHERE court_id = $1 AND status = 'in_progress'`,
+        [court.id]
+      );
+      expect(live.rows).toHaveLength(1);
+      expect(live.rows[0]?.id).toBe(finished.id);
+    } finally {
+      revertConn.release();
+      startConn.release();
+      await pool.end();
+    }
+  });
+
+  it("CR-16: a revert in flight blocks a court release until the match is live", async () => {
+    const faker = new Faker({ locale: [en] });
+    faker.seed(92);
+    const org = await makeProfile({ faker, skill: "intermediate" });
+    const session = await makeSession({ faker, organizer: org.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1", status: "in_use" });
+    const players = await Promise.all(
+      Array.from({ length: 4 }, () => makeProfile({ faker, skill: "intermediate" }))
+    );
+    const finished = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[0].id, players[1].id],
+      teamB: [players[2].id, players[3].id],
+      courtId: court.id,
+      status: "completed",
+      isPublished: true,
+    });
+    const { data: courtRow } = await serviceClient()
+      .from("courts")
+      .select("status_version")
+      .eq("id", court.id)
+      .single();
+
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    const revertConn = await pool.connect();
+    const releaseConn = await pool.connect();
+    try {
+      await revertConn.query("BEGIN");
+      await revertConn.query("SELECT public.revert_match_to_active($1, $2)", [
+        finished.id,
+        session.id,
+      ]);
+      const releasePromise = releaseConn.query<{ release_court_if_idle: boolean }>(
+        "SELECT public.release_court_if_idle($1, $2, $3)",
+        [session.id, court.id, courtRow!.status_version]
+      );
+      await revertConn.query("COMMIT");
+      const released = await releasePromise;
+      expect(released.rows[0]?.release_court_if_idle).toBe(false);
+      expect(await courtStatus(court.id)).toBe("in_use");
+      const live = await releaseConn.query<{ id: string }>(
+        `SELECT id FROM public.matches WHERE court_id = $1 AND status = 'in_progress'`,
+        [court.id]
+      );
+      expect(live.rows).toHaveLength(1);
+    } finally {
+      revertConn.release();
+      releaseConn.release();
+      await pool.end();
+    }
+  });
+
+  it("CR-17: a claim after revert leaves the reverted match on the court", async () => {
+    const faker = new Faker({ locale: [en] });
+    faker.seed(93);
+    const org = await makeProfile({ faker, skill: "intermediate" });
+    const session = await makeSession({ faker, organizer: org.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1", status: "available" });
+    const players = await Promise.all(
+      Array.from({ length: 4 }, () => makeProfile({ faker, skill: "intermediate" }))
+    );
+    const finished = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[0].id, players[1].id],
+      teamB: [players[2].id, players[3].id],
+      courtId: court.id,
+      status: "completed",
+      isPublished: true,
+    });
+    mockAuthAs(org.id);
+    let claimed = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (
+        !claimed &&
+        method === "GET" &&
+        url.includes("/rest/v1/courts") &&
+        url.includes("status")
+      ) {
+        claimed = true;
+        await serviceClient()
+          .from("courts")
+          .update({ status: "in_use" })
+          .eq("id", court.id)
+          .eq("status", "available");
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const result = await updateMatchDetails(finished.id, 0, 0, true);
+    globalThis.fetch = realFetch;
+    expect(result.success).toBe(true);
+    const { data: match } = await serviceClient()
+      .from("matches")
+      .select("status, court_id")
+      .eq("id", finished.id)
+      .single();
+    expect(match?.status).toBe("in_progress");
+    expect(match?.court_id).toBe(court.id);
+    expect(await courtStatus(court.id)).toBe("in_use");
+    const { data: live } = await serviceClient()
+      .from("matches")
+      .select("id")
+      .eq("court_id", court.id)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
+  });
+
+  it("CR-18: a free after the revert detached does not mark an empty court in_use", async () => {
+    const faker = new Faker({ locale: [en] });
+    faker.seed(94);
+    const org = await makeProfile({ faker, skill: "intermediate" });
+    const session = await makeSession({ faker, organizer: org.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1", status: "in_use" });
+    const players = await Promise.all(
+      Array.from({ length: 8 }, () => makeProfile({ faker, skill: "intermediate" }))
+    );
+    const finished = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[0].id, players[1].id],
+      teamB: [players[2].id, players[3].id],
+      courtId: court.id,
+      status: "completed",
+      isPublished: true,
+    });
+    const occupying = await makeMatch({
+      sessionId: session.id,
+      teamA: [players[4].id, players[5].id],
+      teamB: [players[6].id, players[7].id],
+      courtId: court.id,
+      status: "in_progress",
+      isPublished: true,
+    });
+    mockAuthAs(org.id);
+    let freed = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (!freed && method === "POST" && url.includes("/rest/v1/rpc/revert_match_to_active")) {
+        const res = await realFetch(input, init);
+        freed = true;
+        await serviceClient()
+          .from("matches")
+          .update({ status: "completed", team_a_score: 21, team_b_score: 8 })
+          .eq("id", occupying.id);
+        await serviceClient().from("courts").update({ status: "available" }).eq("id", court.id);
+        return res;
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const result = await updateMatchDetails(finished.id, 0, 0, true);
+    globalThis.fetch = realFetch;
+    expect(result.success).toBe(true);
+    const { data: match } = await serviceClient()
+      .from("matches")
+      .select("status, court_id")
+      .eq("id", finished.id)
+      .single();
+    expect(match?.status).toBe("in_progress");
+    expect(match?.court_id).toBeNull();
+    expect(await courtStatus(court.id)).toBe("available");
   });
 
   it("CR-9: bump_court_status_version owns the counter and ignores a client write", async () => {

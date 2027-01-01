@@ -1539,6 +1539,14 @@ export type Database = {
           error?: string;
         };
       };
+      release_court_if_idle: {
+        Args: {
+          p_session_id: string;
+          p_court_id: string;
+          p_status_version: number;
+        };
+        Returns: boolean;
+      };
       start_match_on_court: {
         Args: {
           p_match_id: string;

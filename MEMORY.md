@@ -19,7 +19,7 @@
 
 ## 2027-01-02 — Court release retry; sim report corrections
 
-- End/cancel free a court only while `courts.status_version` is unchanged (`releaseCourtAfterMatch`). A claim after a lost release bumps that version, so the retry leaves the claim. Prod stamp `20270101171632` (`court_status_version`). Call Next names an `in_use` court with no match and does not free it. Tests: `court-release-retry.test.ts`.
+- End/cancel free a court through `release_court_if_idle`. `start_match_on_court` locks the court and refuses an occupied one. Migration `20270102010000_court_release_occupancy` is UNAPPLIED in prod. Tests: `court-release-retry.test.ts`.
 - Sim harness fails a stuck court and a court idle ≥30 min while another court starts. Seed-1205 idle cause not proven.
 - Total cap stays OFF. Cap on vs off is within run-to-run noise. No session since the rematch flag was enabled (last 2026-12-19).
 
@@ -152,6 +152,7 @@ Resolve a suspected gap file by file, never by count — and check that doc befo
 
 | Applied | Stamp |
 |---|---|
+| `20270102010000_court_release_occupancy` | **UNAPPLIED** — lock the court in release and start; refuse a second live match |
 | `20270102000000_court_status_version` | `20270101171632` (`court_status_version`) |
 | `20261231000005_annual_leaderboard` | `20261231100921` (`annual_leaderboard`) |
 | `20261229000000_lookup_active_session_reject_ended` | `20261229062220` |

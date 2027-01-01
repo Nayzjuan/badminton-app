@@ -117,15 +117,16 @@ async function releaseCourtAfterMatch(
       }
       if ((live ?? []).length > 0) return;
 
-      const { data: freed, error } = await db
-        .from("courts")
-        .update({ status: "available" as const })
-        .eq("id", courtId)
-        .eq("session_id", sessionId)
-        .eq("status", "in_use")
-        .eq("status_version", releaseVersion)
-        .select("id");
-      if (!error && (freed ?? []).length > 0) {
+      // One locked statement: free the court only if it is still the same
+      // in_use version and no match is live. A start that rewrites in_use
+      // does not change status_version, so the version check alone can
+      // mark an occupied court available.
+      const { data: released, error } = await db.rpc("release_court_if_idle", {
+        p_session_id: sessionId,
+        p_court_id: courtId,
+        p_status_version: releaseVersion,
+      });
+      if (!error && released === true) {
         await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
         return;
       }
@@ -596,11 +597,12 @@ async function endMatchInternal(
     // when auto-matchmaking is OFF — which left RESTING holds without a stamp.
     await recomputeHeldReadiness(db, match.session_id);
 
-    if (!promoted.success && promoted.code !== "start_logging_missing") {
+    const courtOccupied = promoted.code === "court_occupied";
+    if (!promoted.success && promoted.code !== "start_logging_missing" && !courtOccupied) {
       // No on-deck match — free the court immediately.
       await releaseCourtAfterMatch(db, match.session_id, match.court_id, "endMatch");
     }
-    if (promoted.code !== "start_logging_missing") {
+    if (promoted.code !== "start_logging_missing" && !courtOccupied) {
       if (!promoted.success) {
         // Task 3a: nothing was on deck. Run the engine inline and try THIS
         // court once more (auto-publish + flag on; with the flag off the
@@ -897,24 +899,39 @@ export async function updateMatchDetails(
     }
   }
 
-  // Court handling: reclaim if free, detach if occupied or closed.
-  // Kept in JS (not in RPC) — conditional court logic, not part of
-  // the player-state race condition that the RPC targets.
-  if (match.court_id) {
+  // Court handling uses the court_id after the revert. The RPC may already
+  // have detached this match, or seated the court. A pre-revert court_id
+  // plus "not available" is not occupancy: a Call Next claim is the same
+  // status, and detaching then leaves a live match with no court.
+  const { data: seated } = await db
+    .from("matches")
+    .select("court_id")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (seated?.court_id) {
     const { data: court } = await db
       .from("courts")
       .select("status")
-      .eq("id", match.court_id)
+      .eq("id", seated.court_id)
       .single();
 
-    if (court?.status === "available") {
+    const { data: others, error: othersErr } = await db
+      .from("matches")
+      .select("id")
+      .eq("session_id", match.session_id)
+      .eq("court_id", seated.court_id)
+      .eq("status", "in_progress")
+      .neq("id", matchId)
+      .limit(1);
+
+    if (court?.status === "closed" || (!othersErr && (others ?? []).length > 0)) {
+      await db.from("matches").update({ court_id: null }).eq("id", matchId);
+    } else if (!othersErr && court) {
       await db
         .from("courts")
         .update({ status: "in_use" as const })
-        .eq("id", match.court_id);
-    } else {
-      // Another match occupies or the court is closed — detach.
-      await db.from("matches").update({ court_id: null }).eq("id", matchId);
+        .eq("id", seated.court_id)
+        .neq("status", "closed");
     }
   }
 
@@ -1193,15 +1210,16 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
     );
     await recomputeHeldReadiness(db, match.session_id);
     startLoggingMissing = promoted.code === "start_logging_missing";
+    const courtOccupied = promoted.code === "court_occupied";
     promotedOnFree = promoted.success;
-    if (!promoted.success && !startLoggingMissing) {
+    if (!promoted.success && !startLoggingMissing && !courtOccupied) {
       // Nothing on deck — free the court for manual use.
       await releaseCourtAfterMatch(db, match.session_id, match.court_id, "cancelMatch");
     }
     // Task 3a: on a failed promotion, run the engine inline and try THIS
     // court once more (auto-publish + flag on; flag off = old schedule).
     // A successful promotion keeps the old after() refill below.
-    if (!promoted.success && !startLoggingMissing) {
+    if (!promoted.success && !startLoggingMissing && !courtOccupied) {
       // Best effort: the cancel is already committed. An engine failure must
       // not fail the cancel action (the old after() path had the same contract).
       try {
