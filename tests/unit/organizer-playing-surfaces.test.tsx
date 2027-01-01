@@ -72,6 +72,7 @@ const COURT: Court = {
   session_id: "sess-1",
   name: "Court 1",
   status: "in_use",
+  status_version: 0,
   created_at: new Date().toISOString(),
 };
 

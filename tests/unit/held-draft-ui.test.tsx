@@ -320,3 +320,96 @@ describe("OnDeckPanel — draft cap notice", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("OnDeckPanel — MATCHMAKING_DRAFT_TOTAL_CAP notice", () => {
+  it("UI-DTC-1: flag on shows the total-pending notice when published matches fill the budget", () => {
+    renderPanel(
+      [
+        makeMatch({ id: "p1", is_published: true }),
+        makeMatch({ id: "p2", is_published: true }),
+        makeMatch({ id: "p3", is_published: true }),
+      ],
+      { draftTotalCapEnabled: true }
+    );
+
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 pending matches filled/)).toBeInTheDocument();
+    // All three are published, so there is nothing to Publish All.
+    expect(screen.queryByRole("button", { name: /publish all/i })).toBeNull();
+  });
+
+  it("UI-DTC-2: total-limited notice still offers Publish All when drafts exist", () => {
+    renderPanel(
+      [
+        makeMatch({ id: "p1", is_published: true }),
+        makeMatch({ id: "p2", is_published: true }),
+        makeMatch({ id: "d1" }),
+      ],
+      { draftTotalCapEnabled: true }
+    );
+
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 pending matches filled/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /publish all draft matches/i })).toBeInTheDocument();
+  });
+
+  it("UI-DTC-3: below the total budget — or flag off — shows no notice", () => {
+    const twoPublished = [
+      makeMatch({ id: "p1", is_published: true }),
+      makeMatch({ id: "p2", is_published: true }),
+    ];
+    const { unmount } = renderPanel(twoPublished, { draftTotalCapEnabled: true });
+    expect(screen.queryByRole("alert", { name: CAP_NOTICE })).toBeNull();
+    unmount();
+
+    renderPanel([...twoPublished, makeMatch({ id: "p3", is_published: true })], {
+      draftTotalCapEnabled: false,
+    });
+    expect(screen.queryByRole("alert", { name: CAP_NOTICE })).toBeNull();
+  });
+
+  it("UI-DTC-4: unready held rows count toward the total budget", () => {
+    renderPanel(
+      [
+        unreadyHold({ id: "h1", pulled_from_match_id: "src-1" }),
+        unreadyHold({ id: "h2", pulled_from_match_id: "src-2" }),
+        unreadyHold({ id: "h3", pulled_from_match_id: "src-3" }),
+      ],
+      { draftTotalCapEnabled: true }
+    );
+
+    // Unpublishable holds are excluded from the draft count, but the engine's
+    // total budget still counts them (they reserve players).
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 pending matches filled/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /publish all/i })).toBeNull();
+  });
+
+  it("UI-DTC-5: override still bounds unpublished drafts independently of the total budget", () => {
+    const { unmount } = renderPanel([makeMatch({ id: "p1", is_published: true })], {
+      draftTotalCapEnabled: true,
+      maxAutoDraftsOverride: 1,
+    });
+    // One published match on deck does not consume an override of 1.
+    expect(screen.queryByRole("alert", { name: CAP_NOTICE })).toBeNull();
+    unmount();
+
+    renderPanel([makeMatch({ id: "p1", is_published: true }), makeMatch({ id: "d1" })], {
+      draftTotalCapEnabled: true,
+      maxAutoDraftsOverride: 1,
+    });
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/1\/1 draft slots filled/)).toBeInTheDocument();
+  });
+
+  it("UI-DTC-6: when the draft cap and the total budget are both full, the notice names the total budget", () => {
+    renderPanel([makeMatch({ id: "d1" }), makeMatch({ id: "d2" }), makeMatch({ id: "d3" })], {
+      draftTotalCapEnabled: true,
+    });
+
+    expect(screen.getByRole("alert", { name: CAP_NOTICE })).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 pending matches filled/)).toBeInTheDocument();
+    expect(screen.queryByText(/draft slots filled/)).toBeNull();
+    expect(screen.getByRole("button", { name: /publish all draft matches/i })).toBeInTheDocument();
+  });
+});

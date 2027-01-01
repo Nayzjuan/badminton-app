@@ -70,6 +70,13 @@ interface OrganizerDashboardProps {
    * the flag is on. Default false keeps existing renders/tests unchanged.
    */
   rematchDeferEnabled?: boolean;
+  /**
+   * Server-read opt-in flag (MATCHMAKING_DRAFT_TOTAL_CAP, explicit `on` only).
+   * Client components cannot read server env; the organizer page passes this
+   * so the draft-cap notice mirrors the engine's total-pending budget. Default
+   * false keeps existing renders/tests unchanged.
+   */
+  draftTotalCapEnabled?: boolean;
 }
 
 export function OrganizerDashboard({
@@ -77,6 +84,7 @@ export function OrganizerDashboard({
   session,
   otherSessions = [],
   rematchDeferEnabled = false,
+  draftTotalCapEnabled = false,
 }: OrganizerDashboardProps) {
   // Active club slug when rendered under /c/[clubSlug]/… ; null on legacy routes.
   const clubSlug = useClubSlug();
@@ -687,6 +695,7 @@ export function OrganizerDashboard({
                   void refreshHeld();
                 }}
                 rematchDeferEnabled={rematchDeferEnabled}
+                draftTotalCapEnabled={draftTotalCapEnabled}
                 startCourt={startCourt}
                 onCallNextMatch={callNextMatch}
               />

@@ -6839,3 +6839,20 @@ Plan: `docs/plans/ROTATION_FRESHNESS_IMPLEMENTATION.md` (Task 0 numbers recorded
 - Task 2: “Suggest a fresher four” callout — pure `findFresherFourSuggestion`, explicit `Use this swap`, never auto-applies, else “No fresher group is waiting.”
 - Task 3 (`MATCHMAKING_REMATCH_DEFER`, default **off**, explicit `on` only): 3b defers a rematch fallback when no court needs a match, ≥1 in_progress and anchor not Red/Hard Cap (never Call Next) → `rematch_deferred` broadcast toast (not cap_saturation). 3a: auto-publish end/cancel runs engine inline, claims court `available`→`in_use`, retries that court; draft mode “Publish & start on Court N”; Call Next claims court (flag on), serialising competing starts.
 Tests: `rematch-defer.test.ts`, `rematch-defer-ui.test.tsx`, `rematch-defer-realdb.test.ts`, `least-rematch-fallback.test.ts`, `fresher-four*`. Integration needs `tests/integration/.env` matching local DB: local DB had `feat/club-pin-lookup` migrations not on origin/main; copied untracked to run, removed again.
+
+## 2026-12-31 — Annual leaderboard (branch, pending merge)
+
+- `feat/annual-leaderboard`: All-Time tab is now the selected Manila calendar year. Live service-only `get_year_leaderboard` / `get_leaderboard_years`; no minimum games; wins below 100 games, exact win % at 100+; ties raw %, differential, points for, name. `v_alltime_leaderboard_mat` is untouched and still feeds Wrapped awards.
+- Prod migration `20261231000005_annual_leaderboard` applied (stamp `20261231100921`); function ACLs, Manila boundaries, hidden-session exclusion and cross-club folding verified. **UNMERGED / NOT YET DEPLOYED**; independent review completed and all findings fixed.
+
+## 2027-01-01 — Year Wrapped MATCHS typo
+
+- Greeting + share copy used `plural(n, "match")`, which became `matchs` and CSS uppercased it to MATCHS. `plural()` now maps match→matches and loss→losses.
+
+## 2027-01-01 — Year Wrapped resend (recap card)
+
+- Cleared 2026 CHILLAX `year_wrapped_views` for everyone who had already launched: Miggy, Stelle, Rage, JVL, Jackie B. Left `E2E_OrganizerBot` so E2E is not interrupted. Snapshots and the publication were not touched. Next signed-in full-page refresh on a gated route relaunches Wrapped with the recap share card.
+
+## 2027-01-01 — Year Wrapped recap share card
+
+- Closing share card (in-app + PNG) is a recap of every chapter via `buildShareCardModel`, not a clone of the opening games card. Busiest month, streak, top partner, top rival, and non-volume honors sit under games/record/season bars. PNG stays 4:5; in-app card can grow past that.

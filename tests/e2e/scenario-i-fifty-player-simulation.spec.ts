@@ -392,8 +392,9 @@ test.describe("Group 1 — Player Registration", () => {
       await page.locator("#display_name").fill(uniqueName);
       await page.locator("#pin").fill("7777");
 
-      // Click the Intermediate skill level radio label (default may differ by UI state)
-      await page.getByText("Intermediate").first().click();
+      // The compact registration picker is a native <select name="skill_level">.
+      // Selecting by value is stable across the option's visible label.
+      await page.locator('select[name="skill_level"]').selectOption("intermediate");
 
       // Submit
       await page.locator("button[type='submit']").click();
@@ -406,21 +407,38 @@ test.describe("Group 1 — Player Registration", () => {
       // Allow time for the server action + auth round-trips + replica lag.
       await page.waitForTimeout(3_000);
 
-      // DB IS THE SOURCE OF TRUTH: verify the new player's profile was
-      // created.  The signInAnonymously action creates an auth user and
-      // upserts a profile with the supplied display_name.
+      // DB IS THE SOURCE OF TRUTH: the signInAnonymously action creates the
+      // auth user/profile, then the /j/<sessionId> JoinFinalizer enrolls the
+      // player in the club and queues them. Assert the whole registration→join
+      // hand-off, not just that a profile row exists.
       await expect
         .poll(
           async () => {
             const { data: profiles } = await db
               .from("profiles")
               .select("id")
-              .eq("display_name", uniqueName);
-            return profiles?.length ?? 0;
+              .eq("display_name", uniqueName)
+              .limit(1);
+            const playerId = profiles?.[0]?.id;
+            if (!playerId) return { profile: 0, member: 0, queued: 0 };
+
+            const [{ data: members }, { data: entries }] = await Promise.all([
+              db.from("club_members").select("id").eq("player_id", playerId).eq("is_active", true),
+              db
+                .from("queue_entries")
+                .select("status")
+                .eq("player_id", playerId)
+                .eq("session_id", sessionId),
+            ]);
+            return {
+              profile: 1,
+              member: (members?.length ?? 0) > 0 ? 1 : 0,
+              queued: (entries ?? []).some((entry) => entry.status === "waiting") ? 1 : 0,
+            };
           },
-          { timeout: 12_000, intervals: [500, 1_000, 1_000, 2_000] }
+          { timeout: 15_000, intervals: [500, 1_000, 1_000, 2_000] }
         )
-        .toBeGreaterThan(0);
+        .toEqual({ profile: 1, member: 1, queued: 1 });
 
       // The user must NOT have ended up locked at the organizer dashboard
       // for the sandbox session — that would indicate cookie cross-wiring.
@@ -434,7 +452,10 @@ test.describe("Group 1 — Player Registration", () => {
         .select("id")
         .eq("display_name", uniqueName);
       for (const p of profiles ?? []) {
-        await db.auth.admin.deleteUser(p.id);
+        await db.from("queue_entries").delete().eq("player_id", p.id);
+        await db.from("club_members").delete().eq("player_id", p.id);
+        await db.from("year_wrapped_views").delete().eq("player_id", p.id);
+        await db.auth.admin.deleteUser(p.id).catch(() => undefined);
       }
     }
   });
@@ -499,34 +520,24 @@ test.describe("Group 1 — Player Registration", () => {
 
       await page.locator("#display_name").fill(dupName);
       await page.locator("#pin").fill("1234");
-      await page.getByText("Intermediate").first().click();
+      await page.locator('select[name="skill_level"]').selectOption("intermediate");
       await page.locator("button[type='submit']").click();
 
-      await page.waitForTimeout(2_500);
-
-      // The user must NOT have landed on the live player-session URL.
+      // Duplicate-name signup must not create a second profile or navigate.
+      // The login form switches to the RETURNING tab with the name prefilled,
+      // so a reconnect with the PIN is one step away.
+      await expect(page.getByRole("tab", { name: /returning/i })).toHaveAttribute(
+        "aria-selected",
+        "true",
+        { timeout: 15_000 }
+      );
       expect(page.url()).not.toMatch(/\/play\/[0-9a-f-]{36}$/);
-
-      // Verify the rejection produced a visible alert with relevant text.
-      // Zod underscore validation is now ruled out (name has no underscore),
-      // so the duplicate-name check should fire and return "Name taken." or
-      // the returning-player message.
-      const errorAlert = page.locator("[role='alert']").first();
-      const alertCount = await page.locator("[role='alert']").count();
-      if (alertCount > 0 && (await errorAlert.isVisible().catch(() => false))) {
-        const errorText = (await errorAlert.textContent().catch(() => "")) ?? "";
-        const lower = errorText.toLowerCase();
-        expect(
-          lower.includes("name") ||
-            lower.includes("taken") ||
-            lower.includes("exists") ||
-            lower.includes("already") ||
-            lower.includes("error") ||
-            lower.includes("reconnect") ||
-            lower.includes("played") ||
-            lower.includes("before")
-        ).toBe(true);
-      }
+      await expect(page.locator("#reconnect_name")).toHaveValue(dupName);
+      const { data: sameNameProfiles } = await db
+        .from("profiles")
+        .select("id")
+        .eq("display_name", dupName);
+      expect(sameNameProfiles?.length).toBe(1);
     } finally {
       await ctx.close();
       // Clean up the dup tester so subsequent runs start clean.
@@ -537,25 +548,29 @@ test.describe("Group 1 — Player Registration", () => {
 
   // [I-1c] Submitting without a PIN (empty) is blocked
   test("[I-1c] form requires a 4-digit PIN — empty PIN is rejected", async ({ browser }) => {
+    const db = adminDb();
+    // Valid name (no underscores) so the only failing field is the empty PIN.
+    const noPinName = `NoPin Tester ${String(Date.now()).slice(-6)}`;
     const ctx = await browser.newContext({ extraHTTPHeaders: BYPASS_HEADERS });
     const page = await ctx.newPage();
 
     try {
       await page.goto(`${process.env.TEST_BASE_URL}${clubJoin(CLUB_SLUG, sessionId)}`);
 
-      await page.locator("#display_name").fill("E2E_NoPin_Test");
+      await page.locator("#display_name").fill(noPinName);
       // Intentionally leave PIN empty — do NOT fill #pin
-      await page.getByText("Intermediate").first().click();
+      await page.locator('select[name="skill_level"]').selectOption("intermediate");
 
       await page.locator("button[type='submit']").click();
 
-      // Should NOT navigate away to a player session page.
-      // HTML5 validation (required PIN) may block the submit entirely, or the
-      // server may return an error — either way, the player session URL must
-      // not appear.  We intentionally don't assert the exact URL here because
-      // different browsers/React versions may show the join page or the root.
-      await page.waitForTimeout(1_500);
+      // Client-side Zod validation must surface the PIN error and stay put.
+      await expect(page.locator("#pin_error")).toBeVisible({ timeout: 5_000 });
       expect(page.url()).not.toMatch(/\/play\/[0-9a-f-]{36}$/);
+      const { data: blockedProfiles } = await db
+        .from("profiles")
+        .select("id")
+        .eq("display_name", noPinName);
+      expect(blockedProfiles?.length ?? 0).toBe(0);
     } finally {
       await ctx.close();
     }

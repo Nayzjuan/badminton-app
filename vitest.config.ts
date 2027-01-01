@@ -113,6 +113,21 @@ export default defineConfig({
         "src/app/actions/h2h.ts",
         "src/app/actions/history.ts",
         "src/app/actions/oauth.ts",
+        // Auth / login / OAuth entry surfaces: the paths a player walks to get
+        // into a session. Every file here clears the global per-file floor
+        // (measured 2027-01-01 on the full unit suite) and is pinned so a
+        // refactor of login, reconnect, or Google linking cannot quietly drop
+        // the regression protection without failing the build.
+        "src/app/actions/auth.ts",
+        "src/app/auth/callback/route.ts",
+        "src/app/auth/continue-google/route.ts",
+        "src/app/start/page.tsx",
+        "src/app/page.tsx",
+        "src/components/login-form.tsx",
+        "src/components/join/join-finalizer.tsx",
+        "src/lib/auth-entry.ts",
+        "src/lib/oauth-merge.ts",
+        "src/lib/oauth-guest-merge.ts",
         "src/app/actions/rename.ts",
         "src/app/actions/upcoming-match.ts",
         "src/app/actions/wrapped.ts",

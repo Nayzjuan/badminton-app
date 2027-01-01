@@ -490,9 +490,20 @@ export async function reconnectPlayer(
   // Guard: if the old account has Google linked, PIN reconnect would create a
   // new anonymous user and lose the Google identity. Direct the player to
   // "Continue with Google" instead — that flow signs back into the same user.
-  const { data: oldAuthData } = await service.auth.admin.getUserById(oldUserId);
+  const { data: oldAuthData, error: oldAuthError } =
+    await service.auth.admin.getUserById(oldUserId);
+  if (oldAuthError || !oldAuthData?.user) {
+    // Fail closed: a transient Auth API error must never read as "no Google
+    // identity" — that would migrate the account to a fresh anonymous user
+    // and strip the Google link from the player's sign-in options.
+    console.error(
+      "[reconnectPlayer] Google-link check failed:",
+      oldAuthError?.message ?? "auth user missing"
+    );
+    return { success: false, error: "Could not check your account. Please try again." };
+  }
   const oldHasGoogleLinked =
-    oldAuthData?.user?.identities?.some((id) => id.provider === "google") ?? false;
+    oldAuthData.user.identities?.some((id) => id.provider === "google") ?? false;
   if (oldHasGoogleLinked) {
     return {
       success: false,

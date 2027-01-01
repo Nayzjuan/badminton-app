@@ -13,7 +13,7 @@ import { getClubBySlug, getRequestUser } from "@/lib/clubs";
 import { OrganizerDashboard } from "@/components/organizer/organizer-dashboard";
 import { SessionRecap } from "@/components/organizer/session-recap";
 import { PUBLIC_PROFILE_COLUMNS, PUBLIC_SESSION_COLUMNS } from "@/types/database";
-import { isRematchDeferEnabled } from "@/lib/matchmaking-slots";
+import { isDraftTotalCapEnabled, isRematchDeferEnabled } from "@/lib/matchmaking-slots";
 
 interface PageProps {
   params: Promise<{ clubSlug: string; sessionId: string }>;
@@ -91,6 +91,7 @@ export default async function ClubOrganizerDashboardPage({ params }: PageProps) 
       session={session}
       otherSessions={otherSessions}
       rematchDeferEnabled={isRematchDeferEnabled()}
+      draftTotalCapEnabled={isDraftTotalCapEnabled()}
     />
   );
 }

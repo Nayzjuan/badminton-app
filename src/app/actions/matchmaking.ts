@@ -67,6 +67,7 @@ import {
   anchorAllowsEscapeHold,
   anchorBlocksRematchDefer,
   escapeHoldBlockedByD4,
+  isDraftTotalCapEnabled,
   isFreshnessRefreshEnabled,
   isRematchDeferEnabled,
   planSlots,
@@ -238,6 +239,34 @@ export async function callNextMatch(
   if (rematchDefer) {
     const claimed = await claimAvailableCourt(service, sessionId, courtId);
     if (!claimed) {
+      // A court left `in_use` with no live match is the stuck-release case:
+      // the card looks free, but the claim requires `available`. Say so.
+      // Do not free it here — the same status is also a start that has
+      // claimed the court and not yet written its match.
+      const { data: stuck } = await service
+        .from("courts")
+        .select("status")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (stuck?.status === "in_use") {
+        const { data: live, error: liveErr } = await service
+          .from("matches")
+          .select("id")
+          .eq("session_id", sessionId)
+          .eq("court_id", courtId)
+          .eq("status", "in_progress")
+          .limit(1);
+        // A failed read is not "no match". The same empty-looking court is
+        // also a start that has claimed it and not yet written the match.
+        if (!liveErr && (live ?? []).length === 0) {
+          return {
+            success: false,
+            message:
+              "That court is marked in use but has no match yet. Wait a moment and call next again. If this keeps happening, close and reopen the court.",
+          };
+        }
+      }
       return { success: false, message: "That court is not available." };
     }
   }
@@ -777,13 +806,16 @@ async function runEngineInternal(
   const pairFlags = readPairRuleFlags();
   // Task 3: explicit `on` only — unset means OFF (see isRematchDeferEnabled).
   const rematchDefer = isRematchDeferEnabled();
+  // Opt-in draft-mode total pending budget — explicit `on` only.
+  const draftTotalCap = isDraftTotalCapEnabled();
 
   const waitingCount = waitingRows?.length ?? 0;
-  const { dynamicCap, effectiveCap, draftCount, slotsAvailable } = planSlots({
+  const { dynamicCap, effectiveCap, draftCount, totalPending, slotsAvailable } = planSlots({
     waitingCount,
     override: sessionRow?.max_auto_drafts_override ?? null,
     autoPublish,
     pendingRows,
+    draftTotalCap,
   });
 
   // Mode-dependent cap count, both derived from the single pending-match read.
@@ -821,18 +853,21 @@ async function runEngineInternal(
   //   pending set.
   console.log(
     `[engine] runEngineInternal: mode=${autoPublish ? "auto" : "draft"} courts=${courtCount} ` +
-      `waiting=${waitingCount} pending=${draftCount} dynamic=${dynamicCap} ` +
+      `waiting=${waitingCount} pending=${draftCount} totalPending=${totalPending} dynamic=${dynamicCap} ` +
       `effective=${effectiveCap} slots=${slotsAvailable} freshnessRefresh=${freshnessRefresh ? "on" : "off"} ` +
-      `rematchDefer=${rematchDefer ? "on" : "off"}`
+      `rematchDefer=${rematchDefer ? "on" : "off"} draftTotalCap=${draftTotalCap ? "on" : "off"}`
   );
   logEngineEvent({
     sessionId,
     kind: "engine_run",
     payload: {
       rematchDefer,
+      draftTotalCap,
       autoPublish,
       bypassGate,
       slotsAvailable,
+      totalPending,
+      dynamicCap,
       waitingCount,
       courtCount,
       leastRematchFallback: pairFlags.leastRematchFallback,
@@ -840,9 +875,16 @@ async function runEngineInternal(
     },
   });
   if (slotsAvailable <= 0) {
-    console.log(
-      `[engine] runEngineInternal: draft cap reached (${draftCount}/${effectiveCap}) — skipping`
-    );
+    if (draftTotalCap && !autoPublish) {
+      console.log(
+        `[engine] runEngineInternal: draft cap reached (draft ${draftCount}/${effectiveCap}, ` +
+          `total pending ${totalPending}/${dynamicCap}) — skipping`
+      );
+    } else {
+      console.log(
+        `[engine] runEngineInternal: draft cap reached (${draftCount}/${effectiveCap}) — skipping`
+      );
+    }
     return { rematchBlocked: false };
   }
 

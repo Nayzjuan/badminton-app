@@ -41,6 +41,7 @@ const mockCourt: Court = {
   session_id: "sess-1",
   name: "Court 1",
   status: "in_use",
+  status_version: 0,
   created_at: "2026-01-01T00:00:00Z",
 };
 

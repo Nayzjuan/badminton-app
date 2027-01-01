@@ -157,6 +157,7 @@ function makeCourt(name: string, status: Court["status"] = "available"): Court {
     session_id: SESSION_ID,
     name,
     status,
+    status_version: 0,
     created_at: "2026-08-21T09:00:00.000Z",
   };
 }

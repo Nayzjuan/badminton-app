@@ -36,6 +36,190 @@ import { closePendingScoreCorrections } from "@/lib/session-notice-write";
 import { DUPLICATE_ROSTER_WINDOW_MINUTES } from "@/lib/constants";
 import { parseJsonRpcResult, scoreActorType } from "@/lib/score-attribution";
 
+/** Attempts to mark a court available after a match ends or is cancelled. */
+const COURT_RELEASE_ATTEMPTS = 3;
+
+/**
+ * Mark a court `available` once its match has ended or been cancelled and
+ * nothing was promoted onto it.
+ *
+ * The write used to be fire-and-forget. A single failed update left the court
+ * `in_use` with no live match. With MATCHMAKING_REMATCH_DEFER on, Call Next
+ * then refuses that court ("That court is not available.") and the organizer
+ * sees a free-looking card that will not start. Retrying covers a transient
+ * failure; a court that is already `available` counts as done. Call Next does
+ * not reclaim an `in_use` court on its own: during a start the same status
+ * means another request holds the claim, and freeing it could seat two
+ * matches on one court.
+ *
+ * Never throws. The score or cancel is already committed, so a court that
+ * stays stuck is logged and the action still succeeds.
+ *
+ * The free write is conditional on `status_version`. A lost response can
+ * be followed by Call Next claiming the court (`available` → `in_use`)
+ * before the match row exists. That claim bumps the version, so a retry
+ * matches no row and does not clear the claim. Status alone cannot tell
+ * that claim apart from a free write that never landed.
+ */
+async function releaseCourtAfterMatch(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  // Pin the version from the first successful read of this release. A later
+  // attempt must not adopt a newer version: a claim that landed after a lost
+  // free write is exactly that newer version, and freeing it would clear the claim.
+  let releaseVersion: number | null = null;
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    try {
+      const { data: court, error: courtErr } = await db
+        .from("courts")
+        .select("status, status_version")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (courtErr || !court) {
+        console.error(
+          `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS}: court read failed:`,
+          courtErr?.message ?? "court row missing"
+        );
+        continue;
+      }
+      // Already free, or closed by the organizer. Do not free it again.
+      // If this release already saw the court in_use, an available read can
+      // mean our free write committed and the response was lost. A match
+      // may have started in that gap, so occupancy still has to be checked.
+      if (court.status === "closed") return;
+      if (court.status === "available") {
+        if (releaseVersion !== null) {
+          await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
+        }
+        return;
+      }
+      if (releaseVersion === null) releaseVersion = court.status_version;
+      else if (court.status_version !== releaseVersion) return;
+
+      // Never free a court that already has a live match.
+      const { data: live, error: liveErr } = await db
+        .from("matches")
+        .select("id")
+        .eq("session_id", sessionId)
+        .eq("court_id", courtId)
+        .eq("status", "in_progress")
+        .limit(1);
+      if (liveErr) {
+        console.error(
+          `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS}: live-match check failed:`,
+          liveErr.message
+        );
+        continue;
+      }
+      if ((live ?? []).length > 0) return;
+
+      const { data: freed, error } = await db
+        .from("courts")
+        .update({ status: "available" as const })
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .eq("status", "in_use")
+        .eq("status_version", releaseVersion)
+        .select("id");
+      if (!error && (freed ?? []).length > 0) {
+        await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
+        return;
+      }
+
+      // Zero rows, or an error whose write may still have committed.
+      // A changed version means another writer moved the court; stop.
+      const { data: row, error: readErr } = await db
+        .from("courts")
+        .select("status, status_version")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (!readErr && row) {
+        if (row.status === "closed") return;
+        if (row.status === "available") {
+          await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
+          return;
+        }
+        if (row.status_version !== releaseVersion) return;
+      }
+      if (!error) continue;
+      console.error(
+        `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+        error.message
+      );
+    } catch (err) {
+      console.error(
+        `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} threw:`,
+        err
+      );
+    }
+  }
+}
+
+/**
+ * After a free write, put the court back to `in_use` when a match is already
+ * live, or when the seated-match read cannot prove the court is empty.
+ * An occupied court marked `available` can seat a second match. A court left
+ * `in_use` with no match is the stuck state Call Next already names.
+ */
+async function restoreCourtIfSeatedOrUnknown(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  let seatedKnownEmpty = false;
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    const { data: seated, error: seatedErr } = await db
+      .from("matches")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("court_id", courtId)
+      .eq("status", "in_progress")
+      .limit(1);
+    if (seatedErr) {
+      console.error(
+        `[${label}] seated-match check attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+        seatedErr.message
+      );
+      continue;
+    }
+    if ((seated ?? []).length === 0) {
+      seatedKnownEmpty = true;
+      break;
+    }
+    await markCourtInUse(db, sessionId, courtId, label);
+    return;
+  }
+  if (!seatedKnownEmpty) {
+    await markCourtInUse(db, sessionId, courtId, label);
+  }
+}
+
+async function markCourtInUse(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    const { error } = await db
+      .from("courts")
+      .update({ status: "in_use" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId);
+    if (!error) return;
+    console.error(
+      `[${label}] restoring court in_use attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+      error.message
+    );
+  }
+}
+
 /**
  * R3-1 / cancel restore: a player named in `pulled_player_ids` is reserved
  * as drafted only if they are still on that hold's roster. The pointer is
@@ -414,10 +598,7 @@ async function endMatchInternal(
 
     if (!promoted.success && promoted.code !== "start_logging_missing") {
       // No on-deck match — free the court immediately.
-      await db
-        .from("courts")
-        .update({ status: "available" as const })
-        .eq("id", match.court_id);
+      await releaseCourtAfterMatch(db, match.session_id, match.court_id, "endMatch");
     }
     if (promoted.code !== "start_logging_missing") {
       if (!promoted.success) {
@@ -1015,10 +1196,7 @@ export async function cancelMatchAction(matchId: string): Promise<MatchActionRes
     promotedOnFree = promoted.success;
     if (!promoted.success && !startLoggingMissing) {
       // Nothing on deck — free the court for manual use.
-      await db
-        .from("courts")
-        .update({ status: "available" as const })
-        .eq("id", match.court_id);
+      await releaseCourtAfterMatch(db, match.session_id, match.court_id, "cancelMatch");
     }
     // Task 3a: on a failed promotion, run the engine inline and try THIS
     // court once more (auto-publish + flag on; flag off = old schedule).

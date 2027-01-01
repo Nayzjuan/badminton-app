@@ -45,15 +45,38 @@ export function planSlots(args: {
   override: number | null;
   autoPublish: boolean;
   pendingRows: PendingCapRow[];
-}): { dynamicCap: number; effectiveCap: number; draftCount: number; slotsAvailable: number } {
+  /**
+   * MATCHMAKING_DRAFT_TOTAL_CAP. Draft mode only: also bound TOTAL pending
+   * matches (published on-deck + unpublished drafts + held) by the engine's own
+   * dynamic cap (3/5/6 by waiting-pool size), independently of the organizer's
+   * unpublished-draft override. Off unless explicitly passed/true.
+   */
+  draftTotalCap?: boolean;
+}): {
+  dynamicCap: number;
+  effectiveCap: number;
+  draftCount: number;
+  totalPending: number;
+  slotsAvailable: number;
+} {
   const dynamicCap = getDynamicDraftCap(args.waitingCount);
   const effectiveCap = args.override != null ? Math.min(args.override, dynamicCap) : dynamicCap;
   const draftCount = countDraftsAgainstCap(args.autoPublish, args.pendingRows);
+  const totalPending = args.pendingRows.length;
+  const draftSlots = Math.max(0, effectiveCap - draftCount);
+  // Draft mode only. `max_auto_drafts_override` remains a ceiling for the
+  // UNPUBLISHED draft count; this is a second, independent budget on the TOTAL
+  // pending set, using the dynamic 3/5/6 cap. A published on-deck match must
+  // not consume the organizer's override budget (that would stop new drafts on
+  // a 4-court night capped at 1 or 2), while it still counts toward the total.
+  const useTotalCap = !args.autoPublish && args.draftTotalCap === true;
+  const totalSlots = Math.max(0, dynamicCap - totalPending);
   return {
     dynamicCap,
     effectiveCap,
     draftCount,
-    slotsAvailable: Math.max(0, effectiveCap - draftCount),
+    totalPending,
+    slotsAvailable: useTotalCap ? Math.min(draftSlots, totalSlots) : draftSlots,
   };
 }
 
@@ -132,6 +155,21 @@ export function readPairRuleFlags(): PairRuleFlags {
 // through isEnvFlagEnabled.
 export function isRematchDeferEnabled(
   env: string | undefined = process.env.MATCHMAKING_REMATCH_DEFER
+): boolean {
+  return env != null && env.trim().toLowerCase() === "on";
+}
+
+// ─────────────────────────────────────────────────────────────
+// MATCHMAKING_DRAFT_TOTAL_CAP — opt-in total pending budget (draft mode)
+// ─────────────────────────────────────────────────────────────
+// Ships OFF (explicit "on" only), like MATCHMAKING_REMATCH_DEFER. When on,
+// draft-mode sessions also limit the TOTAL pending matches (published on-deck +
+// unpublished drafts + held) to the engine's dynamic cap (3/5/6 by waiting-pool
+// size). The organizer's max_auto_drafts_override stays a ceiling on the
+// UNPUBLISHED-draft count only, so a night capped at 1–2 drafts can still
+// publish and keep up to the dynamic total.
+export function isDraftTotalCapEnabled(
+  env: string | undefined = process.env.MATCHMAKING_DRAFT_TOTAL_CAP
 ): boolean {
   return env != null && env.trim().toLowerCase() === "on";
 }
