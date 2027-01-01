@@ -94,7 +94,8 @@ Implemented behind `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default **
 - Adds a separate budget on **total pending** matches (published on-deck + unpublished drafts + held, including unready holds) using the engine's own dynamic cap (3/5/6 by waiting-count thresholds 25/30).
 - `slotsAvailable = min(max(0, effectiveCap − draftCount), max(0, dynamicCap − totalPending))`.
 - Auto-publish mode unaffected (it already counts published-or-held). Flag off = previous behaviour exactly.
-- Tests: `tests/unit/draft-total-cap.test.ts` (DTC-1…9), `tests/integration/draft-total-cap.test.ts` (DTC-INT-1…4; includes the override-1/2 + published-on-deck case).
+- Organizer notice mirrors it: the server reads the flag and passes it through `OrganizerDashboard` to `OnDeckPanel`, which shows the total-pending message when `totalPending >= dynamicCap` and the unpublished-draft cap is not binding. Tests `tests/unit/held-draft-ui.test.tsx` UI-DTC-1…5 pin the total-limited message, Publish All availability, unready-hold counting, and override independence.
+- Tests: `tests/unit/draft-total-cap.test.ts` (DTC-1…9), `tests/integration/draft-total-cap.test.ts` (DTC-INT-1…4; includes the override-1/2 + published-on-deck case). The simulation harness asserts `actionErrors` is empty for every run.
 
 **Paired result (same 5 seeds; cap off vs on, production flag on):**
 
