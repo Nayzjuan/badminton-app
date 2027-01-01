@@ -183,6 +183,66 @@ describe("court release retry", () => {
     expect(live ?? []).toHaveLength(1);
   });
 
+  it("CR-6: a failed live-match read is retried and the court is still released", async () => {
+    const s = await draftSession("on");
+    let failedReads = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (
+        failedReads === 0 &&
+        method === "GET" &&
+        url.includes("/rest/v1/matches") &&
+        url.includes("court_id=eq.") &&
+        url.includes("status=eq.in_progress")
+      ) {
+        failedReads++;
+        return new Response(JSON.stringify({ message: "injected live-match read failure" }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 7);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(failedReads).toBe(1);
+    expect(await courtStatus(s.courtId)).toBe("available");
+  });
+
+  it("CR-7: a lost response after the court was freed does not free it again", async () => {
+    const s = await draftSession("on");
+    let lost = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+        lost = true;
+        const res = await realFetch(input, init);
+        expect(res.ok).toBe(true);
+        return new Response(JSON.stringify({ message: "injected lost response" }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 6);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(lost).toBe(true);
+    expect(await courtStatus(s.courtId)).toBe("available");
+  });
+
   it("CR-4: with the rematch flag off, Call Next still starts on a stuck court", async () => {
     const s = await draftSession("off");
     failCourtUpdates(COURT_RELEASE_FAILS);

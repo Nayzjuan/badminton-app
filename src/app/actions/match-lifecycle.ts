@@ -75,10 +75,10 @@ async function releaseCourtAfterMatch(
         .limit(1);
       if (liveErr) {
         console.error(
-          `[${label}] court release stopped: live-match check failed:`,
+          `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS}: live-match check failed:`,
           liveErr.message
         );
-        return;
+        continue;
       }
       if ((live ?? []).length > 0) return;
       const { error } = await db
@@ -103,6 +103,16 @@ async function releaseCourtAfterMatch(
         }
         return;
       }
+      // The write may have committed even though the response was lost.
+      // If the court is already available, stop. A later claim also leaves
+      // the court in_use, which this read cannot tell apart from a failed write.
+      const { data: row, error: readErr } = await db
+        .from("courts")
+        .select("status")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (!readErr && (row?.status === "available" || row?.status === "closed")) return;
       console.error(
         `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
         error.message
