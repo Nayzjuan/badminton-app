@@ -151,7 +151,7 @@ export interface MatchmakingResult {
    */
   hasDraftsBlocking?: boolean;
   /** start_match_on_court is missing — do not treat this as an empty on-deck. */
-  code?: "start_logging_missing";
+  code?: "start_logging_missing" | "court_occupied";
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -230,11 +230,10 @@ export async function callNextMatch(
   }
 
   // ── Task 3: claim the court before any promotion (flag on only) ──
-  // start_match_on_court does not check that the court is free (fact 2 in
-  // the plan), so two starts could otherwise seat two matches on one court.
-  // The atomic available → in_use update serialises every flag-on start
-  // path: this one and the late-draft retry in refillFreedCourtAfterPromotion.
-  // With the flag off, Call Next behaves exactly as before.
+  // start_match_on_court locks the court and refuses a court that already
+  // has a live match. The flag-on claim still serialises available → in_use
+  // before that start, so a claim with no match row yet cannot be treated
+  // as a free court. With the flag off, Call Next does not claim.
   const rematchDefer = isRematchDeferEnabled();
   if (rematchDefer) {
     const claimed = await claimAvailableCourt(service, sessionId, courtId);
@@ -288,7 +287,9 @@ export async function callNextMatch(
       await scheduleEngineForSession(sessionId);
       return promoted;
     }
-    if (promoted.code === "start_logging_missing") return promoted;
+    if (promoted.code === "start_logging_missing" || promoted.code === "court_occupied") {
+      return promoted;
+    }
 
     // 2. No on-deck match — check toggle.
     // Must use the service client: the sessions table RLS SELECT policy only
@@ -316,7 +317,9 @@ export async function callNextMatch(
       holdsCourtClaim = false;
       return promoted;
     }
-    if (promoted.code === "start_logging_missing") return promoted;
+    if (promoted.code === "start_logging_missing" || promoted.code === "court_occupied") {
+      return promoted;
+    }
     // Surface the draft-blocking signal so the organizer sees "review drafts"
     // rather than the generic "not enough players" when drafts are the real reason.
     if (promoted.hasDraftsBlocking) return promoted;
@@ -1680,6 +1683,7 @@ export async function promoteOnDeckMatchInternal(
     return {
       success: false,
       message: startResult?.error ?? "Failed to promote on-deck match.",
+      code: startResult?.code === "court_occupied" ? "court_occupied" : undefined,
     };
   }
 
