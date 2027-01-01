@@ -127,6 +127,8 @@ describe("Year Wrapped story copy and states", () => {
     expect(html).toContain("302 / 300+");
     expect(html).toContain("95 losses");
     expect(html).not.toContain("losss");
+    expect(html).toContain("1,919 matches");
+    expect(html).not.toContain("matchs");
     expect(html).toContain("Night of the Year");
     expect(html).toContain("7–0 on 25 Jul. A perfect night.");
     expect(html).toContain("Longest Night");
@@ -344,6 +346,15 @@ describe("Year Wrapped story copy and states", () => {
     expect(teaser).not.toContain("games");
     expect(teaser).not.toContain("sessions");
     expect(teaser).not.toContain("months");
+    unmount();
+  });
+
+  it("uses the English plural on the greeting for more than one match", () => {
+    const { container, unmount } = renderDom(
+      <YearWrappedShell data={makeData()} exitHref="/" exitLabel="Home" />
+    );
+    expect(container.querySelector(".greet-stat--matches span")?.textContent).toBe("matches");
+    expect(container.textContent).not.toContain("matchs");
     unmount();
   });
 

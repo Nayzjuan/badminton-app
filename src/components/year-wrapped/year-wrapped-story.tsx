@@ -410,7 +410,7 @@ export function YearWrappedStory({
       <>
         <strong>
           {formatWholeNumber(stats.games)} of the club&rsquo;s{" "}
-          {formatWholeNumber(stats.clubMatches)} {plural(stats.clubMatches, "match")}
+          {formatWholeNumber(stats.clubMatches)} {plural(stats.clubMatches, "match", "matches")}
         </strong>{" "}
         had {playerName} on court in {year}.
       </>
@@ -418,7 +418,7 @@ export function YearWrappedStory({
       <>
         <strong>
           {formatWholeNumber(stats.games)} of the club&rsquo;s{" "}
-          {formatWholeNumber(stats.clubMatches)} {plural(stats.clubMatches, "match")}
+          {formatWholeNumber(stats.clubMatches)} {plural(stats.clubMatches, "match", "matches")}
         </strong>{" "}
         had you on court in {year}.
       </>

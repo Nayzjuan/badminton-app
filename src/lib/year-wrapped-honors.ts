@@ -210,8 +210,14 @@ export function formatWholeNumber(value: number): string {
   return Math.round(Number.isFinite(value) ? value : 0).toLocaleString("en-US");
 }
 
+const IRREGULAR_PLURALS: Record<string, string> = {
+  match: "matches",
+  loss: "losses",
+};
+
 export function plural(count: number, singular: string, pluralForm?: string): string {
-  return count === 1 ? singular : (pluralForm ?? `${singular}s`);
+  if (count === 1) return singular;
+  return pluralForm ?? IRREGULAR_PLURALS[singular] ?? `${singular}s`;
 }
 
 export function formatStreakRange(start: string | null, end: string | null): string {

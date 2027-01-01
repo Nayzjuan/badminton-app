@@ -490,7 +490,7 @@ export function YearWrappedShell({
               </div>
               <div className="greet-stat greet-stat--matches">
                 <strong>{formatWholeNumber(greetMatches)}</strong>
-                <span>{plural(data.stats.clubMatches, "match")}</span>
+                <span>{plural(data.stats.clubMatches, "match", "matches")}</span>
               </div>
             </div>
             <p className="greet-season">one season · {data.year}</p>
