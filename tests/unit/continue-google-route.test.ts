@@ -80,7 +80,11 @@ describe("/auth/continue-google", () => {
 
   it("CG-2 (negative): a tampered or expired merge cookie is refused", async () => {
     const valid = createMergeToken(GUEST);
-    const tampered = valid.slice(0, -2) + "00";
+    // Replacing the last two hex digits with "00" is a no-op when the signature
+    // already ends in "00", and the route then accepts the cookie. Flip the
+    // final digit so the tampered token always differs from the valid one.
+    const tampered = valid.slice(0, -1) + (valid.endsWith("0") ? "1" : "0");
+    expect(tampered).not.toBe(valid);
     for (const token of [
       tampered,
       createMergeToken(GUEST, Date.now() - 11 * 60 * 1000),
