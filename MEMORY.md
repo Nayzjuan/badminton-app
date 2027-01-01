@@ -17,24 +17,19 @@
 
 ---
 
+## 2027-01-01 — Matchmaking sim harness + draft total cap (off)
+
+- Opt-in harness: `npm run test:simulation` (`simulations/matchmaking/draft-cap-fairness.test.ts`, not CI; local Supabase, 240 min, real actions). Matrix: draft mode, rematch flag on/off paired, 0.4–2.8 min publish/seat delay, 2c/18p & 4c/35p/38p, 5 seeds.
+- Flag-on rerun: draft repeats 2c 9.9% (flag off 34.3%), 4c/38 2.6% (flag off 10.0%), 4c/35 2.1%; auto-publish 4c 1.5%. Draft cost is court idle (30–48 m vs 7). Earlier 26–38% draft gap was flag-off + instant publish.
+- `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default OFF): total pending (published+unpublished+held) bounded by dynamic 3/5/6; override still bounds unpublished. Paired 5-seed: repeats 2c 10.2 vs 9.9%, 4c/35 2.6 vs 2.1%, 4c/38 3.4 vs 2.6%, slightly fewer matches → **do NOT enable**.
+- No session since flag enabled (last 2026-12-19) → #3 first flag-on night pending.
+
 ## 2027-01-01 — QA: auth/login review
 
 - E2E Regression red nightly since Dec 23: stale Group 1 skill selector + N-5 fixture in hidden sandbox. Fixed; Groups 1–2 + N-5 pass on prod.
 - Auth login/OAuth files pinned to the unit coverage ratchet (auth.ts 94% lines); continue-google/reconnect tests added.
 - `reconnectPlayer` fails closed on `getUserById` error (never strips Google link; RP-7).
 - Open: R-2a probe-timeout fallback (OBC-10d); scenario-c toast flake.
-
-## 2027-01-01 — Year Wrapped MATCHS typo
-
-- Greeting + share copy used `plural(n, "match")`, which became `matchs` and CSS uppercased it to MATCHS. `plural()` now maps match→matches and loss→losses.
-
-## 2027-01-01 — Year Wrapped resend (recap card)
-
-- Cleared 2026 CHILLAX `year_wrapped_views` for everyone who had already launched: Miggy, Stelle, Rage, JVL, Jackie B. Left `E2E_OrganizerBot` so E2E is not interrupted. Snapshots and the publication were not touched. Next signed-in full-page refresh on a gated route relaunches Wrapped with the recap share card.
-
-## 2027-01-01 — Year Wrapped recap share card
-
-- Closing share card (in-app + PNG) is a recap of every chapter via `buildShareCardModel`, not a clone of the opening games card. Busiest month, streak, top partner, top rival, and non-volume honors sit under games/record/season bars. PNG stays 4:5; in-app card can grow past that.
 
 ## 2027-01-01 — JVL identity merge
 

@@ -80,7 +80,7 @@ When `MATCHMAKING_REMATCH_DEFER` is on, auto-publish end/cancel that finds nothi
 | Toggle | `sessions.is_auto_matchmaking_on` | Call Next still requires the toggle ON; it only skips the *soft* gate |
 | Open courts | ≥1 court not `closed` | No |
 | Held heartbeat | If any pending hold has `held_ready_at` null, `recomputeHeldReadiness` runs and pending rows are re-read | No |
-| Draft cap | Cap count < 3 / 5 / 6 by `waitingCount` (`getDynamicDraftCap` at 25 / 30). Draft mode counts unpublished pending minus unready holds. Auto-publish counts published-or-held pending. `max_auto_drafts_override` is a **ceiling** only | No |
+| Draft cap | Cap count < 3 / 5 / 6 by `waitingCount` (`getDynamicDraftCap` at 25 / 30). Draft mode counts unpublished pending minus unready holds. Auto-publish counts published-or-held pending. `max_auto_drafts_override` is a **ceiling** only. An opt-in total budget (`MATCHMAKING_DRAFT_TOTAL_CAP=on`) additionally bounds **all** pending matches (published on-deck + unpublished drafts + held) by `dynamicCap`, independently of the override. Default OFF | No |
 | Soft gate | `waitingCount` ≤ 4 **and** a match `in_progress` **and** max wait on those waiting rows < 8 min → **defer**. If the in-progress count read fails, the gate does **not** defer | **Yes** |
 | Pool diversity (slot 2+) | Need ≥ 8 estimated waiters (`4 + MIN_FREE_POOL_FOR_ON_DECK`) | **Yes** |
 
@@ -257,6 +257,8 @@ That is the “fill this court now” path.
 | Players / TV | Hidden until publish | Visible |
 | Cap counts | Unpublished, excluding unready holds | Published or held |
 
+**Optional total pending cap — `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default off).** Draft mode only. In addition to the unpublished-draft cap above (which keeps `max_auto_drafts_override` as a ceiling), total pending matches — published on-deck + unpublished drafts + held, including unready holds — may not exceed the dynamic 3/5/6 cap. `slotsAvailable = min(max(0, effectiveCap − draftCount), max(0, dynamicCap − totalPending))`. This stops a promptly-published review queue from drafting another full batch while published matches already wait on deck; a 4-court night capped at `max_auto_drafts_override = 1` or `2` can still publish on-deck and keep drafting up to the dynamic total. Ignored in auto-publish mode (already counts published-or-held). Flag off = previous behaviour exactly. Code: `planSlots(..., draftTotalCap)` in `matchmaking-slots.ts`; `runEngineInternal` reads `isDraftTotalCapEnabled()`.
+
 Organizer manual rosters bypass every engine cap. The manual builder warns (last-game, shared ≥2, teammate, opponent); it does not block. **“Suggest a fresher four”** (`findFresherFourSuggestion`) offers one one-for-one swap when a last-game pair is selected; it never auto-applies.
 
 **Task 3a — seating a late draft (`MATCHMAKING_REMATCH_DEFER=on`).** When a match end or cancel finds nothing to promote, the freed court is set `available`; auto-publish sessions then run the engine inline, **claim** that same court (`available` → `in_use`, court id + session id) and retry promotion once on it with the existing `after_score` / `after_cancel` trigger and match id. Claim failure (another start won) → stop; failed promotion → release the claim back to `available`. Unreadable session row → schedule the engine, do not claim. Other empty courts are never auto-started. Draft-mode sessions never auto-seat: the engine still fills the review queue, and when a court is free and nothing is published on deck the first publishable draft offers **“Publish & start on Court N”** (publish, then the existing Call Next; if Call Next fails the match stays published and the error is shown). On the flag-on path, every late-seat attempt writes `engine_events.kind = late_seat` (`reason`: `session_unreadable` | `draft_mode` | `claim_failed` | `promoted` | `not_promoted`). Flag off skips that write and only schedules the engine.
@@ -286,6 +288,7 @@ Cap saturation broadcasts to the organizer on-deck notice.
 | `MATCHMAKING_SHARED_GAMES_PREFERENCE` | on (unset) | `findLessRepeatedFour` |
 | `MATCHMAKING_LEAST_REMATCH_FALLBACK` | on (unset) | `findLeastRematchFour` on the yield |
 | `MATCHMAKING_REMATCH_DEFER` | **off** (explicit `on` only) | Tasks 3+4: deferral, late-draft seating, court claim, “Publish & start”, escape holds (D3/D4) |
+| `MATCHMAKING_DRAFT_TOTAL_CAP` | **off** (explicit `on` only) | Draft mode: also bound **total pending** matches (published + unpublished + held) by the dynamic 3/5/6 cap; `max_auto_drafts_override` still bounds unpublished drafts only |
 
 **`engine_events`** (migration `20261223000000`, fail-open if the table is missing). `logEngineEvent` schedules `recordEngineEvent` via Next `after()` and **returns** the insert promise so the isolate stays alive. Kinds:
 

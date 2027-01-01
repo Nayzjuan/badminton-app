@@ -67,6 +67,7 @@ import {
   anchorAllowsEscapeHold,
   anchorBlocksRematchDefer,
   escapeHoldBlockedByD4,
+  isDraftTotalCapEnabled,
   isFreshnessRefreshEnabled,
   isRematchDeferEnabled,
   planSlots,
@@ -777,13 +778,16 @@ async function runEngineInternal(
   const pairFlags = readPairRuleFlags();
   // Task 3: explicit `on` only — unset means OFF (see isRematchDeferEnabled).
   const rematchDefer = isRematchDeferEnabled();
+  // Opt-in draft-mode total pending budget — explicit `on` only.
+  const draftTotalCap = isDraftTotalCapEnabled();
 
   const waitingCount = waitingRows?.length ?? 0;
-  const { dynamicCap, effectiveCap, draftCount, slotsAvailable } = planSlots({
+  const { dynamicCap, effectiveCap, draftCount, totalPending, slotsAvailable } = planSlots({
     waitingCount,
     override: sessionRow?.max_auto_drafts_override ?? null,
     autoPublish,
     pendingRows,
+    draftTotalCap,
   });
 
   // Mode-dependent cap count, both derived from the single pending-match read.
@@ -821,18 +825,21 @@ async function runEngineInternal(
   //   pending set.
   console.log(
     `[engine] runEngineInternal: mode=${autoPublish ? "auto" : "draft"} courts=${courtCount} ` +
-      `waiting=${waitingCount} pending=${draftCount} dynamic=${dynamicCap} ` +
+      `waiting=${waitingCount} pending=${draftCount} totalPending=${totalPending} dynamic=${dynamicCap} ` +
       `effective=${effectiveCap} slots=${slotsAvailable} freshnessRefresh=${freshnessRefresh ? "on" : "off"} ` +
-      `rematchDefer=${rematchDefer ? "on" : "off"}`
+      `rematchDefer=${rematchDefer ? "on" : "off"} draftTotalCap=${draftTotalCap ? "on" : "off"}`
   );
   logEngineEvent({
     sessionId,
     kind: "engine_run",
     payload: {
       rematchDefer,
+      draftTotalCap,
       autoPublish,
       bypassGate,
       slotsAvailable,
+      totalPending,
+      dynamicCap,
       waitingCount,
       courtCount,
       leastRematchFallback: pairFlags.leastRematchFallback,
@@ -840,9 +847,16 @@ async function runEngineInternal(
     },
   });
   if (slotsAvailable <= 0) {
-    console.log(
-      `[engine] runEngineInternal: draft cap reached (${draftCount}/${effectiveCap}) — skipping`
-    );
+    if (draftTotalCap && !autoPublish) {
+      console.log(
+        `[engine] runEngineInternal: draft cap reached (draft ${draftCount}/${effectiveCap}, ` +
+          `total pending ${totalPending}/${dynamicCap}) — skipping`
+      );
+    } else {
+      console.log(
+        `[engine] runEngineInternal: draft cap reached (${draftCount}/${effectiveCap}) — skipping`
+      );
+    }
     return { rematchBlocked: false };
   }
 

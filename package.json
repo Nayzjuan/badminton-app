@@ -17,6 +17,7 @@
     "dt:extract": "npm run extract --prefix digital-twin",
     "test:unit": "vitest run",
     "test:unit:coverage": "vitest run --coverage",
+    "test:simulation": "vitest run --config vitest.simulation.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts --reporter=verbose",
     "test:integration:watch": "vitest --config vitest.integration.config.ts",
     "test:integration:coverage": "vitest run --config vitest.integration.config.ts --coverage",

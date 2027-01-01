@@ -790,6 +790,8 @@ Published on-deck matches do **not** count against the cap — they are already 
 | 2                    | 1                                     |
 | 3+                   | 0 — engine skips                      |
 
+**Optional total pending budget — `MATCHMAKING_DRAFT_TOTAL_CAP` (explicit `on` only, default OFF).** Draft mode only. Draft mode still keeps `max_auto_drafts_override` as a ceiling on the **unpublished** draft count, but with the flag on it also limits **all pending matches** — published on-deck + unpublished drafts + held (including unready holds) — to the dynamic 3/5/6 cap. `slotsAvailable = min(max(0, effectiveCap − draftCount), max(0, dynamicCap − totalPending))`. This prevents a promptly-published review queue from immediately drafting another full batch while published matches already wait on deck; a 4-court night with an override of 1–2 can still publish matches and keep drafting up to the dynamic total. Ignored in auto-publish mode (which already counts published-or-held). Flag off = previous behaviour. Code: `planSlots` in `src/lib/matchmaking-slots.ts`, `runEngineInternal` in `src/app/actions/matchmaking.ts`; tests `tests/unit/draft-total-cap.test.ts`, `tests/integration/draft-total-cap.test.ts`.
+
 #### Engine Flow
 
 ```
