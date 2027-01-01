@@ -11,6 +11,10 @@
 //       the claim in place (status_version moved)
 // CR-9  bump_court_status_version increments on a status change and
 //       ignores a client write of the counter
+// CR-10 a claim during a lost release stays put even if the follow-up
+//       court re-read fails
+// CR-11 a failed seated-match check after the free write puts the court
+//       back in_use when a match started in the gap
 // ============================================================
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -290,6 +294,103 @@ describe("court release retry", () => {
       .eq("court_id", s.courtId)
       .eq("status", "in_progress");
     expect(live ?? []).toHaveLength(0);
+  });
+
+  it("CR-10: a failed court re-read after a lost release does not clear a later claim", async () => {
+    const s = await draftSession("on");
+    let lost = false;
+    let failNextCourtRead = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+        lost = true;
+        const res = await realFetch(input, init);
+        expect(res.ok).toBe(true);
+        const { error: claimErr } = await s.db
+          .from("courts")
+          .update({ status: "in_use" })
+          .eq("id", s.courtId)
+          .eq("status", "available");
+        expect(claimErr).toBeNull();
+        failNextCourtRead = true;
+        return new Response(JSON.stringify({ message: "injected lost response" }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (failNextCourtRead && method === "GET" && url.includes("/rest/v1/courts")) {
+        failNextCourtRead = false;
+        return new Response(JSON.stringify({ message: "injected court re-read failure" }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 6);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(lost).toBe(true);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+  });
+
+  it("CR-11: a failed seated-match check restores in_use when a match started during release", async () => {
+    const s = await draftSession("off");
+    let liveChecks = 0;
+    let failSeatedRead = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const liveMatchRead =
+        method === "GET" &&
+        url.includes("/rest/v1/matches") &&
+        url.includes("court_id=eq.") &&
+        url.includes("status=eq.in_progress");
+      if (liveMatchRead) {
+        liveChecks++;
+        if (liveChecks === 1) {
+          const res = await realFetch(input, init);
+          await s.db
+            .from("matches")
+            .update({ is_published: true })
+            .eq("session_id", s.sessionId)
+            .eq("status", "pending");
+          const next = await callNextMatch(s.sessionId, s.courtId);
+          expect(next.success).toBe(true);
+          failSeatedRead = true;
+          return res;
+        }
+        if (failSeatedRead) {
+          failSeatedRead = false;
+          return new Response(JSON.stringify({ message: "injected seated-match read failure" }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          });
+        }
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 5);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(liveChecks).toBeGreaterThanOrEqual(2);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(1);
   });
 
   it("CR-9: bump_court_status_version owns the counter and ignores a client write", async () => {

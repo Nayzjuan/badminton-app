@@ -67,6 +67,10 @@ async function releaseCourtAfterMatch(
   courtId: string,
   label: "endMatch" | "cancelMatch"
 ): Promise<void> {
+  // Pin the version from the first successful read of this release. A later
+  // attempt must not adopt a newer version: a claim that landed after a lost
+  // free write is exactly that newer version, and freeing it would clear the claim.
+  let releaseVersion: number | null = null;
   for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
     try {
       const { data: court, error: courtErr } = await db
@@ -85,6 +89,8 @@ async function releaseCourtAfterMatch(
       // Already free, or closed by the organizer. Do not write again: a later
       // `in_use` can be the next start.
       if (court.status === "available" || court.status === "closed") return;
+      if (releaseVersion === null) releaseVersion = court.status_version;
+      else if (court.status_version !== releaseVersion) return;
 
       // Never free a court that already has a live match.
       const { data: live, error: liveErr } = await db
@@ -103,30 +109,16 @@ async function releaseCourtAfterMatch(
       }
       if ((live ?? []).length > 0) return;
 
-      const observedVersion = court.status_version;
       const { data: freed, error } = await db
         .from("courts")
         .update({ status: "available" as const })
         .eq("id", courtId)
         .eq("session_id", sessionId)
         .eq("status", "in_use")
-        .eq("status_version", observedVersion)
+        .eq("status_version", releaseVersion)
         .select("id");
       if (!error && (freed ?? []).length > 0) {
-        const { data: seated, error: seatedErr } = await db
-          .from("matches")
-          .select("id")
-          .eq("session_id", sessionId)
-          .eq("court_id", courtId)
-          .eq("status", "in_progress")
-          .limit(1);
-        if (!seatedErr && (seated ?? []).length > 0) {
-          await db
-            .from("courts")
-            .update({ status: "in_use" as const })
-            .eq("id", courtId)
-            .eq("session_id", sessionId);
-        }
+        await restoreCourtIfSeatedOrUnknown(db, sessionId, courtId, label);
         return;
       }
 
@@ -140,7 +132,7 @@ async function releaseCourtAfterMatch(
         .maybeSingle();
       if (!readErr && row) {
         if (row.status === "available" || row.status === "closed") return;
-        if (row.status_version !== observedVersion) return;
+        if (row.status_version !== releaseVersion) return;
       }
       if (!error) continue;
       console.error(
@@ -153,6 +145,66 @@ async function releaseCourtAfterMatch(
         err
       );
     }
+  }
+}
+
+/**
+ * After a free write, put the court back to `in_use` when a match is already
+ * live, or when the seated-match read cannot prove the court is empty.
+ * An occupied court marked `available` can seat a second match. A court left
+ * `in_use` with no match is the stuck state Call Next already names.
+ */
+async function restoreCourtIfSeatedOrUnknown(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  let seatedKnownEmpty = false;
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    const { data: seated, error: seatedErr } = await db
+      .from("matches")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("court_id", courtId)
+      .eq("status", "in_progress")
+      .limit(1);
+    if (seatedErr) {
+      console.error(
+        `[${label}] seated-match check attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+        seatedErr.message
+      );
+      continue;
+    }
+    if ((seated ?? []).length === 0) {
+      seatedKnownEmpty = true;
+      break;
+    }
+    await markCourtInUse(db, sessionId, courtId, label);
+    return;
+  }
+  if (!seatedKnownEmpty) {
+    await markCourtInUse(db, sessionId, courtId, label);
+  }
+}
+
+async function markCourtInUse(
+  db: ReturnType<typeof createServiceClient>,
+  sessionId: string,
+  courtId: string,
+  label: "endMatch" | "cancelMatch"
+): Promise<void> {
+  for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
+    const { error } = await db
+      .from("courts")
+      .update({ status: "in_use" as const })
+      .eq("id", courtId)
+      .eq("session_id", sessionId);
+    if (!error) return;
+    console.error(
+      `[${label}] restoring court in_use attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
+      error.message
+    );
   }
 }
 
