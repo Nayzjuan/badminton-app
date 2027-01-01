@@ -91,16 +91,23 @@ import { toast } from "sonner";
 function DraftCapNotice({
   draftCount,
   cap,
+  totalLimited = false,
+  totalPending,
+  totalCap,
   onPublishAll,
   isPublishing,
 }: {
   draftCount: number;
   cap: number;
+  /** True when the total-pending budget (not the unpublished-draft cap) is binding. */
+  totalLimited?: boolean;
+  totalPending?: number;
+  totalCap?: number;
   /** Called when the inline Publish All button is clicked. */
   onPublishAll?: () => void;
   isPublishing?: boolean;
 }) {
-  if (draftCount < cap) return null;
+  if (!totalLimited && draftCount < cap) return null;
   return (
     <div
       role="alert"
@@ -114,7 +121,9 @@ function DraftCapNotice({
             Auto-generation paused
           </p>
           <p className="text-[11.5px] mt-0.5 leading-relaxed text-cc-t2">
-            {draftCount}/{cap} draft slots filled — publish the drafts below to resume.
+            {totalLimited
+              ? `${totalPending}/${totalCap} pending matches filled — publish and start matches to resume.`
+              : `${draftCount}/${cap} draft slots filled — publish the drafts below to resume.`}
           </p>
         </div>
         {onPublishAll && (
@@ -255,6 +264,12 @@ interface OnDeckPanelProps {
    */
   rematchDeferEnabled?: boolean;
   /**
+   * Server-read opt-in flag (MATCHMAKING_DRAFT_TOTAL_CAP, explicit `on` only).
+   * Mirrors the engine's total-pending budget in the cap notice. Default false
+   * keeps existing renders/tests unchanged.
+   */
+  draftTotalCapEnabled?: boolean;
+  /**
    * First free court when nothing is on deck (no published pending match).
    * Non-null only when the one-tap path is available; the first publishable
    * draft card renders "Publish & start on <name>".
@@ -293,6 +308,7 @@ function OnDeckPanelInner({
   onUnlockHold,
   onHeldRefresh,
   rematchDeferEnabled = false,
+  draftTotalCapEnabled = false,
   startCourt = null,
   onCallNextMatch,
 }: OnDeckPanelProps) {
@@ -671,11 +687,17 @@ function OnDeckPanelInner({
   const dynamicCap = getDynamicDraftCap(waiting);
   const effectiveCap =
     maxAutoDraftsOverride != null ? Math.min(maxAutoDraftsOverride, dynamicCap) : dynamicCap;
+  // Engine's opt-in total budget counts ALL pending rows (published on-deck +
+  // unpublished drafts + held, ready or not), independent of the override.
+  const totalPending = matches.length;
+  const draftCapBlocked = draftCount >= effectiveCap;
+  const totalCapBlocked = draftTotalCapEnabled === true && totalPending >= dynamicCap;
   const isDraftCapBlocked =
     isAutoMatchmakingOn === true &&
     !autoPublishIsOn &&
     waiting >= PLAYERS_PER_MATCH &&
-    draftCount >= effectiveCap;
+    (draftCapBlocked || totalCapBlocked);
+  const totalLimited = !draftCapBlocked && totalCapBlocked;
 
   // Stable identity for SortableContext — recreated only when the match
   // set changes, not on every loading-state update inside the component.
@@ -779,7 +801,10 @@ function OnDeckPanelInner({
         <DraftCapNotice
           draftCount={draftCount}
           cap={effectiveCap}
-          onPublishAll={handlePublishAll}
+          totalLimited={totalLimited}
+          totalPending={totalPending}
+          totalCap={dynamicCap}
+          onPublishAll={draftCount > 0 ? handlePublishAll : undefined}
           isPublishing={isPublishingAll}
         />
       )}

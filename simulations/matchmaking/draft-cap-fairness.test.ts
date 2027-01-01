@@ -850,6 +850,7 @@ describe("matchmaking simulations — opt-in, real DB, 240-minute sessions", () 
     }
     writeFileSync(path.join(outDir, "all-results.json"), JSON.stringify(results, null, 2));
     expect(results.filter((r) => r.failed)).toEqual([]);
+    expect(results.flatMap((r) => (r.failed ? [] : (r.actionErrors ?? [])))).toEqual([]);
     await pg.end();
   }, 3600000);
 
