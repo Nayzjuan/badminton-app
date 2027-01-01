@@ -100,6 +100,7 @@ function makeCourt(id: string, name = "Court 1"): Court {
     session_id: SESSION_ID,
     name,
     status: "available",
+    status_version: 0,
     created_at: new Date().toISOString(),
   };
 }

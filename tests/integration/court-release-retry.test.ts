@@ -7,6 +7,10 @@
 // CR-3  every attempt fails: the score still saves, the court stays in_use,
 //       and Call Next names the stuck court instead of "not available"
 // CR-4  flag off: a stuck court still accepts Call Next (no claim)
+// CR-8  a lost release response, then a claim before the retry, leaves
+//       the claim in place (status_version moved)
+// CR-9  bump_court_status_version increments on a status change and
+//       ignores a client write of the counter
 // ============================================================
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,6 +23,7 @@ import { callNextMatch } from "@/app/actions/matchmaking";
 import { endMatchAction, cancelMatchAction } from "@/app/actions/match-lifecycle";
 import { toggleAutoMatchmaking } from "@/app/actions/sessions";
 import { publishAllDraftMatchesAction } from "@/app/actions/match-drafts";
+import { queryCommitted } from "./helpers/withTx";
 
 const realFetch = globalThis.fetch;
 const ORIGINAL_DEFER = process.env.MATCHMAKING_REMATCH_DEFER;
@@ -241,6 +246,91 @@ describe("court release retry", () => {
     expect(ended.success).toBe(true);
     expect(lost).toBe(true);
     expect(await courtStatus(s.courtId)).toBe("available");
+  });
+
+  it("CR-8: a claim during a lost release response is not cleared by the retry", async () => {
+    const s = await draftSession("on");
+    let lost = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (!lost && method === "PATCH" && url.includes("/rest/v1/courts")) {
+        lost = true;
+        const res = await realFetch(input, init);
+        expect(res.ok).toBe(true);
+        // Call Next can claim the freed court before the release sees the
+        // response. The claim has no match row yet, so status alone still
+        // reads in_use.
+        const { error: claimErr } = await s.db
+          .from("courts")
+          .update({ status: "in_use" })
+          .eq("id", s.courtId)
+          .eq("status", "available");
+        expect(claimErr).toBeNull();
+        return new Response(JSON.stringify({ message: "injected lost response" }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const ended = await endMatchAction(s.matchId, 21, 6);
+    await flushAfterCallbacks();
+    globalThis.fetch = realFetch;
+
+    expect(ended.success).toBe(true);
+    expect(lost).toBe(true);
+    expect(await courtStatus(s.courtId)).toBe("in_use");
+    const { data: live } = await s.db
+      .from("matches")
+      .select("id")
+      .eq("session_id", s.sessionId)
+      .eq("court_id", s.courtId)
+      .eq("status", "in_progress");
+    expect(live ?? []).toHaveLength(0);
+  });
+
+  it("CR-9: bump_court_status_version owns the counter and ignores a client write", async () => {
+    const faker = new Faker({ locale: [en] });
+    faker.seed(43);
+    const org = await makeProfile({ faker, skill: "intermediate" });
+    const session = await makeSession({ faker, organizer: org.id });
+    const court = await makeCourt({ sessionId: session.id, name: "Court 1" });
+    const db = serviceClient();
+
+    const fn = await queryCommitted(
+      `select p.proname
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'bump_court_status_version'`
+    );
+    expect(fn.rows).toHaveLength(1);
+
+    const { data: born } = await db
+      .from("courts")
+      .select("status_version")
+      .eq("id", court.id)
+      .single();
+    expect(born?.status_version).toBe(0);
+
+    await db.from("courts").update({ status: "in_use" }).eq("id", court.id);
+    const { data: claimed } = await db
+      .from("courts")
+      .select("status, status_version")
+      .eq("id", court.id)
+      .single();
+    expect(claimed?.status).toBe("in_use");
+    expect(claimed?.status_version).toBe(1);
+
+    await queryCommitted(`update public.courts set status_version = 99 where id = '${court.id}'`);
+    const { data: ignored } = await db
+      .from("courts")
+      .select("status_version")
+      .eq("id", court.id)
+      .single();
+    expect(ignored?.status_version).toBe(1);
   });
 
   it("CR-4: with the rematch flag off, Call Next still starts on a stuck court", async () => {

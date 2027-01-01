@@ -54,6 +54,12 @@ const COURT_RELEASE_ATTEMPTS = 3;
  *
  * Never throws. The score or cancel is already committed, so a court that
  * stays stuck is logged and the action still succeeds.
+ *
+ * The free write is conditional on `status_version`. A lost response can
+ * be followed by Call Next claiming the court (`available` → `in_use`)
+ * before the match row exists. That claim bumps the version, so a retry
+ * matches no row and does not clear the claim. Status alone cannot tell
+ * that claim apart from a free write that never landed.
  */
 async function releaseCourtAfterMatch(
   db: ReturnType<typeof createServiceClient>,
@@ -63,9 +69,24 @@ async function releaseCourtAfterMatch(
 ): Promise<void> {
   for (let attempt = 1; attempt <= COURT_RELEASE_ATTEMPTS; attempt++) {
     try {
-      // Never free a court that already has a live match, and never write a
-      // second time after a successful release. A later read of `in_use` can
-      // mean Call Next has claimed the court or started the next match.
+      const { data: court, error: courtErr } = await db
+        .from("courts")
+        .select("status, status_version")
+        .eq("id", courtId)
+        .eq("session_id", sessionId)
+        .maybeSingle();
+      if (courtErr || !court) {
+        console.error(
+          `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS}: court read failed:`,
+          courtErr?.message ?? "court row missing"
+        );
+        continue;
+      }
+      // Already free, or closed by the organizer. Do not write again: a later
+      // `in_use` can be the next start.
+      if (court.status === "available" || court.status === "closed") return;
+
+      // Never free a court that already has a live match.
       const { data: live, error: liveErr } = await db
         .from("matches")
         .select("id")
@@ -81,12 +102,17 @@ async function releaseCourtAfterMatch(
         continue;
       }
       if ((live ?? []).length > 0) return;
-      const { error } = await db
+
+      const observedVersion = court.status_version;
+      const { data: freed, error } = await db
         .from("courts")
         .update({ status: "available" as const })
         .eq("id", courtId)
-        .eq("session_id", sessionId);
-      if (!error) {
+        .eq("session_id", sessionId)
+        .eq("status", "in_use")
+        .eq("status_version", observedVersion)
+        .select("id");
+      if (!error && (freed ?? []).length > 0) {
         const { data: seated, error: seatedErr } = await db
           .from("matches")
           .select("id")
@@ -103,16 +129,20 @@ async function releaseCourtAfterMatch(
         }
         return;
       }
-      // The write may have committed even though the response was lost.
-      // If the court is already available, stop. A later claim also leaves
-      // the court in_use, which this read cannot tell apart from a failed write.
+
+      // Zero rows, or an error whose write may still have committed.
+      // A changed version means another writer moved the court; stop.
       const { data: row, error: readErr } = await db
         .from("courts")
-        .select("status")
+        .select("status, status_version")
         .eq("id", courtId)
         .eq("session_id", sessionId)
         .maybeSingle();
-      if (!readErr && (row?.status === "available" || row?.status === "closed")) return;
+      if (!readErr && row) {
+        if (row.status === "available" || row.status === "closed") return;
+        if (row.status_version !== observedVersion) return;
+      }
+      if (!error) continue;
       console.error(
         `[${label}] court release attempt ${attempt}/${COURT_RELEASE_ATTEMPTS} failed:`,
         error.message

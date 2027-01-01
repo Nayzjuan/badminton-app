@@ -19,9 +19,9 @@
 
 ## 2027-01-02 — Court release retry; sim report corrections
 
-- End/cancel now retry the court `available` write and read it back (`releaseCourtAfterMatch`). A court left `in_use` with no match made Call Next fail while the card looked free, when `MATCHMAKING_REMATCH_DEFER` is on. Call Next names that state and does not free the court (a concurrent start can hold the same claim). Tests: `court-release-retry.test.ts` CR-1…4.
-- Sim harness fails on a stuck/unavailable court and on a court idle ≥30 min while another court starts. The 202 min 4c/35 seed-1205 run was one court with no further starts; cause not proven.
-- Total cap stays OFF. Cap on vs off is within run-to-run noise; do not treat the earlier 2c 9.9→10.2 as a measured regression. Flag-off 4c/38 repeats were 6.4% in one saved pass and 10.0% in another. No session since the rematch flag was enabled (last 2026-12-19).
+- End/cancel free a court only while `courts.status_version` is unchanged (`releaseCourtAfterMatch`). A claim after a lost release response bumps that version, so the retry leaves the claim. Apply `20270102000000_court_status_version` before this TypeScript ships. Call Next names an `in_use` court with no match and does not free it. Tests: `court-release-retry.test.ts`.
+- Sim harness fails a stuck court and a court idle ≥30 min while another court starts. Seed-1205 idle cause not proven.
+- Total cap stays OFF. Cap on vs off is within run-to-run noise. No session since the rematch flag was enabled (last 2026-12-19).
 
 ## 2027-01-01 — QA: auth/login review
 

@@ -271,6 +271,8 @@ export type Court = {
   session_id: string;
   name: string;
   status: CourtStatus;
+  /** Increments when status changes. Owned by the courts trigger; clients do not write it. */
+  status_version: number;
   created_at: string;
 };
 
