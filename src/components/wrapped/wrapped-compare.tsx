@@ -38,6 +38,7 @@ export function WrappedCompare({ sessionId, playerId }: { sessionId: string; pla
   const [query, setQuery] = useState("");
   const boardSeq = useRef(0);
   const compareSeq = useRef(0);
+  const compareToggleRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const seq = ++boardSeq.current;
@@ -72,6 +73,9 @@ export function WrappedCompare({ sessionId, playerId }: { sessionId: string; pla
         setComparisonState({ key, selectedId: otherId, result });
         setCompareOpen(false);
         setQuery("");
+        // The focused option unmounts with the picker; hand focus to the
+        // surviving toggle instead of letting it fall to <body>.
+        compareToggleRef.current?.focus();
       } catch {
         if (seq !== compareSeq.current) return;
         setErrorState({ key, message: "Couldn't load the comparison. Try again." });
@@ -118,6 +122,11 @@ export function WrappedCompare({ sessionId, playerId }: { sessionId: string; pla
 
   return (
     <section className={styles.compare} aria-label="Night's best and comparison">
+      <p className="sr-only" role="status" aria-live="polite">
+        {comparison
+          ? `Comparison ready: ${comparison.playerA.displayName} and ${comparison.playerB.displayName}.`
+          : ""}
+      </p>
       {hasBest && (
         <>
           <p className={styles.eyebrow}>The rest of the night</p>
@@ -143,6 +152,7 @@ export function WrappedCompare({ sessionId, playerId }: { sessionId: string; pla
         <div className={styles.compareBlock}>
           <CompareHeading className={styles.compareHeading}>Compare.</CompareHeading>
           <button
+            ref={compareToggleRef}
             type="button"
             className={styles.more}
             aria-expanded={compareOpen}

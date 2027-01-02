@@ -178,6 +178,21 @@ describe("WrappedCompare — compare", () => {
     expect(screen.getByRole("button", { name: "Compare with someone else" })).toBeInTheDocument();
   });
 
+  it("moves focus to the surviving toggle and announces the result after a successful pick", async () => {
+    const user = userEvent.setup();
+    renderCompare();
+    await screen.findByRole("heading", { name: /night.s best/i });
+    await user.click(screen.getByRole("button", { name: "Compare with…" }));
+    const option = screen.getByRole("button", { name: "Ana" });
+    option.focus();
+    await user.keyboard("{Enter}");
+
+    await screen.findByRole("table");
+    const toggle = screen.getByRole("button", { name: "Compare with someone else" });
+    expect(document.activeElement).toBe(toggle);
+    expect(screen.getByRole("status")).toHaveTextContent(/comparison ready: miggy and ana/i);
+  });
+
   it("shows an alert when the comparison is refused, never an empty table", async () => {
     const user = userEvent.setup();
     vi.mocked(getWrappedComparison).mockResolvedValue(null);
