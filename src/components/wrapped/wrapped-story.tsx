@@ -279,6 +279,9 @@ export function WrappedStory({
   const [showAllAwards, setShowAllAwards] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const sectionRefs = useRef<(HTMLElement | null)[]>([]);
+  const prevRef = useRef<HTMLButtonElement | null>(null);
+  const nextRef = useRef<HTMLButtonElement | null>(null);
+  const total = model.chapters.length;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -313,6 +316,17 @@ export function WrappedStory({
     return () => observer.disconnect();
   }, [model.chapters.length]);
 
+  // Mirror Year Wrapped: a focused Prev/Next that disables at the boundary
+  // hands focus to its sibling instead of dropping it to <body>.
+  useEffect(() => {
+    if (activeChapter <= 0 && document.activeElement === prevRef.current) {
+      nextRef.current?.focus();
+    }
+    if (activeChapter >= total - 1 && document.activeElement === nextRef.current) {
+      prevRef.current?.focus();
+    }
+  }, [activeChapter, total]);
+
   const scrollToChapter = useCallback(
     (index: number) => {
       const next = Math.max(0, Math.min(model.chapters.length - 1, index));
@@ -330,7 +344,20 @@ export function WrappedStory({
     [model.chapters.length, reduceMotion]
   );
 
-  const total = model.chapters.length;
+  const goToChapter = useCallback(
+    (next: number) => {
+      const clamped = Math.max(0, Math.min(model.chapters.length - 1, next));
+      const fromPrev = document.activeElement === prevRef.current;
+      const fromNext = document.activeElement === nextRef.current;
+      scrollToChapter(clamped);
+      // Move focus before React commits the disabled attribute; the effect
+      // above covers the same boundary when the state changes another way.
+      if (clamped <= 0 && fromPrev) nextRef.current?.focus();
+      else if (clamped >= model.chapters.length - 1 && fromNext) prevRef.current?.focus();
+    },
+    [model.chapters.length, scrollToChapter]
+  );
+
   const numbersIndex = Math.max(
     0,
     model.chapters.findIndex((chapter) => chapter.id === "numbers")
@@ -393,11 +420,12 @@ export function WrappedStory({
       <nav className={styles.nav} aria-label="Wrapped chapters">
         <div className={styles.navInner}>
           <button
+            ref={prevRef}
             type="button"
             className={styles.navBtn}
             aria-label="Previous chapter"
             disabled={activeChapter <= 0}
-            onClick={() => scrollToChapter(activeChapter - 1)}
+            onClick={() => goToChapter(activeChapter - 1)}
           >
             <svg
               width="14"
@@ -423,11 +451,12 @@ export function WrappedStory({
           </p>
 
           <button
+            ref={nextRef}
             type="button"
             className={styles.navBtn}
             aria-label="Next chapter"
             disabled={activeChapter >= total - 1}
-            onClick={() => scrollToChapter(activeChapter + 1)}
+            onClick={() => goToChapter(activeChapter + 1)}
           >
             <span>Next</span>
             <svg

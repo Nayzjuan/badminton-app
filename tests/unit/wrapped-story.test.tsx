@@ -231,11 +231,22 @@ describe("WrappedStory — navigation", () => {
     expect(within(nav).getByText(/05\s*\/\s*05/)).toBeInTheDocument();
     expect(within(nav).getByText("Every match")).toBeInTheDocument();
     expect(next).toBeDisabled();
+    // Next disabled itself while focused: focus hands off to Prev rather than
+    // dropping to <body> (the Year Wrapped pattern).
+    expect(document.activeElement).toBe(prev);
 
     await user.click(prev);
     expect(within(nav).getByText(/04\s*\/\s*05/)).toBeInTheDocument();
     expect(within(nav).getByText("The people")).toBeInTheDocument();
     expect(next).not.toBeDisabled();
+
+    // Walking back to the first chapter hands focus from Prev to Next.
+    await user.click(prev);
+    await user.click(prev);
+    await user.click(prev);
+    expect(within(nav).getByText(/01\s*\/\s*05/)).toBeInTheDocument();
+    expect(prev).toBeDisabled();
+    expect(document.activeElement).toBe(next);
   });
 });
 
