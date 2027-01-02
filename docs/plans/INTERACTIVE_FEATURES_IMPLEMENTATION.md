@@ -1,6 +1,6 @@
 # Interactive Features — Implementation Plan
 
-- **Status:** reviewed against source and ready to implement. No feature code, migration, or production write has been made.
+- **Status:** in progress. Shipped PR sections and their rows are removed from this plan.
 - **Source brief:** `docs/plans/INTERACTIVE_FEATURES_PLAN.md`. Where the two disagree, **this document wins**; §2 says why.
 - **Scope:** F-01, F-05, F-07, F-09, F-10, F-11, F-12, F-13, F-16. The ideas discarded in brief §7 stay discarded.
 - **Decisions:** all settled (§9). PR-12b has one launch condition: the leaked `service_role` key must be revoked before players can see each other's career pages.
@@ -14,21 +14,17 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 00 | — | Docs baseline, `MEMORY.md` headroom | no | S | — |
-| 01 | F-01 | Matchup Card | **yes** (read function) | M | 00 |
-| 02 | F-10a | Session share card (PNG) | no | M | 00 |
-| 03 | F-10b | Session Wrapped story | no | M | 02 |
-| 04 | F-09 | Night's best + Compare | no | M | 03 |
-| 05 | F-13 | Night Recap | no | M | 02, 04 |
-| 06 | F-07a | "I'm ready" | **yes** | M | 01 |
+| 04 | F-09 | Night's best + Compare | no | M | — |
+| 05 | F-13 | Night Recap | no | M | 04 |
+| 06 | F-07a | "I'm ready" | **yes** | M | — |
 | 07 | F-07b | Queue ETA, gated by a backtest | no | M | 06 |
 | 08 | F-16 | Live notices | **yes** | M | 07 |
-| 09 | F-11a | Session Momentum lens + lens selector | no | S | 00 |
+| 09 | F-11a | Session Momentum lens + lens selector | no | S | — |
 | 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | 09 |
 | 11 | F-11c | Monthly rank movement | no | S | 09 |
-| 12a | — | Make member removal stick (security fix) | **yes** | M | 00 |
+| 12a | — | Make member removal stick (security fix) | **yes** | M | — |
 | 12b | F-12 | Career page, launched in stages | **yes** | L | 10, 12a |
-| 13 | F-05a | Pick 'Em database layer, no UI | **yes** | L | 00 |
+| 13 | F-05a | Pick 'Em database layer, no UI | **yes** | L | — |
 | 14 | F-05b | Pick 'Em player UI | no | M | 07, 13 |
 | 15 | F-05c | Pick 'Em standings lens | **yes** | M | 09, 14 |
 
@@ -148,82 +144,7 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 
 ---
 
-## 5. PRs 00–05: read-only features
-
-### PR-00 — Baseline
-Branch `chore/interactive-features-baseline`
-
-The edits are already in the working tree: the `court_release_occupancy` stamp was checked against production, and closed `MEMORY.md` entries were moved to `docs/archive/MEMORY_HISTORY.md` to make room under the 40,000-byte cap.
-
-1. Carry those two files, the brief and this plan to the new branch.
-2. Run `npm run docs:index` and commit with explicit pathspecs. Leave the other untracked files alone.
-
-**Done when:** the commit hook passes and the PR contains only documentation.
-
-### PR-01 — F-01 Matchup Card
-Branch `feat/matchup-card`
-
-**Player sees:** one line inside `MatchAlert`, under the roster, with the strongest true fact. At most one supporting line.
-
-| Priority | Condition | Copy |
-|---|---|---|
-| 1 | This exact 2v2 was played before | "Same four as before. You lead 2–1." |
-| 2 | 3+ games against an opponent | "You're 4–2 against Marco." |
-| 3 | 3+ games with this partner | "You and Ana: 5 wins in 8." |
-| 4 | 1–2 games with either | "Met Marco once. You won." |
-| 5 | History was read and is empty | "First time on court with these three." |
-| — | Loading, failed or no access | Nothing |
-
-With several qualifying opponents, choose the most games, then the most recent. Numbers are live and include tonight's completed games.
-
-**Migration:** `get_player_matchup(p_match_id, p_player_id)`, service role only, read-only. It returns games, wins and last result for the player with each other person on that match's roster, split by partner and opponent, plus the exact pairing. It counts completed matches in the same club and skips hidden sessions other than the current one. Why not existing sources: the ledgers refresh at session close *and* after some corrections, so they can be stale or partly include tonight; `v_match_history` gives teammates and opponents as display names only, without ids.
-
-**Tasks**
-1. `src/lib/matchup-story.ts`: pure `buildMatchupStory(input)` implementing the table, with the record oriented to the viewer's team.
-2. `src/app/actions/matchup.ts`: `getMyMatchup(matchId)`.
-   - Authenticate, then confirm the caller is on the roster of that **published** match before reading anything else.
-   - Call `get_player_matchup` with the match id and the caller's own id. Never accept a player id from the client.
-   - Return `{ status: "ready", ... }` or `{ status: "unavailable" }`. Never turn an error into zeros.
-3. `src/hooks/use-matchup.ts`: keyed on match id plus sorted roster, guarded by `fetchSeq`.
-4. `src/components/player/matchup-line.tsx`, rendered in the pending and in-progress layouts. `MatchAlertPresence` stores its exit snapshot only when the match status changes, so a story that loads later would vanish during the exit. Keep the latest props for the same status in the snapshot. PR-06 relies on this too.
-5. Leave `useH2H`, `getH2HRecord` and the organizer's `H2HStrip` unchanged.
-
-**Tests:** every row of the priority table; ties; orientation when the viewer is Team B; `unavailable` renders nothing; non-roster caller and unpublished match refused; a roster swap refetches; a story that loads after mount survives the exit animation; two players with the same name stay separate; a game finished earlier tonight is counted; score entry and court call keep their position.
-
-**Done when:** at 360×640 the line never pushes score entry or the court name off screen.
-
-### PR-02 — F-10a Session share card
-Branch `feat/session-share-card`
-
-**Tasks**
-1. `src/lib/session-wrapped-share-card.ts`: pure model with name, session and date, W–L, games, win %, rank, point difference and up to three awards. Reuse `fitShareCardText`.
-2. `src/components/wrapped/share-canvas.ts`: generic helpers (font readiness, text fitting, blob export, share or download) **copied** from `year-wrapped-share.ts`. Do not refactor Year Wrapped in this PR.
-3. `session-wrapped-share.ts`: draw the 1080×1350 card.
-4. Share control in `WrappedShell`: one primary "Share", with "Save image" and "Copy link" as secondary. Use native share with a file when `navigator.canShare` allows it, otherwise download. Build the link from the canonical route, not `window.location.href`, so `?recap=1` does not leak into shared links.
-
-**Design:** a scoreboard, not a shrunken web page. The W–L record fills the upper half; awards are a typeset list; the club name signs it off. A 0-game player gets no image option.
-
-**Tests:** zero, one and many awards; long, emoji and CJK names; cancelled share is silent; failed share falls back to download; canonical link from both route families.
-
-### PR-03 — F-10b Session Wrapped story
-Branch `feat/session-wrapped-story`
-
-**Chapters**
-1. **The night:** record and session name.
-2. **The numbers:** win %, points, difference and rank, with count-up.
-3. **The awards:** top three by rarity, then "See all N awards" expanding the full list in place.
-4. **The people:** partner and nemesis from `award_data`. Omit the chapter when there is no data.
-5. **Every match:** the existing recap, then share and Done.
-
-**Tasks**
-1. `src/lib/session-wrapped-story.ts`: pure chapter selection, so empty chapters are never rendered.
-2. `src/components/wrapped/wrapped-story.tsx` with its own styles. Reuse `use-count-up`; copy Year Wrapped's navigation pattern.
-3. Swap the body in `WrappedShell`. Keep `WrappedIntro`, `?recap=1`, and the Done → `dismissWrappedIntro` behavior.
-4. Keep award cards' inline styles, which image capture depends on.
-
-**Tests:** chapter selection for 0 games, no awards and 7+ awards; keyboard and screen-reader navigation; reduced motion shows final numbers; `wrapped-shell-dismiss.test.tsx` and `scenario-d` still pass.
-
-**Done when:** every award and every match is reachable without the animation finishing.
+## 5. PRs 04–05: read-only features
 
 ### PR-04 — F-09 Night's best and Compare
 Branch `feat/wrapped-compare`
