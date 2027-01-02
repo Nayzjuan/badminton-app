@@ -15,13 +15,6 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-session-notices", () => ({
-  useSessionNotices: () => ({
-    notices: mocks.notices,
-    refresh: mocks.refresh,
-    receive: mocks.receive,
-  }),
-}));
 vi.mock("@/app/actions/session-notices", () => ({
   sendSessionNotice: mocks.send,
   removeSessionNotice: mocks.remove,
@@ -44,15 +37,27 @@ beforeEach(() => {
   mocks.remove.mockReset();
 });
 
+function renderComposer(isClosed = false) {
+  return render(
+    <SessionNoticeComposer
+      sessionId="sess-1"
+      isClosed={isClosed}
+      notices={mocks.notices}
+      refresh={mocks.refresh}
+      receive={mocks.receive}
+    />
+  );
+}
+
 describe("SessionNoticeComposer", () => {
   it("is not rendered once the session is closed", () => {
-    render(<SessionNoticeComposer sessionId="sess-1" isClosed />);
+    renderComposer(true);
     expect(screen.queryByTestId("session-notice-composer-button")).toBeNull();
   });
 
   it("opens the form, refreshes notices, and shows the count only in the last 40", async () => {
     const user = userEvent.setup();
-    render(<SessionNoticeComposer sessionId="sess-1" isClosed={false} />);
+    renderComposer();
 
     await user.click(screen.getByRole("button", { name: "Live notices" }));
     expect(mocks.refresh).toHaveBeenCalled();
@@ -75,7 +80,7 @@ describe("SessionNoticeComposer", () => {
     const user = userEvent.setup();
     const sent = { ...NOTICE, id: "n2", body: "Court 2 closing early" };
     mocks.send.mockResolvedValue({ success: true, message: "Notice sent.", notice: sent });
-    render(<SessionNoticeComposer sessionId="sess-1" isClosed={false} />);
+    renderComposer();
 
     await user.click(screen.getByRole("button", { name: "Live notices" }));
     await user.type(screen.getByLabelText("Notice message"), "Court 2 closing early");
@@ -96,7 +101,7 @@ describe("SessionNoticeComposer", () => {
       success: false,
       error: "Three notices are already live. Remove one first.",
     });
-    render(<SessionNoticeComposer sessionId="sess-1" isClosed={false} />);
+    renderComposer();
 
     await user.click(screen.getByRole("button", { name: "Live notices" }));
     await user.type(screen.getByLabelText("Notice message"), "Hello");
@@ -111,7 +116,7 @@ describe("SessionNoticeComposer", () => {
     mocks.notices = [NOTICE];
     mocks.remove.mockResolvedValue({ success: true, message: "Notice removed." });
     const user = userEvent.setup();
-    render(<SessionNoticeComposer sessionId="sess-1" isClosed={false} />);
+    renderComposer();
 
     await user.click(screen.getByRole("button", { name: "Live notices" }));
     expect(screen.getByText("Court 2 closing early")).toBeInTheDocument();
@@ -120,5 +125,23 @@ describe("SessionNoticeComposer", () => {
     expect(mocks.remove).toHaveBeenCalledWith("sess-1", "n1");
     expect(mocks.receive).toHaveBeenCalledWith({ action: "removed", id: "n1" });
     expect(await screen.findByText("Notice removed.")).toBeInTheDocument();
+  });
+
+  it("shows notices added to the lifted store while the popover is open", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderComposer();
+    await user.click(screen.getByRole("button", { name: "Live notices" }));
+    expect(screen.getByText("No live notices.")).toBeInTheDocument();
+
+    rerender(
+      <SessionNoticeComposer
+        sessionId="sess-1"
+        isClosed={false}
+        notices={[NOTICE]}
+        refresh={mocks.refresh}
+        receive={mocks.receive}
+      />
+    );
+    expect(screen.getByText("Court 2 closing early")).toBeInTheDocument();
   });
 });

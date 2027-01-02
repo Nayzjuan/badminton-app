@@ -91,6 +91,7 @@ vi.mock("@/hooks/use-organizer-matches", () => ({
 
 import { useOrganizerQueue } from "@/hooks/use-organizer-queue";
 import { useOrganizerMatches } from "@/hooks/use-organizer-matches";
+import { useOrganizerSession } from "@/hooks/use-organizer-session";
 import { useOrganizerData } from "@/hooks/use-organizer-data";
 
 const SESSION_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -125,5 +126,24 @@ describe("useOrganizerData — organizer membership plumbing", () => {
     expect(typeof fetchQueueArg).toBe("function");
     await fetchQueueArg();
     expect(queueFetch).toHaveBeenCalled();
+  });
+
+  it("OJW-4: forwards session notice and reconnect callbacks to useOrganizerSession", () => {
+    const onSessionNotice = vi.fn();
+    const onRealtimeStatus = vi.fn();
+    renderHook(() =>
+      useOrganizerData(SESSION_ID, session, ORG, {
+        onSessionNotice,
+        onRealtimeStatus,
+      })
+    );
+
+    expect(useOrganizerSession).toHaveBeenCalledWith(
+      SESSION_ID,
+      session,
+      expect.anything(),
+      ORG,
+      expect.objectContaining({ onSessionNotice, onRealtimeStatus })
+    );
   });
 });

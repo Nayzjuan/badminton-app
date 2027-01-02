@@ -31,14 +31,32 @@ export function useSessionNotices(sessionId: string): {
 } {
   const [notices, setNotices] = useState<ActiveSessionNotice[]>([]);
   const seqRef = useRef(0);
+  const overlayRef = useRef(new Map<string, ActiveSessionNotice | null>());
 
   const refresh = useCallback(async () => {
     const seq = ++seqRef.current;
+    // A snapshot answers the query at its own start; broadcasts that arrive
+    // while it is in flight are newer and must be layered over it. A null
+    // entry is a tombstone so a removed notice cannot come back from the load.
+    overlayRef.current = new Map();
     try {
       const result = await getActiveSessionNotices(sessionId);
       if (seq !== seqRef.current) return;
       if (result.success) {
-        setNotices(newestFirst(filterActiveNotices(result.notices ?? [], Date.now())));
+        const now = Date.now();
+        const merged = new Map<string, ActiveSessionNotice>();
+        for (const notice of filterActiveNotices(result.notices ?? [], now)) {
+          merged.set(notice.id, notice);
+        }
+        for (const [id, overlay] of overlayRef.current) {
+          if (overlay === null) {
+            merged.delete(id);
+          } else if (isNoticeActive(overlay, now)) {
+            merged.set(id, overlay);
+          }
+        }
+        overlayRef.current.clear();
+        setNotices(newestFirst([...merged.values()]));
       }
     } catch {
       // Keep the last known set. The next focus/online refresh retries.
@@ -66,10 +84,13 @@ export function useSessionNotices(sessionId: string): {
   }, [refresh]);
 
   const receive = useCallback((payload: SessionNoticeBroadcastPayload) => {
-    // A broadcast is newer than any load already in flight: invalidate that
-    // response so a stale snapshot cannot wipe a sent notice or resurrect a
-    // removed one.
-    seqRef.current += 1;
+    // Keep the newer broadcast alongside any in-flight snapshot instead of
+    // discarding the snapshot's other notices.
+    if (payload.action === "removed") {
+      overlayRef.current.set(payload.id, null);
+    } else {
+      overlayRef.current.set(payload.notice.id, payload.notice);
+    }
     setNotices((prev) => {
       if (payload.action === "removed") {
         return prev.filter((notice) => notice.id !== payload.id);

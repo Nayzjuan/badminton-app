@@ -21,6 +21,7 @@ import type {
   QueueNoticePayload,
   SessionClosedPayload,
 } from "@/lib/broadcast";
+import type { SessionNoticeBroadcastPayload } from "@/lib/session-notice";
 import type { CapPhaseSignal } from "@/hooks/use-organizer-session";
 import type { MatchmakingResult } from "@/app/actions/matchmaking";
 import type { MatchActionCode } from "@/app/actions/_shared";
@@ -161,6 +162,8 @@ export function useOrganizerData(
     onSessionClosed?: (payload: SessionClosedPayload) => void;
     onBroadcastStatus?: () => void;
     onQueueNotice?: (payload: QueueNoticePayload) => void;
+    onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void;
+    onRealtimeStatus?: (connected: boolean) => void;
   }
 ): UseOrganizerDataResult {
   // Single Supabase client shared across all sub-hooks.

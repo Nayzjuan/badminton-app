@@ -50,6 +50,7 @@ import { useClubSlug } from "@/hooks/use-club-slug";
 import { clubBase, clubOrganizer, clubTv } from "@/lib/club-paths";
 import type { CapPhase } from "@/hooks/use-organizer-session";
 import type { OrganizerTab, TabConfig } from "@/hooks/use-organizer-dashboard";
+import type { ActiveSessionNotice, SessionNoticeBroadcastPayload } from "@/lib/session-notice";
 import type { Profile, Session, SessionNotification } from "@/types/database";
 
 // ── Design token constants ───────────────────────────────────
@@ -121,6 +122,11 @@ export interface OrganizerSessionHeaderProps {
   setCoOrgShareOpen: (open: boolean) => void;
   setCloseOpen: (open: boolean) => void;
 
+  // Live notices
+  notices: ActiveSessionNotice[];
+  refreshNotices: () => Promise<void>;
+  receiveNotice: (payload: SessionNoticeBroadcastPayload) => void;
+
   // Tabs
   tabs: TabConfig[];
   activeTab: OrganizerTab;
@@ -157,6 +163,9 @@ export function OrganizerSessionHeader({
   setShareOpen,
   setCoOrgShareOpen,
   setCloseOpen,
+  notices,
+  refreshNotices,
+  receiveNotice,
   tabs,
   activeTab,
   setActiveTab,
@@ -288,7 +297,13 @@ export function OrganizerSessionHeader({
                 )}
               </div>
             )}
-            <SessionNoticeComposer sessionId={session.id} isClosed={isClosed} />
+            <SessionNoticeComposer
+              sessionId={session.id}
+              isClosed={isClosed}
+              notices={notices}
+              refresh={refreshNotices}
+              receive={receiveNotice}
+            />
           </div>
         </div>
 

@@ -95,6 +95,9 @@ export function OrganizerHeaderPreview() {
         setShareOpen={() => {}}
         setCoOrgShareOpen={() => {}}
         setCloseOpen={() => {}}
+        notices={[]}
+        refreshNotices={async () => {}}
+        receiveNotice={() => {}}
         tabs={[
           { key: "courts", label: "Active Courts", badge: 2, badgeVariant: "amber" },
           { key: "queue", label: "Queue & Match Control" },

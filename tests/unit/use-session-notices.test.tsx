@@ -59,6 +59,27 @@ describe("useSessionNotices", () => {
     await waitFor(() => expect(result.current.notices.map((n) => n.id)).toEqual(["sent"]));
   });
 
+  it("keeps other active notices from an in-flight load when a broadcast arrives", async () => {
+    let resolveLoad!: (value: unknown) => void;
+    mocks.getActive.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveLoad = resolve;
+      })
+    );
+
+    const { result } = renderHook(() => useSessionNotices("sess-1"));
+    const a = notice("a", 200);
+    const b = notice("b", 100);
+    const c = notice("c");
+    act(() => result.current.receive({ action: "sent", notice: c }));
+
+    await act(async () => {
+      resolveLoad({ success: true, notices: [a, b] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.notices.map((n) => n.id)).toEqual(["c", "b", "a"]));
+  });
+
   it("does not resurrect a removed notice when a stale load resolves", async () => {
     let resolveLoad!: (value: unknown) => void;
     mocks.getActive.mockReturnValueOnce(

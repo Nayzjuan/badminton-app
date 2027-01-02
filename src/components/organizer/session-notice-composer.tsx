@@ -6,7 +6,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Megaphone } from "lucide-react";
-import { useSessionNotices } from "@/hooks/use-session-notices";
 import {
   SESSION_NOTICE_MAX_LENGTH,
   formatNoticeAge,
@@ -30,7 +29,7 @@ const PRIMARY =
   "disabled:cursor-not-allowed disabled:opacity-50 " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cc-amber";
 
-export function SessionNoticeComposerControl({
+export function SessionNoticeComposer({
   sessionId,
   isClosed,
   notices,
@@ -261,24 +260,5 @@ export function SessionNoticeComposerControl({
         </div>
       )}
     </div>
-  );
-}
-
-export function SessionNoticeComposer({
-  sessionId,
-  isClosed,
-}: {
-  sessionId: string;
-  isClosed: boolean;
-}) {
-  const { notices, refresh, receive } = useSessionNotices(sessionId);
-  return (
-    <SessionNoticeComposerControl
-      sessionId={sessionId}
-      isClosed={isClosed}
-      notices={notices}
-      refresh={refresh}
-      receive={receive}
-    />
   );
 }
