@@ -41,9 +41,11 @@ export function useMatchup(
   const [status, setStatus] = useState<MatchupStatus>("loading");
   const fetchSeq = useRef(0);
 
-  // Only the identities matter for the request key. Names can change
-  // without changing whose history is being read.
-  const rosterKey = JSON.stringify(roster.map((person) => person.id).sort());
+  // The RPC splits each person's record by their role in THIS match, so the
+  // key must include role as well as identity: a same-match team swap keeps
+  // the match id and the three ids while flipping who is partner/opponent.
+  // Names can change without changing whose history is being read.
+  const rosterKey = JSON.stringify(roster.map((person) => `${person.id}:${person.role}`).sort());
 
   useEffect(() => {
     const seq = ++fetchSeq.current;
@@ -93,7 +95,7 @@ export function useMatchup(
     const people = loaded.data.people
       .map((stats) => {
         const entry = roster.find((person) => person.id === stats.playerId);
-        return entry ? { ...stats, displayName: entry.displayName } : null;
+        return entry ? { ...stats, role: entry.role, displayName: entry.displayName } : null;
       })
       .filter((person): person is NonNullable<typeof person> => person !== null);
     return buildMatchupStory({ exact: loaded.data.exact, people });

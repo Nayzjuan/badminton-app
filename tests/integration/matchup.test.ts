@@ -204,6 +204,33 @@ describe("get_player_matchup — records oriented to the viewer", () => {
     // The exact pairing is the two games with these two teams.
     expect(data!.exact).toMatchObject({ games: 2, wins: 2 });
   });
+
+  it("does not count the target match itself when it is already completed", async () => {
+    const p = await seedPlayers();
+    const session = await makeSession({ faker, organizer: p.me });
+    const target = await makeCompletedMatch({
+      sessionId: session.id,
+      teamA: teamB(p),
+      teamB: teamA(p),
+      scoreA: 21,
+      scoreB: 15,
+    });
+
+    const empty = await rpcMatchup(target.id, p.me);
+    expect(empty!.exact).toMatchObject({ games: 0, wins: 0 });
+    expect(empty!.people.every((person) => person.games === 0)).toBe(true);
+
+    // A genuinely earlier game still counts; the target stays out of its own history.
+    await makeCompletedMatch({
+      sessionId: session.id,
+      teamA: teamB(p),
+      teamB: teamA(p),
+      scoreA: 21,
+      scoreB: 10,
+    });
+    const withHistory = await rpcMatchup(target.id, p.me);
+    expect(withHistory!.exact).toMatchObject({ games: 1, wins: 1 });
+  });
 });
 
 describe("get_player_matchup — session and club boundaries", () => {

@@ -88,6 +88,7 @@ BEGIN
     JOIN public.match_players me ON me.match_id = m.id
       AND me.player_id = p_player_id
     WHERE m.status = 'completed'
+      AND m.id <> p_match_id
       AND s.club_id = v_club_id
       AND (s.is_hidden = false OR m.session_id = v_session_id)
   ),

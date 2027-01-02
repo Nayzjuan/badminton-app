@@ -154,6 +154,60 @@ describe("useMatchup", () => {
     });
   });
 
+  it("refetches when two people swap roles under the same ids and match", async () => {
+    const flipped: MatchupRosterEntry[] = [
+      { id: "p2", displayName: "Ana", role: "opponent" },
+      { id: "o1", displayName: "Marco", role: "partner" },
+      { id: "o2", displayName: "Lee", role: "opponent" },
+    ];
+    const secondData: MatchupData = {
+      exact: { games: 0, wins: 0, lastResult: null },
+      people: [
+        {
+          playerId: "p2",
+          role: "opponent",
+          games: 3,
+          wins: 1,
+          lastResult: "win",
+          lastPlayedAt: "2027-01-01T10:00:00Z",
+        },
+        {
+          playerId: "o1",
+          role: "partner",
+          games: 4,
+          wins: 3,
+          lastResult: "win",
+          lastPlayedAt: "2027-01-01T10:00:00Z",
+        },
+        {
+          playerId: "o2",
+          role: "opponent",
+          games: 0,
+          wins: 0,
+          lastResult: null,
+          lastPlayedAt: null,
+        },
+      ],
+    };
+    vi.mocked(getMyMatchup)
+      .mockResolvedValueOnce(ready(dataWith(4, 2)))
+      .mockResolvedValueOnce(ready(secondData));
+
+    const { result, rerender } = renderHook(
+      (props: { matchId: string | null; roster: MatchupRosterEntry[] }) =>
+        useMatchup(props.matchId, props.roster),
+      { initialProps: { matchId: MATCH_A, roster: ROSTER } }
+    );
+    await waitFor(() => expect(result.current.story?.primary).toBe("You and Ana: 2 wins in 4."));
+
+    rerender({ matchId: MATCH_A, roster: flipped });
+    await waitFor(() => {
+      expect(getMyMatchup).toHaveBeenCalledTimes(2);
+      expect(result.current.story?.primary).toBe("You're 1–2 against Ana.");
+    });
+    expect(result.current.story?.supporting).toBe("You and Marco: 3 wins in 4.");
+  });
+
   it("drops a stale response from the previous roster", async () => {
     const first = deferred<MatchupResult>();
     const second = deferred<MatchupResult>();
