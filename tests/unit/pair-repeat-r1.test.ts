@@ -52,6 +52,7 @@ function player(
     position: null,
     is_paused: false,
     paused_at: null,
+    ready_at: null,
     created_at: "2026-10-31T04:00:00Z",
     display_name: id,
     skill_level: SKILL[skill - 1] ?? "intermediate",

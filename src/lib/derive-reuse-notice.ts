@@ -32,6 +32,8 @@ export type ReuseQueueRow = {
   games_played: number;
   status: string;
   is_paused: boolean | null;
+  /** Set when the player tapped "I'm ready" for their current on-deck call. */
+  ready_at: string | null;
 };
 
 export type ReuseNotice = {

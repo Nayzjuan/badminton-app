@@ -17,7 +17,11 @@
 
 ---
 
-## 2027-01-03 — Interactive features: PR-05 Night Recap in review
+## 2027-01-03 — Interactive features: PR-06 "I'm ready" in review
+
+- F-07a: migration `20270103000000_queue_ready_at.sql` adds `queue_entries.ready_at` + `BEFORE UPDATE OF status, is_paused` trigger `clear_queue_ready_at` (clears unless the new row is on_deck and unpaused; covers start/requeue/kick/pause/close) and recreates `v_queue_full_with_wait_time` with `ready_at` trailing, `security_invoker` and SELECT grants. `setMyReady` (queue.ts) authenticates with auth.getUser then updates via service client bound to caller/session/on_deck/not paused; zero rows re-reads to say paused vs no longer on deck. `useQueue.setMyReady` owns optimistic `my_entry.ready_at` with double-tap guard and rollback; pending `MatchAlert` renders the full-width toggle "I'm ready" ↔ "Ready. Organizer can see it." (aria-pressed/disabled/busy, inline refusal alert) and state survives exit via the queue hook. Organizer derives ready ids from the existing queue prop: `SortableCard` shows N/4 ready and `TeamsGrid` a check per ready player, no new query/channel. Tests: queue-ready unit, use-queue Q-READY, match-alert-ready, on-deck-ready; real-DB integration queue-ready (create_match_with_players → start_match_on_court → complete_match_with_score → requeue_finished_players → next on_deck, pause/kick/close, sibling row untouched, view RLS). Migration must be applied to production before merge. PR-07+ remain.
+
+## 2027-01-03 — Interactive features: PR-05 Night Recap shipped
 
 - F-13: public printed results sheet at `/c/<slug>/recap/<sessionId>` (outside `(app)`/`(full)`, `noindex`, hidden sessions still open by link). Pure `night-recap.ts` (players, completed matches, total points, widest win, night best, up to 3 distinct non-milestone rare awards, milestones from stored award_data: first_to_100/century_club/the_veteran); server-only `loadNightRecap` (service client, closed session + club match, profiles `id, display_name` only, never reads club_milestones; null on refusal/error). `NightRecapView` + 1080×1350 card via `share-canvas.ts`; `SessionRecap` header gains Share night recap / Preview (cc-* buttons); player/award/milestone names link to `clubWrapped`; footer to public `/leaderboard/<sessionId>`. `clubRecap` added; PwaNavBar hides and Year Wrapped refresh gate excludes `/recap/`. No migration. PR-06+ remain.
 

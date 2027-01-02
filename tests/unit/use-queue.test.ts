@@ -47,6 +47,7 @@ function makeEntry(
     position: 1,
     is_paused: false,
     paused_at: null,
+    ready_at: null,
     created_at: new Date().toISOString(),
   };
 }
@@ -126,10 +127,12 @@ vi.mock("@/lib/realtime", () => ({
 
 const mockJoinQueueAction = vi.fn().mockResolvedValue({});
 const mockCheckoutPlayer = vi.fn().mockResolvedValue({});
+const mockSetMyReady = vi.fn().mockResolvedValue({ success: true, readyAt: null });
 
 vi.mock("@/app/actions/queue", () => ({
   joinQueueAction: (...args: unknown[]) => mockJoinQueueAction(...args),
   checkoutPlayer: (...args: unknown[]) => mockCheckoutPlayer(...args),
+  setMyReady: (...args: unknown[]) => mockSetMyReady(...args),
 }));
 
 // useQueue now calls useRouter() (to route flagged duplicates to /rename) and
@@ -152,6 +155,7 @@ describe("useQueue — Unit Suite", () => {
     queueCallback = null;
     mockJoinQueueAction.mockResolvedValue({});
     mockCheckoutPlayer.mockResolvedValue({});
+    mockSetMyReady.mockResolvedValue({ success: true, readyAt: null });
   });
 
   afterEach(() => {
@@ -432,5 +436,89 @@ describe("useQueue — Unit Suite", () => {
     unmount();
     await new Promise((r) => setTimeout(r, 300));
     expect(queueFetchCount).toBe(before);
+  });
+
+  // ── Ready acknowledgement ───────────────────────────────────
+  it("Q-READY-1: setMyReady applies optimistically before the server answers", async () => {
+    mockQueueRows = [makeEntry(PLAYER_ID, "on_deck")];
+    const { result } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let resolveAction!: (value: { success: boolean; readyAt?: string | null }) => void;
+    mockSetMyReady.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveAction = resolve;
+      })
+    );
+    let pending!: Promise<{ error?: string }>;
+    act(() => {
+      pending = result.current.setMyReady(true);
+    });
+
+    expect(mockSetMyReady).toHaveBeenCalledWith(SESSION_ID, true);
+    expect(result.current.myEntry?.ready_at).not.toBeNull();
+    const optimistic = result.current.myEntry!.ready_at;
+    await act(async () => {
+      resolveAction({ success: true, readyAt: optimistic });
+      await pending;
+    });
+    expect(result.current.myEntry?.ready_at).toBe(optimistic);
+  });
+
+  it("Q-READY-2: rolls the optimistic value back and returns the failure message", async () => {
+    mockQueueRows = [makeEntry(PLAYER_ID, "on_deck")];
+    const { result } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockSetMyReady.mockResolvedValueOnce({
+      success: false,
+      error: "You're paused. Ask the organizer.",
+    });
+
+    let response: { error?: string } | undefined;
+    await act(async () => {
+      response = await result.current.setMyReady(true);
+    });
+    expect(response).toEqual({ error: "You're paused. Ask the organizer." });
+    expect(result.current.myEntry?.ready_at).toBeNull();
+  });
+
+  it("Q-READY-3: a double tap while a request is in flight sends one action call", async () => {
+    mockQueueRows = [makeEntry(PLAYER_ID, "on_deck")];
+    const { result } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let resolveAction!: (value: { success: boolean; readyAt?: string | null }) => void;
+    mockSetMyReady.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveAction = resolve;
+      })
+    );
+    let first!: Promise<{ error?: string }>;
+    let second!: Promise<{ error?: string }>;
+    act(() => {
+      first = result.current.setMyReady(true);
+      second = result.current.setMyReady(true);
+    });
+    expect(mockSetMyReady).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveAction({ success: true, readyAt: result.current.myEntry?.ready_at ?? null });
+      await Promise.all([first, second]);
+    });
+    expect(mockSetMyReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("Q-READY-4: tapping again clears ready_at optimistically", async () => {
+    mockQueueRows = [{ ...makeEntry(PLAYER_ID, "on_deck"), ready_at: "2027-01-03T00:00:00.000Z" }];
+    const { result } = renderHook(() => useQueue(SESSION_ID, PLAYER_ID));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockSetMyReady.mockResolvedValueOnce({ success: true, readyAt: null });
+
+    let response: { error?: string } | undefined;
+    await act(async () => {
+      response = await result.current.setMyReady(false);
+    });
+    expect(response).toEqual({});
+    expect(mockSetMyReady).toHaveBeenCalledWith(SESSION_ID, false);
+    expect(result.current.myEntry?.ready_at).toBeNull();
   });
 });

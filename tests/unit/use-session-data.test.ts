@@ -156,6 +156,7 @@ function makeQueueRow(
     position: null,
     is_paused: false,
     paused_at: null,
+    ready_at: null,
     created_at: "2026-08-21T09:05:00.000Z",
     profile: displayName === null ? null : publicProfile,
   };

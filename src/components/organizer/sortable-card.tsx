@@ -360,6 +360,8 @@ interface SortableCardProps {
    * wait (deriveReuseNotice). Renders the amber ReuseBadge in the header.
    */
   reuseNotice?: ReuseNotice | null;
+  /** Players currently marked ready for their next call. */
+  readyPlayerIds?: ReadonlySet<string>;
   /** In-progress match ids — used to tell HOLDING from RESTING. */
   inProgressMatchIds?: ReadonlySet<string>;
   /** Source match completed_at for RESTING countdown. */
@@ -388,6 +390,7 @@ export function SortableCard({
   error,
   swapContext,
   reuseNotice = null,
+  readyPlayerIds,
   inProgressMatchIds,
   sourceCompletedAt = null,
   onClear,
@@ -410,6 +413,10 @@ export function SortableCard({
 
   const { teamA, teamB } = getTeams(match);
   const mins = minutesSince(match.created_at);
+  const roster = [...teamA, ...teamB];
+  const readyCount = readyPlayerIds
+    ? roster.filter((player) => readyPlayerIds.has(player.player_id)).length
+    : 0;
 
   const style = {
     transform: CSS.Translate.toString(transform),
@@ -549,14 +556,24 @@ export function SortableCard({
               )}
               <ReuseBadge notice={reuseNotice} />
             </div>
-            <span
-              className={[
-                "text-xs font-medium shrink-0 transition-colors duration-[250ms]",
-                effectivelyDraft ? "text-cc-t3" : "text-cc-t2",
-              ].join(" ")}
-            >
-              {mins === 0 ? "Just formed" : `${mins}m ago`}
-            </span>
+            <div className="flex shrink-0 flex-col items-end gap-0.5">
+              {readyCount > 0 && (
+                <span
+                  className="font-command text-[9px] font-bold uppercase tracking-[0.10em] text-cc-accent"
+                  aria-label={`${readyCount} of ${roster.length} players ready`}
+                >
+                  {readyCount}/{roster.length} ready
+                </span>
+              )}
+              <span
+                className={[
+                  "text-xs font-medium transition-colors duration-[250ms]",
+                  effectivelyDraft ? "text-cc-t3" : "text-cc-t2",
+                ].join(" ")}
+              >
+                {mins === 0 ? "Just formed" : `${mins}m ago`}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -568,6 +585,7 @@ export function SortableCard({
           selectedPlayerId={selectedPlayerId}
           isSwapModeActive={isSwapModeActive}
           heldPlayerId={match.is_held ? pulledId : null}
+          readyPlayerIds={readyPlayerIds}
           labelA="Your Team"
           labelB="Opponents"
         />

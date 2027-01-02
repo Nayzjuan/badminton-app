@@ -143,7 +143,6 @@ const GRANDFATHERED: string[] = [
   "player_renames",
   "realtime_topic_session_id",
   "reorder_on_deck_matches",
-  "requeue_finished_players",
   "set_updated_at",
   "skill_level_to_int",
   "toggle_auto_matchmaking",
