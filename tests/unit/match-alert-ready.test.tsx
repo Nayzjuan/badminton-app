@@ -13,7 +13,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MatchAlert, MatchAlertPresence } from "@/components/player/match-alert";
-import type { Profile } from "@/types/database";
+import type { Court, Profile } from "@/types/database";
 
 vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
   cb(0);
@@ -167,7 +167,7 @@ function PresenceHarness() {
 describe("MatchAlertPresence — ready state through exit", () => {
   it("keeps a ready state set after mount visible in the exiting layer", async () => {
     const user = userEvent.setup();
-    render(<PresenceHarness />);
+    const { container } = render(<PresenceHarness />);
 
     await user.click(screen.getByRole("button", { name: "I'm ready" }));
     expect(screen.getByText("Ready. Organizer can see it.")).toBeInTheDocument();
@@ -176,5 +176,43 @@ describe("MatchAlertPresence — ready state through exit", () => {
     // The overlay is now the aria-hidden outgoing slide layer; its snapshot
     // must carry the optimistic ready state rather than reverting to "I'm ready".
     expect(screen.getByText("Ready. Organizer can see it.")).toBeInTheDocument();
+    const outgoing = container.querySelector('[aria-hidden="true"]');
+    expect(outgoing).toHaveAttribute("inert");
+    expect(outgoing?.querySelector("button")).not.toBeNull();
+  });
+
+  it("re-homes focus to the overlay root when pending becomes in_progress", () => {
+    const court: Court = {
+      id: "court-1",
+      session_id: "sess-1",
+      name: "Court 1",
+      status: "in_use",
+      status_version: 0,
+      created_at: "2027-01-01T00:00:00Z",
+    };
+    const pending = {
+      ...baseProps,
+      matchStatus: "pending" as const,
+      court: null,
+      readyAt: null,
+      onToggleReady: vi.fn().mockResolvedValue({}),
+    };
+    const inProgress = {
+      ...baseProps,
+      matchStatus: "in_progress" as const,
+      court,
+      scoreSlot: <button type="button">Enter score</button>,
+    };
+    const { container, rerender } = render(<MatchAlertPresence active={pending} />);
+
+    const readyButton = screen.getByRole("button", { name: "I'm ready" });
+    readyButton.focus();
+    expect(readyButton).toHaveFocus();
+
+    rerender(<MatchAlertPresence active={inProgress} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(root);
+    expect(screen.getByRole("region", { name: /match starting/i })).toBeInTheDocument();
   });
 });

@@ -649,9 +649,9 @@ export function MatchAlertPresence({ active }: { active: MatchAlertProps | null 
   // ── Focus management ──────────────────────────────────────────
   // While the overlay is active, move focus into it (remembering what had
   // focus) and restore that on cleanup — i.e. when the match ends or the
-  // component unmounts. Keying the whole lifecycle on `isActive` (rather than
-  // a mutable "was active" ref) keeps it StrictMode-safe: a re-invoked effect
-  // simply re-schedules the focus instead of leaving it cancelled.
+  // component unmounts. Keying the lifecycle on `isActive` + the status key
+  // (rather than a mutable "was active" ref) keeps it StrictMode-safe and
+  // re-homes focus when pending ↔ in_progress swaps the focused layer.
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isActive) return;
@@ -663,7 +663,7 @@ export function MatchAlertPresence({ active }: { active: MatchAlertProps | null 
     return () => {
       prevFocused?.focus?.();
     };
-  }, [isActive]);
+  }, [isActive, incomingKey]);
 
   if (!active && !exiting) return null;
 
@@ -703,8 +703,10 @@ function CurrentLayer({ props, entrance }: { props: MatchAlertProps; entrance: L
   );
 }
 
-// Outgoing layer. Already on screen; inert while leaving so stale controls
-// (e.g. the ScoreInputCard) can't be touched; the parent timer unmounts it.
+// Outgoing layer. Already on screen; aria-hidden + inert while leaving so
+// stale controls (the ScoreInputCard, the Ready toggle) cannot be focused or
+// activated; pointer-events-none blocks pointer input too. The parent timer
+// unmounts it.
 //   mode "fade"  (crossfade): stays FULLY OPAQUE beneath while the incoming
 //     layer fades in on top — fading both would dip combined coverage mid-
 //     dissolve (~46% background bleed at t=150ms, timeline-verified) and read
@@ -715,6 +717,7 @@ function ExitingLayer({ props, mode }: { props: MatchAlertProps; mode: ExitMode 
   return (
     <div
       aria-hidden="true"
+      inert
       className="pointer-events-none absolute inset-0"
       style={
         mode === "slide"
