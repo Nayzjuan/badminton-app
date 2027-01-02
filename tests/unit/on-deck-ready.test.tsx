@@ -94,6 +94,8 @@ describe("OnDeckPanel — ready indicators", () => {
     expect(screen.getByLabelText("3 of 4 players ready")).toBeInTheDocument();
     expect(screen.getByText("3/4 ready")).toBeInTheDocument();
     expect(screen.getAllByText("Ready")).toHaveLength(3);
+    expect(screen.getByTestId("player-pill-p1")).toHaveAccessibleName("Swap Ana, ready");
+    expect(screen.getByTestId("player-pill-p4")).toHaveAccessibleName("Swap Dev");
     expect(within(screen.getByTestId("player-pill-p4")).queryByText("Ready")).toBeNull();
   });
 

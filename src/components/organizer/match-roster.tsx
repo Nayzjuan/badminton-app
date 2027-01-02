@@ -227,7 +227,7 @@ function PlayerRowLight({
       className={classes}
       style={streakStyle}
       onClick={onSwapClick}
-      aria-label={`Swap ${player.display_name}`}
+      aria-label={`Swap ${player.display_name}${isReady ? ", ready" : ""}`}
       aria-pressed={isSelected ?? false}
       data-no-dnd="true"
       data-testid={`player-pill-${player.player_id}`}
