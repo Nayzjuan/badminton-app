@@ -10,7 +10,7 @@
 // ============================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/components/wrapped/wrapped-match-recap", () => ({
@@ -77,6 +77,37 @@ const EMPTY_STATS: WrappedStats = {
 const MATCHES = [{}, {}] as unknown as MatchHistory[];
 
 let scrollIntoView: ReturnType<typeof vi.fn>;
+
+type MockEntry = { isIntersecting: boolean; target: Element };
+type MockObserver = {
+  callback: (entries: MockEntry[]) => void;
+  targets: Element[];
+  observe: (target: Element) => void;
+  unobserve: () => void;
+  disconnect: () => void;
+  takeRecords: () => MockEntry[];
+};
+
+/** A controllable IntersectionObserver for testing scroll-spy boundaries. */
+function installMockObserver(): MockObserver[] {
+  const observers: MockObserver[] = [];
+  class MockIntersectionObserver implements MockObserver {
+    targets: Element[] = [];
+    constructor(public callback: (entries: MockEntry[]) => void) {
+      observers.push(this);
+    }
+    observe(target: Element) {
+      this.targets.push(target);
+    }
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+  return observers;
+}
 
 function renderStory(overrides: Partial<Parameters<typeof WrappedStory>[0]> = {}) {
   return render(
@@ -198,6 +229,28 @@ describe("WrappedStory — reduced motion", () => {
 });
 
 describe("WrappedStory — navigation", () => {
+  it("hands focus across the boundary when the sibling was disabled before the move", async () => {
+    const user = userEvent.setup();
+    // The two-chapter, 0-game story is the case where the sibling is disabled
+    // at the moment of the click (Prev at chapter 1, Next at chapter 2).
+    renderStory({ stats: EMPTY_STATS, matchHistory: [] });
+    const nav = screen.getByRole("navigation", { name: "Wrapped chapters" });
+    const prev = within(nav).getByRole("button", { name: "Previous chapter" });
+    const next = within(nav).getByRole("button", { name: "Next chapter" });
+
+    next.focus();
+    await user.keyboard("{Enter}");
+    expect(within(nav).getByText(/02\s*\/\s*02/)).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(document.activeElement).toBe(prev);
+
+    // Prev was disabled at chapter 1 until this commit; Next must get focus back.
+    await user.click(prev);
+    expect(within(nav).getByText(/01\s*\/\s*02/)).toBeInTheDocument();
+    expect(prev).toBeDisabled();
+    expect(document.activeElement).toBe(next);
+  });
+
   it("updates the live chapter label with Prev / Next and keyboard activation", async () => {
     const user = userEvent.setup();
     renderStory();
@@ -247,6 +300,50 @@ describe("WrappedStory — navigation", () => {
     expect(within(nav).getByText(/01\s*\/\s*05/)).toBeInTheDocument();
     expect(prev).toBeDisabled();
     expect(document.activeElement).toBe(next);
+  });
+
+  it("ignores intermediate IntersectionObserver entries during a programmatic scroll", async () => {
+    const observers = installMockObserver();
+    const user = userEvent.setup();
+    renderStory();
+    expect(observers).toHaveLength(1);
+
+    const nav = screen.getByRole("navigation", { name: "Wrapped chapters" });
+    const next = within(nav).getByRole("button", { name: "Next chapter" });
+    await user.click(next);
+    await user.click(next);
+    expect(within(nav).getByText(/03\s*\/\s*05/)).toBeInTheDocument();
+
+    // A smooth scroll to chapter 3 passes chapter 2; that crossing must not
+    // overwrite the navigation target while the scroll is in flight.
+    act(() => {
+      observers[0].callback([
+        { isIntersecting: true, target: document.getElementById("story-numbers")! },
+      ]);
+    });
+    expect(within(nav).getByText(/03\s*\/\s*05/)).toBeInTheDocument();
+
+    await user.click(next);
+    expect(within(nav).getByText(/04\s*\/\s*05/)).toBeInTheDocument();
+  });
+
+  it("hands focus off Next when scrolling to the last chapter disables it", async () => {
+    const observers = installMockObserver();
+    renderStory();
+    const nav = screen.getByRole("navigation", { name: "Wrapped chapters" });
+    const prev = within(nav).getByRole("button", { name: "Previous chapter" });
+    const next = within(nav).getByRole("button", { name: "Next chapter" });
+    next.focus();
+
+    act(() => {
+      observers[0].callback([
+        { isIntersecting: true, target: document.getElementById("story-matches")! },
+      ]);
+    });
+
+    expect(within(nav).getByText(/05\s*\/\s*05/)).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(document.activeElement).toBe(prev);
   });
 });
 

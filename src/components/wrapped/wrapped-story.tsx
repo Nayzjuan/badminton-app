@@ -281,7 +281,33 @@ export function WrappedStory({
   const sectionRefs = useRef<(HTMLElement | null)[]>([]);
   const prevRef = useRef<HTMLButtonElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusRef = useRef<"prev" | "next" | null>(null);
+  const programmaticScrollRef = useRef(false);
+  const navTargetRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeChapterRef = useRef(0);
   const total = model.chapters.length;
+
+  const commitChapter = useCallback(
+    (index: number) => {
+      const next = Math.max(0, Math.min(total - 1, index));
+      const atStart = next <= 0;
+      const atEnd = next >= total - 1;
+      const focusedPrev = document.activeElement === prevRef.current;
+      const focusedNext = document.activeElement === nextRef.current;
+
+      // A focused boundary button is about to disable itself. Remember the
+      // handoff now: in a real browser the blur to <body> happens at commit,
+      // before a passive effect could read the old activeElement.
+      pendingFocusRef.current = null;
+      if (atStart && focusedPrev) pendingFocusRef.current = "next";
+      else if (atEnd && focusedNext) pendingFocusRef.current = "prev";
+
+      activeChapterRef.current = next;
+      setActiveChapter(next);
+    },
+    [total]
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -306,56 +332,103 @@ export function WrappedStory({
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
+          // A smooth programmatic scroll passes every intermediate chapter.
+          // Ignore those crossings; the navigation target is already set.
+          if (programmaticScrollRef.current) continue;
           const index = Number((entry.target as HTMLElement).dataset.chapter);
-          if (Number.isInteger(index)) setActiveChapter(index);
+          if (Number.isInteger(index)) commitChapter(index);
         }
       },
       { rootMargin: "-35% 0px -55% 0px", threshold: 0.01 }
     );
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
-  }, [model.chapters.length]);
+  }, [commitChapter]);
 
-  // Mirror Year Wrapped: a focused Prev/Next that disables at the boundary
-  // hands focus to its sibling instead of dropping it to <body>.
+  // Apply the handoff after the sibling has become enabled.
   useEffect(() => {
-    if (activeChapter <= 0 && document.activeElement === prevRef.current) {
-      nextRef.current?.focus();
-    }
-    if (activeChapter >= total - 1 && document.activeElement === nextRef.current) {
-      prevRef.current?.focus();
-    }
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (target === "prev") prevRef.current?.focus();
+    else nextRef.current?.focus();
   }, [activeChapter, total]);
+
+  useEffect(() => {
+    const clearProgrammatic = () => {
+      programmaticScrollRef.current = false;
+      navTargetRef.current = null;
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+    };
+    const onScrollEnd = () => {
+      if (!programmaticScrollRef.current) return;
+      const targetIndex = navTargetRef.current;
+      const target = targetIndex === null ? null : sectionRefs.current[targetIndex];
+      if (!target) {
+        clearProgrammatic();
+        return;
+      }
+      // An interrupted smooth scroll also fires scrollend, while the target
+      // is still off-screen. Only release suppression once the target has
+      // actually landed in the reading band (or the fallback timer fires).
+      const rect = target.getBoundingClientRect();
+      const arrived = rect.top < window.innerHeight * 0.6 && rect.bottom > window.innerHeight * 0.2;
+      if (arrived) clearProgrammatic();
+    };
+    window.addEventListener("scrollend", onScrollEnd);
+    document.addEventListener("scrollend", onScrollEnd);
+    // A manual gesture cancels a programmatic scroll; let IO track it again.
+    window.addEventListener("wheel", clearProgrammatic, { passive: true });
+    window.addEventListener("touchstart", clearProgrammatic, { passive: true });
+    return () => {
+      window.removeEventListener("scrollend", onScrollEnd);
+      document.removeEventListener("scrollend", onScrollEnd);
+      window.removeEventListener("wheel", clearProgrammatic);
+      window.removeEventListener("touchstart", clearProgrammatic);
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const scrollToChapter = useCallback(
     (index: number) => {
-      const next = Math.max(0, Math.min(model.chapters.length - 1, index));
+      const next = Math.max(0, Math.min(total - 1, index));
+      commitChapter(next);
       const target = sectionRefs.current[next];
-      setActiveChapter(next);
-      if (target && typeof target.scrollIntoView === "function") {
-        const behavior = reduceMotion ? "auto" : "smooth";
-        // Let the chapter-label update commit before starting the smooth
-        // scroll, otherwise the final hop can be dropped by the browser.
-        requestAnimationFrame(() => {
-          target.scrollIntoView({ behavior, block: "start" });
-        });
-      }
+      if (!target || typeof target.scrollIntoView !== "function") return;
+
+      // Ignore IntersectionObserver crossings while the smooth scroll is in
+      // flight; otherwise an intermediate chapter can overwrite the target
+      // and the next rapid press computes from the wrong chapter.
+      programmaticScrollRef.current = true;
+      navTargetRef.current = next;
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = setTimeout(() => {
+        programmaticScrollRef.current = false;
+        navTargetRef.current = null;
+        settleTimerRef.current = null;
+      }, 2500);
+
+      const behavior = reduceMotion ? "auto" : "smooth";
+      // Let the chapter-label update commit before starting the smooth scroll,
+      // otherwise the final hop can be dropped by the browser.
+      requestAnimationFrame(() => {
+        target.scrollIntoView({ behavior, block: "start" });
+      });
     },
-    [model.chapters.length, reduceMotion]
+    [commitChapter, reduceMotion, total]
   );
 
-  const goToChapter = useCallback(
-    (next: number) => {
-      const clamped = Math.max(0, Math.min(model.chapters.length - 1, next));
-      const fromPrev = document.activeElement === prevRef.current;
-      const fromNext = document.activeElement === nextRef.current;
-      scrollToChapter(clamped);
-      // Move focus before React commits the disabled attribute; the effect
-      // above covers the same boundary when the state changes another way.
-      if (clamped <= 0 && fromPrev) nextRef.current?.focus();
-      else if (clamped >= model.chapters.length - 1 && fromNext) prevRef.current?.focus();
+  const stepChapter = useCallback(
+    (delta: number) => {
+      scrollToChapter(activeChapterRef.current + delta);
     },
-    [model.chapters.length, scrollToChapter]
+    [scrollToChapter]
   );
 
   const numbersIndex = Math.max(
@@ -425,7 +498,7 @@ export function WrappedStory({
             className={styles.navBtn}
             aria-label="Previous chapter"
             disabled={activeChapter <= 0}
-            onClick={() => goToChapter(activeChapter - 1)}
+            onClick={() => stepChapter(-1)}
           >
             <svg
               width="14"
@@ -456,7 +529,7 @@ export function WrappedStory({
             className={styles.navBtn}
             aria-label="Next chapter"
             disabled={activeChapter >= total - 1}
-            onClick={() => goToChapter(activeChapter + 1)}
+            onClick={() => stepChapter(1)}
           >
             <span>Next</span>
             <svg
