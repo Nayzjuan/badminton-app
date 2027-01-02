@@ -26,12 +26,15 @@ import {
 import { formatSessionShareDate } from "@/lib/session-wrapped-share-card";
 import type { WrappedStats } from "./wrapped-shell";
 import { WrappedAwardCard } from "./wrapped-award-card";
+import { WrappedCompare } from "./wrapped-compare";
 import { WrappedMatchRecap } from "./wrapped-match-recap";
 import styles from "./wrapped-story.module.css";
 
 export type WrappedStoryProps = {
   stats: WrappedStats;
   matchHistory: MatchHistoryRow[];
+  sessionId: string;
+  playerId: string;
   sessionName: string;
   sessionDate: string | null;
   clubName: string | null;
@@ -253,6 +256,8 @@ function MatchesChapter({
 export function WrappedStory({
   stats,
   matchHistory,
+  sessionId,
+  playerId,
   sessionName,
   sessionDate,
   clubName,
@@ -489,6 +494,8 @@ export function WrappedStory({
           {renderChapterBody(chapter.id, index)}
         </section>
       ))}
+
+      <WrappedCompare sessionId={sessionId} playerId={playerId} />
 
       <nav className={styles.nav} aria-label="Wrapped chapters">
         <div className={styles.navInner}>

@@ -14,8 +14,7 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 04 | F-09 | Night's best + Compare | no | M | — |
-| 05 | F-13 | Night Recap | no | M | 04 |
+| 05 | F-13 | Night Recap | no | M | — |
 | 06 | F-07a | "I'm ready" | **yes** | M | — |
 | 07 | F-07b | Queue ETA, gated by a backtest | no | M | 06 |
 | 08 | F-16 | Live notices | **yes** | M | 07 |
@@ -144,26 +143,7 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 
 ---
 
-## 5. PRs 04–05: read-only features
-
-### PR-04 — F-09 Night's best and Compare
-Branch `feat/wrapped-compare`
-
-**Tasks**
-1. **Fix stale wraps first (C13), as its own commit.** Move the private `refreshLedgersAfterMatchCorrection` out of `match-lifecycle.ts` into a `server-only` module in `src/lib/`. Do **not** export it where it is: that file is `"use server"`, so an export becomes an endpoint with no authorization. `updateMatchDetails` keeps its current behavior; `resolveScoreCorrection` calls the helper only when the session is closed, because closing an open one refreshes everything anyway. A refresh failure is logged and does not undo the saved score.
-2. `src/lib/night-best.ts`: pure. Most games, best win % (3+ games), best run (2+), biggest point difference (above 0). On a tie, show up to two names, then "+N". Order ties by display name, then id.
-3. `src/lib/wrapped-compare.ts`: pure comparison rows, coercing numeric strings, ending with each player's rarest award.
-4. `src/app/actions/wrapped-social.ts`, public by session id like Wrapped:
-   - `getNightBoard(sessionId, clubSlug?)` returns participants and night's best.
-   - `getWrappedComparison(sessionId, playerA, playerB)`, where both must have a stored row in that session.
-   - Both select only `id` and `display_name` from `profiles`.
-5. UI in the story, before the sign-off. "Compare with…" opens a searchable list in place. Both players then share one table: name A | metric | name B.
-
-**Design:** mark the better value with weight and a small marker, not green and red. This is friends comparing a night, not a verdict. Rank reads "3rd of 24".
-
-**Tests:** ties, thresholds, string coercion, club mismatch, outsider id refused, no stored rows hides the section; a closed-session correction updates Wrapped, and one on an open session does not call the helper.
-
-**Not in v1:** shareable compare URLs and public all-time head-to-head.
+## 5. PR-05: read-only features
 
 ### PR-05 — F-13 Night Recap
 Branch `feat/night-recap`

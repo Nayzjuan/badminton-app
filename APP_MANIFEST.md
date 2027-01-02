@@ -1053,6 +1053,14 @@ The Wrapped footer offers one primary **Share** (native file share when `navigat
 
 After the intro, `WrappedShell` renders the five-chapter story instead of a flat stats/awards/recap page. `buildSessionStory` selects the chapters: **The night** (record + session name), **The numbers** (win rate, points scored, point difference and night rank, with count-up), **The awards** (top three rarest, then "See all N awards" expands the complete list in place), **The people** (partner and nemesis from `award_data`, preferring `loyal_partner` / `my_nemesis` but scanning any entry that carries the name), and **Every match** (the existing `WrappedMatchRecap`). An empty awards, people or matches chapter is not rendered; The night and The numbers always render, even for 0 games.
 
+#### Night's best + Compare (F-09)
+
+**Files:** `src/lib/night-best.ts`, `src/lib/wrapped-compare.ts`, `src/app/actions/wrapped-social.ts`, `src/components/wrapped/wrapped-compare.tsx`
+
+Before the share/Done footer, the story renders **Night's best** (four stored superlatives: most games; best win rate with 3+ games; best run with 2+; biggest positive point difference) and an in-place **Compare with…** picker. Night's best is pure (`buildNightBest`): tied names are ordered by display name then player id, at most two are shown, and the rest appear as `+N`. Compare (`buildWrappedComparison`) coerces numeric strings into a table of Games played, Wins, Losses, Win rate, Points scored, Points allowed, Point difference, Best run, Night rank (e.g. "3rd of 24") and Rarest award; the better value is weight + `▲` (never green/red), and the rarest-award row is never marked.
+
+`getNightBoard(sessionId, clubSlug?)` returns participants and night's best; `getWrappedComparison(sessionId, playerA, playerB)` requires a stored `session_wrapped_stats` row for BOTH players in that session. Both are public by session id via the service client, validate UUIDs, cross-check the optional club slug, select only `id, display_name` from profiles, and refuse with null on an outsider id or any read error. A session with no stored rows returns an empty board and the UI hides the section. The picker filters participants in place (owner excluded) and has loading, empty, error and pending states; a successful pick shows the comparison table. Tests: `tests/unit/night-best.test.ts`, `tests/unit/wrapped-compare.test.ts`, `tests/unit/wrapped-social-actions.test.ts`, `tests/unit/wrapped-compare-ui.test.tsx`.
+
 A fixed bar carries Previous/Next chapter buttons and an `aria-live` chapter counter/label. Chapter changes are shown immediately in the label and the target section scrolls into view on the next animation frame (so the final hop is not dropped by the browser); IntersectionObserver tracks the active chapter while scrolling, and the buttons disable at the ends. Every chapter's content is in the DOM at mount (no animation gate): every award, every match and the recap are reachable without waiting for motion. Reduced motion jumps instead of smooth-scrolling and the count-up shows final values immediately. The shell footer keeps Share / Save image / Copy link / Back to Lobby; `?recap=1`, `intro_dismissed_at` and Done → `dismissWrappedIntro` are unchanged. Award cards keep their inline capture-safe styles. Tests: `tests/unit/session-wrapped-story.test.ts`, `tests/unit/wrapped-story.test.tsx`, plus the existing `wrapped-shell-dismiss.test.tsx` and `wrapped-shell-share.test.tsx`.
 
 **Intro Overlay** (`wrapped-intro.tsx` / `SessionWrappedIntro` component):
@@ -1661,6 +1669,8 @@ Any player assigned to an `in_progress` match can submit the final score from th
 
 **Organizer post-completion score edit / revert** (`updateMatchDetails`, `EditMatchDialog`): after the write succeeds, rebuilds `player_partnerships` + `player_rivalries` via `refresh_cross_session_stats`, refreshes the all-time matview, and recomputes Wrapped when the session is already closed. See §3.21.
 
+**Resolved player score correction** (`resolveScoreCorrection` in `notifications.ts`): the same refresh (`src/lib/match-correction-refresh.ts`) runs only when the session is already closed; an open-session correction leaves ledgers/Wrapped for close. A refresh failure is logged and never undoes the saved score. The helper is a `server-only` lib module (not an export of the `"use server"` file). Suites: `tests/integration/score-correction-wrapped.test.ts` (open = no ledger write; closed = ledgers + Wrapped recomputed).
+
 ---
 
 ### 3.16 My Session History
@@ -1789,7 +1799,7 @@ Displayed in the **Monitor** tab of the organizer dashboard. Shows all `waiting`
 
 **Amber accent:** Visual signal this is a data-correction operation (vs teal for live swaps). Uses `var(--cc-amber)` and `var(--cc-amber-dim)` from the command-center palette.
 
-**Edit scores / revert (`updateMatchDetails` in `match-lifecycle.ts`):** After a successful score-only edit or revert-to-active, the action calls the same ledger rebuild (`refresh_cross_session_stats`), refreshes the all-time matview (debounced via `shouldRefreshLeaderboard`), and — when the session is already closed — recomputes Session Wrapped via `after()` + `compute_session_wrapped`. Suite FRL (`tests/integration/fix-record-ledgers.test.ts`) pins Fix team-flip, score win-flip, and revert.
+**Edit scores / revert (`updateMatchDetails` in `match-lifecycle.ts`):** After a successful score-only edit or revert-to-active, the action calls `refreshLedgersAfterMatchCorrection` from the server-only `src/lib/match-correction-refresh.ts` (rebuilds `player_partnerships` + `player_rivalries` via `refresh_cross_session_stats`, refreshes the all-time matview debounced via `shouldRefreshLeaderboard`, and — when the session is already closed — recomputes Session Wrapped via `after()` + `compute_session_wrapped`). Failures are logged and swallowed so a refresh cannot undo a saved correction. Suite FRL (`tests/integration/fix-record-ledgers.test.ts`) pins Fix team-flip, score win-flip, and revert.
 
 `_fix_record_partnership_delta` is **dropped** — it still targeted `ON CONFLICT (player_id, partner_id)` after partnerships became club-scoped and every Fix `+1` path raised `42P10`.
 

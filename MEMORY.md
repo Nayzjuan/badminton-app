@@ -17,7 +17,12 @@
 
 ---
 
-## 2027-01-02 — Interactive features: PR-03 Session Wrapped story in review
+## 2027-01-03 — Interactive features: PR-04 Night's best + Compare in review
+
+- C13 stale-wrap fix (own commit): `refreshLedgersAfterMatchCorrection` moved to server-only `src/lib/match-correction-refresh.ts`; `updateMatchDetails` unchanged; `resolveScoreCorrection` calls it only when the session is closed, logs failures, never undoes the saved score. Tests: `tests/integration/score-correction-wrapped.test.ts` (open correction = no ledger write; closed = ledgers + Wrapped recomputed).
+- F-09: pure `night-best.ts` + `wrapped-compare.ts`; public `wrapped-social.ts` actions `getNightBoard(sessionId, clubSlug?)` and `getWrappedComparison(sessionId, a, b)` (stored rows required, profiles only `id, display_name`); `WrappedCompare` inside the story before the share/Done footer: Night's best, in-place searchable Compare picker, name A | metric | name B table with weight+▲ better markers (not green/red), rank "3rd of 24", rarest-award last. No migration. PR-05+ remain.
+
+## 2027-01-02 — Interactive features: PR-03 Session Wrapped story shipped
 
 - F-10b: `buildSessionStory` + `WrappedStory` (chapters: night, numbers, awards, people, every match; empty awards/people/matches omitted). Fixed Prev/Next chapter bar with `aria-live` label; top 3 awards then "See all N awards" in place; all content in DOM at mount. `WrappedShell` now renders the story + existing share/Done footer; old `WrappedStatsCard` / `WrappedAwardsFeed` are no longer rendered (files remain). Chapter scroll is deferred one rAF so the last hop is not dropped. Manifest §3.7 updated; shipped PR-00–03 sections/rows deleted from the implementation plan. No migration. PR-04+ remain.
 
