@@ -91,7 +91,7 @@ type MatchRow = {
   completed_at: string | null;
 };
 type MatchPlayerRow = { id: string; match_id: string; player_id: string };
-type CourtRow = { id: string; session_id: string; status: string };
+type CourtRow = { id: string; session_id: string; status: string; created_at: string };
 
 type Sample = {
   sessionIndex: number;
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
       "id, session_id, court_id, status, is_published, created_at, started_at, completed_at"
     ),
     fetchAll<MatchPlayerRow>("match_players", "id, match_id, player_id"),
-    fetchAll<CourtRow>("courts", "id, session_id, status"),
+    fetchAll<CourtRow>("courts", "id, session_id, status, created_at"),
   ]);
 
   const queueRows = allQueue.filter((row) => sessionIds.has(row.session_id));
@@ -277,25 +277,30 @@ async function main(): Promise<void> {
   for (const list of startedByPlayer.values()) list.sort((a, b) => a - b);
 
   const waitingStartsByPlayer = new Map<string, number[]>();
+  const leftEventsByPlayer = new Map<string, number[]>();
   const timelinesByPlayer = new Map<string, Array<{ at: number; status: string; seq: number }>>();
   for (const [key, rows] of eventsByPlayer) {
     const completed = (completedByPlayer.get(key) ?? []).map(ms);
-    const matchedCompletions = new Map<number, number>();
+    const matchedCompletions = new Map<string, number>();
     const sorted = [...rows].sort((a, b) => {
       const atA = ms(a.changed_at);
       const atB = ms(b.changed_at);
       return atA - atB || a.id.localeCompare(b.id);
     });
+    const leftTimes: number[] = [];
     for (const event of sorted) {
+      if (event.new_status === "left") leftTimes.push(ms(event.changed_at));
       if (event.new_status !== "waiting") continue;
       const eventMs = ms(event.changed_at);
       const completion = completed.find(
         (candidate) => Math.abs(candidate - eventMs) <= WAIT_EVENT_TOLERANCE_MS
       );
       if (completion !== undefined) {
-        matchedCompletions.set(eventMs, completion);
+        matchedCompletions.set(event.id, completion);
       }
     }
+    leftTimes.sort((a, b) => a - b);
+    leftEventsByPlayer.set(key, leftTimes);
     const timeline: Array<{ at: number; status: string; seq: number }> = [];
     let seq = 0;
     const queueRow = queueByPlayer.get(key);
@@ -305,10 +310,20 @@ async function main(): Promise<void> {
     const starts: number[] = queueRow ? [ms(queueRow.created_at)] : [];
     for (const event of sorted) {
       const at = ms(event.changed_at);
-      const matched = event.new_status === "waiting" ? matchedCompletions.get(at) : undefined;
+      const matched = event.new_status === "waiting" ? matchedCompletions.get(event.id) : undefined;
       const effectiveAt = matched ?? at;
       timeline.push({ at: effectiveAt, status: event.new_status, seq: seq++ });
-      if (event.new_status === "waiting") starts.push(effectiveAt);
+      if (event.new_status === "waiting") {
+        if (matched !== undefined) {
+          // Requeue after a completed match: the wait timer resets at completion.
+          starts.push(matched);
+        } else if (event.old_status === "left" || event.old_status === "playing") {
+          // Rejoin or a playing→waiting requeue without a completed match row.
+          // Draft/on-deck → waiting clears preserve the existing wait timer
+          // (joined_at + games_played unchanged), so they do not start a spell.
+          starts.push(at);
+        }
+      }
     }
     timeline.sort((a, b) => a.at - b.at || a.seq - b.seq);
     timelinesByPlayer.set(key, timeline);
@@ -362,6 +377,8 @@ async function main(): Promise<void> {
   const suppressed: Record<string, number> = {};
   let droppedOver60 = 0;
   let noActualStart = 0;
+  let leftInterrupted = 0;
+  let superseded = 0;
   let missingTarget = 0;
   let totalWaits = 0;
 
@@ -381,6 +398,15 @@ async function main(): Promise<void> {
         const actualStart = starts.find((start) => start >= waitStart);
         if (actualStart === undefined) {
           noActualStart += 1;
+          continue;
+        }
+        const leftTimes = leftEventsByPlayer.get(key) ?? [];
+        if (leftTimes.some((t) => t > waitStart && t <= actualStart)) {
+          leftInterrupted += 1;
+          continue;
+        }
+        if (starts.some((t) => t > waitStart && t < actualStart)) {
+          superseded += 1;
           continue;
         }
         const waitMs = actualStart - waitStart;
@@ -421,19 +447,24 @@ async function main(): Promise<void> {
         }
 
         // courts.status is only the final live state (past sessions end with
-        // every court closed), not history. Every court row that existed is
-        // treated as open; whether it is busy comes from the match intervals.
-        const etaCourts: QueueEtaCourt[] = sessionCourts.map((court) => {
-          const busy = sessionMatches.find((match) => {
-            if (match.court_id !== court.id || !match.started_at) return false;
-            const startedMs = ms(match.started_at);
-            return (
-              startedMs <= waitStart &&
-              (match.completed_at === null || ms(match.completed_at) > waitStart)
-            );
+        // every court closed), not history. Only court rows that already
+        // existed at waitStart are open; whether one is busy comes from the
+        // match intervals.
+        const etaCourts: QueueEtaCourt[] = sessionCourts
+          .filter((court) => ms(court.created_at) <= waitStart)
+          .map((court) => {
+            const busy = sessionMatches.find((match) => {
+              if (match.court_id !== court.id || !match.started_at) return false;
+              const startedMs = ms(match.started_at);
+              return (
+                startedMs <= waitStart &&
+                (match.completed_at === null || ms(match.completed_at) > waitStart)
+              );
+            });
+            return busy
+              ? { status: "in_use", startedAt: busy.started_at }
+              : { status: "available" };
           });
-          return busy ? { status: "in_use", startedAt: busy.started_at } : { status: "available" };
-        });
 
         const completedDurations = sessionMatches
           .filter((match) => {
@@ -491,7 +522,7 @@ async function main(): Promise<void> {
     `sessions: ${sessions.length} (first half ${halfIndex}, second half ${sessions.length - halfIndex})`
   );
   console.log(
-    `waiting spells: ${totalWaits} · samples: ${samples.length} · dropped >60 min: ${droppedOver60} · no actual start: ${noActualStart}`
+    `waiting spells: ${totalWaits} · samples: ${samples.length} · dropped >60 min: ${droppedOver60} · no actual start: ${noActualStart} · left-interrupted: ${leftInterrupted} · superseded: ${superseded}`
   );
   console.log(
     `suppressed: ${JSON.stringify(suppressed)} · missing target at sample time: ${missingTarget}`
