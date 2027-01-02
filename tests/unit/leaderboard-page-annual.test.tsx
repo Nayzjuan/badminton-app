@@ -17,6 +17,9 @@ function makeHook(overrides: Partial<UseLeaderboardResult> = {}): UseLeaderboard
   return {
     scopeTab: "annual",
     setScopeTab: vi.fn(),
+    lens: "standings",
+    setLens: vi.fn(),
+    lenses: ["standings"],
     activeSessionId: null,
     activeSessionName: undefined,
     handleSessionPick: vi.fn(),

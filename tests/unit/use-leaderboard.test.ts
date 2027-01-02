@@ -1256,3 +1256,105 @@ describe("useLeaderboard — Unit Suite", () => {
     unmount();
   });
 });
+
+describe("useLeaderboard — lens", () => {
+  beforeEach(() => {
+    realtimeCallback = null;
+    vi.clearAllMocks();
+    setupDefaultMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    vi.clearAllMocks();
+  });
+
+  it("defaults to standings and exposes Momentum only on the session scope", async () => {
+    const { result } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await waitFor(() => expect(result.current.sessionLoading).toBe(false));
+
+    expect(result.current.lens).toBe("standings");
+    expect(result.current.lenses).toEqual(["standings", "momentum"]);
+    expect(result.current.activeRows).toEqual(result.current.sessionRows);
+  });
+
+  it("derives Momentum from the loaded session rows without another request", async () => {
+    const standings = [
+      makeRow({ player_id: "low", display_name: "Low", win_streak: 1, wins: 99, rank: 1 }),
+      makeRow({ player_id: "c", display_name: "Charlie", win_streak: 4, wins: 2, rank: 2 }),
+      makeRow({ player_id: "a", display_name: "Alice", win_streak: 4, wins: 5, rank: 3 }),
+      makeRow({ player_id: "b", display_name: "Zed", win_streak: 4, wins: 5, rank: 4 }),
+      makeRow({ player_id: "d", display_name: "Dana", win_streak: 2, wins: 9, rank: 5 }),
+    ];
+    mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows: standings });
+    const { result } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await waitFor(() => expect(result.current.sessionRows).toHaveLength(5));
+    const callsBefore = mockGetSessionLeaderboard.mock.calls.length;
+
+    act(() => result.current.setLens("momentum"));
+
+    expect(mockGetSessionLeaderboard.mock.calls.length).toBe(callsBefore);
+    expect(result.current.lens).toBe("momentum");
+    expect(result.current.sessionRows.map((r) => r.player_id)).toEqual(["low", "c", "a", "b", "d"]);
+    expect(result.current.activeRows.map((r) => r.player_id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("resets to standings on a scope change and ignores unsupported lenses", async () => {
+    const { result } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await waitFor(() => expect(result.current.sessionLoading).toBe(false));
+    act(() => result.current.setLens("momentum"));
+    expect(result.current.lens).toBe("momentum");
+
+    act(() => result.current.setScopeTab("monthly"));
+    await waitFor(() => expect(result.current.scopeTab).toBe("monthly"));
+    expect(result.current.lens).toBe("standings");
+    expect(result.current.lenses).toEqual(["standings"]);
+
+    act(() => result.current.setLens("momentum"));
+    expect(result.current.lens).toBe("standings");
+  });
+
+  it("keeps the player's standings row for the hero while Momentum is active", async () => {
+    const me = makeRow({ player_id: USER_ID, display_name: "Me", rank: 2, win_streak: 1 });
+    const other = makeRow({ player_id: "other", display_name: "Other", rank: 1, win_streak: 3 });
+    mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows: [other, me] });
+    mockGetPlayerStats.mockResolvedValue({
+      success: true,
+      row: { ...me, rank: 0, win_streak: 0 },
+    });
+
+    const { result } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await waitFor(() => expect(result.current.sessionRows).toHaveLength(2));
+
+    act(() => result.current.setLens("momentum"));
+
+    expect(result.current.activeRows.map((r) => r.player_id)).toEqual(["other"]);
+    expect(result.current.myRow?.rank).toBe(2);
+    expect(result.current.myRow?.win_streak).toBe(1);
+  });
+});

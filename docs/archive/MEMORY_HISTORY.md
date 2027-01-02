@@ -6948,3 +6948,8 @@ End-to-end `SELECT`: member 6 of 8 roster rows, organizer 8, anon 0. Rolled back
 - Career page (PR-12b): club players only. It cannot open to other players until the leaked `service_role` key below is revoked.
 - 🔴 OPEN, live today: `ensureClubMembershipById` reactivates a removed member with their OLD role, so a removed admin who opens a join link is an admin again. Fix is PR-12a; it can ship any time after PR-00.
 
+---
+
+## 2027-01-03 — Interactive features: PR-07 Queue ETA (gate failed; fallback) shipped
+
+- F-07b: `src/lib/queue-eta.ts` pure deterministic estimator (median completed-match minutes dropping <3/>45, 15-min fallback under 5 samples; court free times from started_at with 2-min overdue grace; seats on-deck matches then groups of four in displayed order; 5-min-rounded range covering current and next group; explicit suppression reasons). `scripts/backtest-queue-eta.ts` read-only production replay since 2026-08-20: 4,125 waiting spells / 2,702 estimates, 1,408 suppressed (1,189 fewer-than-four-waiting, 219 no-open-courts), 15 dropped >60m, 27 left-interrupted, 1 superseded, 0 duplicate keys. Gate FAILED: 47.2% in range (need >=70), median width 10.0 (pass), 11.1% called >5m early (need <=10); first half 44.1%/15.0%, second half 49.6%/7.9%. Per plan no ETA UI, no getSessionPace, no pace hook/recompute; only `QueueStatus` static fallback "Games usually run about 15 min here" ships. `src/lib/session-access.ts` adds server-only `canReadSession` (creator, session organizer, any queue row, active club member; read errors false) for PR-08, with unit + real-DB integration tests. No migration. PR-08+ remain.

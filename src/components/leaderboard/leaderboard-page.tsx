@@ -20,6 +20,8 @@
 
 import { RefreshCw, ChevronLeft, TriangleAlert } from "lucide-react";
 import { StadiumLeaderboard } from "./stadium-leaderboard";
+import { MomentumLeaderboard } from "./momentum-leaderboard";
+import { LeaderboardLensTabs } from "./leaderboard-lens-tabs";
 import { AnnualLeaderboard, AnnualLeaderboardSkeleton } from "./annual-leaderboard";
 import { LeaderboardHeroCard } from "./leaderboard-hero-card";
 import { useLeaderboard, type LeaderboardSessionOption } from "@/hooks/use-leaderboard";
@@ -79,6 +81,9 @@ export function LeaderboardPage({
   const {
     scopeTab,
     setScopeTab,
+    lens,
+    setLens,
+    lenses,
     activeSessionId,
     activeSessionName,
     handleSessionPick,
@@ -94,6 +99,7 @@ export function LeaderboardPage({
     myStats,
     myStatsLoading,
     activeRows,
+    sessionRows,
     annualRows,
     activeLoading,
     minGP,
@@ -120,13 +126,17 @@ export function LeaderboardPage({
   const scopeLabel =
     scopeTab === "session" ? "Session" : scopeTab === "monthly" ? "Monthly" : annualLabel;
   const emptyMsg =
-    scopeTab === "annual"
-      ? annualEmptyMessage(annualEmptyReason, annualYear)
-      : scopeTab === "monthly"
-        ? `No ranked players this month yet — play ${minGP}+ games to appear.`
-        : minGP === 1
-          ? "No completed games in this session yet."
-          : `No players with ${minGP}+ games yet.`;
+    scopeTab === "session" && lens === "momentum"
+      ? "No one's on a run yet. Two straight wins gets you here."
+      : scopeTab === "annual"
+        ? annualEmptyMessage(annualEmptyReason, annualYear)
+        : scopeTab === "monthly"
+          ? `No ranked players this month yet — play ${minGP}+ games to appear.`
+          : minGP === 1
+            ? "No completed games in this session yet."
+            : `No players with ${minGP}+ games yet.`;
+  const heroTotalPlayers =
+    scopeTab === "session" && lens === "momentum" ? sessionRows.length : activeRows.length;
   const canRefreshEmpty = scopeTab !== "annual" || annualEmptyReason === "no_data";
   const hideHeroForAnnualAccess =
     scopeTab === "annual" &&
@@ -195,6 +205,9 @@ export function LeaderboardPage({
           );
         })}
       </div>
+
+      {/* ── Lens selector — quiet text row, only when a scope has >1 lens ── */}
+      <LeaderboardLensTabs lenses={lenses} lens={lens} onLensChange={setLens} />
 
       {/* ── Month picker — Monthly tab only ──────────────────── */}
       {scopeTab === "monthly" &&
@@ -325,7 +338,7 @@ export function LeaderboardPage({
       {currentUserId && !showSessionPicker && !hideHeroForAnnualAccess && (
         <LeaderboardHeroCard
           row={myRow ?? myStats}
-          totalPlayers={activeRows.length}
+          totalPlayers={heroTotalPlayers}
           scope={scopeTab}
           loading={activeLoading || myStatsLoading}
           year={annualYear}
@@ -374,6 +387,14 @@ export function LeaderboardPage({
             rows={annualRows}
             currentUserId={currentUserId}
             onRefresh={handleRefresh}
+          />
+        ) : scopeTab === "session" && lens === "momentum" ? (
+          <MomentumLeaderboard
+            title={boardTitle}
+            rows={activeRows}
+            currentUserId={currentUserId}
+            onRefresh={handleRefresh}
+            scopeLabel={scopeLabel}
           />
         ) : (
           <StadiumLeaderboard

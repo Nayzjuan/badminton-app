@@ -14,14 +14,13 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 09 | F-11a | Session Momentum lens + lens selector | no | S | — |
-| 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | 09 |
-| 11 | F-11c | Monthly rank movement | no | S | 09 |
+| 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | — |
+| 11 | F-11c | Monthly rank movement | no | S | — |
 | 12a | — | Make member removal stick (security fix) | **yes** | M | — |
 | 12b | F-12 | Career page, launched in stages | **yes** | L | 10, 12a |
 | 13 | F-05a | Pick 'Em database layer, no UI | **yes** | L | — |
 | 14 | F-05b | Pick 'Em player UI | no | M | 13 |
-| 15 | F-05c | Pick 'Em standings lens | **yes** | M | 09, 14 |
+| 15 | F-05c | Pick 'Em standings lens | **yes** | M | 14 |
 
 **Why this order**
 
@@ -139,16 +138,7 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 
 ---
 
-## 7. PRs 09–12: standings and career
-
-### PR-09 — F-11a Lens selector and Momentum
-Branch `feat/leaderboard-momentum`
-
-1. Add `lens` to `useLeaderboard`, keyed `(scope, lens, period)` under the existing `fetchSeq`. Changing scope resets to Standings. Hide the selector when a scope has one lens.
-2. Momentum re-sorts the session rows already loaded by current `win_streak`, then wins, then name. No new request. List only streaks of 2+.
-3. **Design:** a quiet text row under the scope tabs, so there are not two equal tab bars. The streak takes the numeral column; the record moves to secondary. Empty: "No one's on a run yet. Two straight wins gets you here."
-
-**Tests:** Standings output unchanged on all scopes; order and ties; keyboard use; logged-out session board still works; `scenario-n`.
+## 7. PRs 10–12: standings and career
 
 ### PR-10 — F-11b Duos and Rivals
 Branch `feat/club-relationships`

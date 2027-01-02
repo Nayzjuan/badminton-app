@@ -39,6 +39,7 @@ import { useAuthRecoveryRefetch } from "@/hooks/use-auth-recovery-refetch";
 import { useClubSlug } from "@/hooks/use-club-slug";
 import { useVisibilityRefresh } from "@/hooks/use-visibility-refresh";
 import { subscribeToMatches } from "@/lib/realtime";
+import { getAvailableLenses, momentumRows, type LeaderboardLens } from "@/lib/leaderboard-lens";
 import {
   getCurrentManilaMonth,
   getCurrentManilaYear,
@@ -82,6 +83,9 @@ export interface UseLeaderboardResult {
   // Scope tab
   scopeTab: ScopeTab;
   setScopeTab: (tab: ScopeTab) => void;
+  lens: LeaderboardLens;
+  setLens: (lens: LeaderboardLens) => void;
+  lenses: LeaderboardLens[];
 
   // Active session (may differ from initialSessionId after picker interaction)
   activeSessionId: string | null;
@@ -158,6 +162,7 @@ export function useLeaderboard({
   // /leaderboard (→ all-clubs = today's behavior). Session board is club-implicit.
   const clubSlug = useClubSlug();
   const [scopeTab, setScopeTabState] = useState<ScopeTab>(initialSessionId ? "session" : "monthly");
+  const [lens, setLensState] = useState<LeaderboardLens>("standings");
   const [activeSessionId, setActiveSessionId] = useState<string | null>(initialSessionId ?? null);
   const [activeSessionName, setActiveSessionName] = useState<string | undefined>(
     initialSessionName
@@ -331,6 +336,7 @@ export function useLeaderboard({
 
   const setScopeTab = useCallback(
     (tab: ScopeTab) => {
+      if (tab !== scopeTab) setLensState("standings");
       if (tab === "annual" && scopeTab !== "annual" && !checkYearRollover()) {
         // Avoid showing the previous empty state for a frame before the
         // year-keyed fetch effect arms.
@@ -340,6 +346,14 @@ export function useLeaderboard({
       setScopeTabState(tab);
     },
     [scopeTab, checkYearRollover]
+  );
+
+  const setLens = useCallback(
+    (next: LeaderboardLens) => {
+      if (!getAvailableLenses(scopeTab).includes(next)) return;
+      setLensState(next);
+    },
+    [scopeTab]
   );
 
   // ── Fetch: monthly leaderboard ────────────────────────────
@@ -674,8 +688,11 @@ export function useLeaderboard({
 
   // ── Derived state ─────────────────────────────────────────
 
-  const activeRows =
+  const lenses = useMemo(() => getAvailableLenses(scopeTab), [scopeTab]);
+  const scopeRows =
     scopeTab === "session" ? sessionRows : scopeTab === "monthly" ? monthlyRows : annualRows;
+  const activeRows =
+    scopeTab === "session" && lens === "momentum" ? momentumRows(sessionRows) : scopeRows;
   const activeLoading =
     scopeTab === "session"
       ? sessionLoading
@@ -684,11 +701,14 @@ export function useLeaderboard({
         : annualLoading;
   const minGP =
     scopeTab === "session" ? MIN_SESSION_GP : scopeTab === "monthly" ? MIN_MONTH_GP : null;
-  const myRow = currentUserId ? activeRows.find((r) => r.player_id === currentUserId) : null;
+  const myRow = currentUserId ? scopeRows.find((r) => r.player_id === currentUserId) : null;
 
   return {
     scopeTab,
     setScopeTab,
+    lens,
+    setLens,
+    lenses,
     activeSessionId,
     activeSessionName,
     handleSessionPick,
