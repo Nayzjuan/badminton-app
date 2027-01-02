@@ -35,6 +35,7 @@ import { logMatchEvent } from "@/lib/match-event-log";
 import { closePendingScoreCorrections } from "@/lib/session-notice-write";
 import { DUPLICATE_ROSTER_WINDOW_MINUTES } from "@/lib/constants";
 import { parseJsonRpcResult, scoreActorType } from "@/lib/score-attribution";
+import { refreshLedgersAfterMatchCorrection } from "@/lib/match-correction-refresh";
 
 /** Attempts to mark a court available after a match ends or is cancelled. */
 const COURT_RELEASE_ATTEMPTS = 3;
@@ -659,51 +660,6 @@ async function endMatchInternal(
 // win-flip or un-complete does not leave all-time W/L stale until
 // the next closeSession. Closed sessions also recompute Wrapped.
 // ============================================================
-
-/** Post-correction ledger / board / Wrapped refresh shared by score-edit and revert. */
-async function refreshLedgersAfterMatchCorrection(
-  db: ReturnType<typeof createServiceClient>,
-  sessionId: string
-): Promise<void> {
-  const { error: ledgerErr } = await db.rpc("refresh_cross_session_stats", {
-    p_session_id: sessionId,
-  });
-  if (ledgerErr) {
-    console.warn(
-      "[updateMatchDetails] refresh_cross_session_stats failed (non-fatal):",
-      ledgerErr.message
-    );
-  }
-
-  if (shouldRefreshLeaderboard()) {
-    void db.rpc("refresh_alltime_leaderboard").then(({ error }) => {
-      if (error) {
-        console.warn("[updateMatchDetails] leaderboard refresh failed:", error.message);
-      }
-    });
-  }
-
-  const { data: sessionRow } = await db
-    .from("sessions")
-    .select("is_active")
-    .eq("id", sessionId)
-    .maybeSingle();
-
-  if (sessionRow && !sessionRow.is_active) {
-    after(() =>
-      Promise.resolve(db.rpc("compute_session_wrapped", { p_session_id: sessionId }))
-        .then(({ error: wrappedErr }) => {
-          if (wrappedErr) {
-            console.warn(
-              "[updateMatchDetails] compute_session_wrapped failed (non-fatal):",
-              wrappedErr.message
-            );
-          }
-        })
-        .catch((err) => console.error("[updateMatchDetails] compute_session_wrapped threw:", err))
-    );
-  }
-}
 
 /**
  * Organizer-only score correction or match revert.

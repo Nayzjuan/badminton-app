@@ -23,6 +23,7 @@ import { pauseRemindBucket, minutesPaused } from "@/lib/organizer-alerts";
 import { broadcastQueueNotice } from "@/lib/broadcast";
 import { emitOrganizerNotice, isMissingNoticeTable } from "@/lib/session-notice-write";
 import { logMatchEvent } from "@/lib/match-event-log";
+import { refreshLedgersAfterMatchCorrection } from "@/lib/match-correction-refresh";
 import { isRpcNotFound } from "@/lib/rpc-utils";
 import type { SessionNotification } from "@/types/database";
 
@@ -350,6 +351,25 @@ export async function resolveScoreCorrection(
         via: "score_correction",
       },
     });
+  }
+
+  // C13: a closed session's stored Wrapped row and the all-time ledgers can be
+  // stale after a confirmed score correction. An open session refreshes both
+  // when it closes, so only call the helper here when the session is closed.
+  // The score is already saved; every failure is logged and ignored.
+  try {
+    const { data: sessionRow, error: sessionErr } = await svc
+      .from("sessions")
+      .select("is_active")
+      .eq("id", existing.session_id)
+      .maybeSingle();
+    if (sessionErr) {
+      console.warn("[resolveScoreCorrection] session read failed (non-fatal):", sessionErr.message);
+    } else if (sessionRow && sessionRow.is_active === false) {
+      await refreshLedgersAfterMatchCorrection(svc, existing.session_id, "resolveScoreCorrection");
+    }
+  } catch (err) {
+    console.warn("[resolveScoreCorrection] refresh failed (non-fatal):", err);
   }
 
   const { data: updated } = await svc
