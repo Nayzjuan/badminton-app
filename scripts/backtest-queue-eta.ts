@@ -281,7 +281,6 @@ async function main(): Promise<void> {
   const timelinesByPlayer = new Map<string, Array<{ at: number; status: string; seq: number }>>();
   for (const [key, rows] of eventsByPlayer) {
     const completed = (completedByPlayer.get(key) ?? []).map(ms);
-    const matchedCompletions = new Map<string, number>();
     const sorted = [...rows].sort((a, b) => {
       const atA = ms(a.changed_at);
       const atB = ms(b.changed_at);
@@ -290,14 +289,6 @@ async function main(): Promise<void> {
     const leftTimes: number[] = [];
     for (const event of sorted) {
       if (event.new_status === "left") leftTimes.push(ms(event.changed_at));
-      if (event.new_status !== "waiting") continue;
-      const eventMs = ms(event.changed_at);
-      const completion = completed.find(
-        (candidate) => Math.abs(candidate - eventMs) <= WAIT_EVENT_TOLERANCE_MS
-      );
-      if (completion !== undefined) {
-        matchedCompletions.set(event.id, completion);
-      }
     }
     leftTimes.sort((a, b) => a - b);
     leftEventsByPlayer.set(key, leftTimes);
@@ -310,19 +301,23 @@ async function main(): Promise<void> {
     const starts: number[] = queueRow ? [ms(queueRow.created_at)] : [];
     for (const event of sorted) {
       const at = ms(event.changed_at);
-      const matched = event.new_status === "waiting" ? matchedCompletions.get(event.id) : undefined;
-      const effectiveAt = matched ?? at;
+      let effectiveAt = at;
+      if (
+        event.old_status === "playing" &&
+        (event.new_status === "waiting" ||
+          event.new_status === "drafted" ||
+          event.new_status === "on_deck")
+      ) {
+        const completion = completed.find(
+          (candidate) => Math.abs(candidate - at) <= WAIT_EVENT_TOLERANCE_MS
+        );
+        if (completion !== undefined) effectiveAt = completion;
+      }
       timeline.push({ at: effectiveAt, status: event.new_status, seq: seq++ });
-      if (event.new_status === "waiting") {
-        if (matched !== undefined) {
-          // Requeue after a completed match: the wait timer resets at completion.
-          starts.push(matched);
-        } else if (event.old_status === "left" || event.old_status === "playing") {
-          // Rejoin or a playing→waiting requeue without a completed match row.
-          // Draft/on-deck → waiting clears preserve the existing wait timer
-          // (joined_at + games_played unchanged), so they do not start a spell.
-          starts.push(at);
-        }
+      if (event.new_status === "waiting" && event.old_status === "left") {
+        // A rejoin resets the wait timer (the only waiting-status transition
+        // that does so). Draft/on-deck → waiting clears preserve it.
+        starts.push(at);
       }
     }
     timeline.sort((a, b) => a.at - b.at || a.seq - b.seq);
@@ -354,6 +349,27 @@ async function main(): Promise<void> {
     return status;
   }
 
+  // requeue_finished_players resets joined_at for every non-left finisher at
+  // the match's completed_at, even when their resulting status is drafted or
+  // on_deck (held/pulled players). Add those timer resets directly from the
+  // completed-match rows, not only from waiting-status events.
+  for (const [key, completedTimes] of completedByPlayer) {
+    const row = queueByPlayer.get(key);
+    if (!row) continue;
+    const createdAt = ms(row.created_at);
+    const starts = waitingStartsByPlayer.get(key) ?? [createdAt];
+    for (const completedAt of completedTimes) {
+      const completedMs = ms(completedAt);
+      if (completedMs < createdAt) continue;
+      if (statusAt(key, completedMs) === "left") continue;
+      starts.push(completedMs);
+    }
+    waitingStartsByPlayer.set(
+      key,
+      [...new Set(starts)].sort((a, b) => a - b)
+    );
+  }
+
   function latestStartAt(key: string, atMs: number): number {
     const starts = waitingStartsByPlayer.get(key) ?? [];
     let latest = 0;
@@ -381,6 +397,8 @@ async function main(): Promise<void> {
   let superseded = 0;
   let missingTarget = 0;
   let totalWaits = 0;
+  let duplicateSamples = 0;
+  const seenSampleKeys = new Set<string>();
 
   for (const [sessionIndex, session] of sessions.entries()) {
     const sessionMatches = matchesBySession.get(session.id) ?? [];
@@ -405,7 +423,7 @@ async function main(): Promise<void> {
           leftInterrupted += 1;
           continue;
         }
-        if (starts.some((t) => t > waitStart && t < actualStart)) {
+        if (waitStarts.some((t) => t > waitStart && t < actualStart)) {
           superseded += 1;
           continue;
         }
@@ -423,10 +441,14 @@ async function main(): Promise<void> {
           if (ms(candidate.created_at) > waitStart) continue;
           const candidateKey = keyOf(session.id, candidate.player_id);
           const status = statusAt(candidateKey, waitStart);
-          if (status === "on_deck") {
+          const isTarget = candidateKey === key;
+          if (status === "on_deck" && !isTarget) {
             onDeckPlayers += 1;
           }
-          if (status !== "waiting") continue;
+          // The target may be requeued into drafted/on_deck after a completion;
+          // the wait timer still reset at that completion, so keep the target in
+          // its own spell even when its current status is not waiting.
+          if (status === "left" || (status !== "waiting" && !isTarget)) continue;
           const games = Math.max(
             0,
             candidate.games_played - completedAfter(candidateKey, waitStart)
@@ -495,6 +517,12 @@ async function main(): Promise<void> {
         }
 
         const actualWait = waitMs / 60_000;
+        const sampleKey = `${session.id}:${row.player_id}:${actualStart}`;
+        if (seenSampleKeys.has(sampleKey)) {
+          duplicateSamples += 1;
+          continue;
+        }
+        seenSampleKeys.add(sampleKey);
         samples.push({
           sessionIndex,
           actualWait,
@@ -522,7 +550,7 @@ async function main(): Promise<void> {
     `sessions: ${sessions.length} (first half ${halfIndex}, second half ${sessions.length - halfIndex})`
   );
   console.log(
-    `waiting spells: ${totalWaits} · samples: ${samples.length} · dropped >60 min: ${droppedOver60} · no actual start: ${noActualStart} · left-interrupted: ${leftInterrupted} · superseded: ${superseded}`
+    `waiting spells: ${totalWaits} · samples: ${samples.length} · dropped >60 min: ${droppedOver60} · no actual start: ${noActualStart} · left-interrupted: ${leftInterrupted} · superseded: ${superseded} · duplicate sample keys: ${duplicateSamples}`
   );
   console.log(
     `suppressed: ${JSON.stringify(suppressed)} · missing target at sample time: ${missingTarget}`
