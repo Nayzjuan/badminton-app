@@ -19,6 +19,7 @@ import type {
   MatchEventActorType,
   MatchMovement,
 } from "@/lib/match-provenance";
+import type { MatchupData } from "@/lib/matchup-story";
 
 export type {
   MatchCreatedMethod,
@@ -1392,6 +1393,16 @@ export type Database = {
           session_a: number;
           session_b: number;
         }[];
+      };
+      /** F-01 personal matchup history for a match's other three players.
+       *  SECURITY DEFINER, service-role only; the action checks auth,
+       *  the published match and the caller's roster seat first. */
+      get_player_matchup: {
+        Args: {
+          p_match_id: string;
+          p_player_id: string;
+        };
+        Returns: MatchupData | null;
       };
       // Public share-link leaderboard (migration 20260702000003). SECURITY
       // DEFINER with a mandatory p_session_id — replaces direct anon/authenticated

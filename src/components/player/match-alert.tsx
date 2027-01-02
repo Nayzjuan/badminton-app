@@ -22,6 +22,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 import type { Court, Profile, SkillLevel } from "@/types/database";
+import type { MatchupStory } from "@/lib/matchup-story";
+import { MatchupLine } from "./matchup-line";
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -39,6 +41,11 @@ interface MatchAlertProps {
   totalOnDeck?: number;
   /** Optional leave-queue callback rendered inside the overlay. */
   onLeaveQueue?: () => Promise<{ error?: string } | void>;
+  /**
+   * F-01 matchup story for the other three players. Null while loading,
+   * after a failed read, or for a match with no readable history.
+   */
+  matchup?: MatchupStory | null;
   /** Score input slot — rendered inside the in_progress overlay. */
   scoreSlot?: ReactNode;
   /**
@@ -143,7 +150,7 @@ function TeamsGrid({
 
   return (
     <div className="grid grid-cols-[1fr_auto_1fr] gap-x-3 items-start">
-      <div>
+      <div className="min-w-0">
         <p className={`mb-2 text-[10px] font-bold uppercase tracking-[0.14em] ${labelCls}`}>
           Your Team
         </p>
@@ -155,7 +162,7 @@ function TeamsGrid({
         )}
       </div>
       <div className={`pt-7 text-[11px] font-bold tracking-[0.1em] ${vsCls}`}>VS</div>
-      <div>
+      <div className="min-w-0">
         <p className={`mb-2 text-[10px] font-bold uppercase tracking-[0.14em] ${labelCls}`}>
           Opponents
         </p>
@@ -215,6 +222,7 @@ export function MatchAlert({
   onDeckPosition = null,
   totalOnDeck = 0,
   onLeaveQueue,
+  matchup = null,
   scoreSlot,
   upcomingReserved = null,
   animate = true,
@@ -289,6 +297,8 @@ export function MatchAlert({
         <div className="px-6">
           <TeamsGrid me={me} teammates={teammates} opponents={opponents} tone="navy" />
         </div>
+
+        <MatchupLine story={matchup} tone="navy" />
 
         {scoreSlot && <div className="px-6 pt-5">{scoreSlot}</div>}
 
@@ -384,6 +394,8 @@ export function MatchAlert({
       <div className="px-6">
         <TeamsGrid me={me} teammates={teammates} opponents={opponents} tone="amber" />
       </div>
+
+      <MatchupLine story={matchup} tone="amber" />
 
       {onLeaveQueue && (
         <div className="mt-auto px-6 pt-4 pb-5">
@@ -548,6 +560,11 @@ export function MatchAlertPresence({ active }: { active: MatchAlertProps | null 
     }
     // Fresh appearance (from none) slides up; a status swap fades in place.
     setEntrance(outgoingKey ? "fade" : "slide");
+    setCommitted({ key: incomingKey, props: active });
+  } else if (incomingKey !== null && active !== null && active !== committed.props) {
+    // Same status, newer props (the matchup story arrived, or the roster
+    // swapped). Keep the snapshot current so the exit layer renders the
+    // latest known story instead of the props from when the overlay mounted.
     setCommitted({ key: incomingKey, props: active });
   }
 

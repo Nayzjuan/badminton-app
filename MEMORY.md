@@ -17,9 +17,10 @@
 
 ---
 
-## 2027-01-02 — Interactive features: planned, not started
+## 2027-01-02 — Interactive features: PR-01 Matchup Card shipped
 
-- Plan: `docs/plans/INTERACTIVE_FEATURES_IMPLEMENTATION.md` (PR-00 to PR-15). It overrides the brief beside it. Both are UNCOMMITTED until PR-00.
+- Plan: `docs/plans/INTERACTIVE_FEATURES_IMPLEMENTATION.md` (PR-00 to PR-15). It overrides the brief beside it. PR-00 merged (#139).
+- F-01 Matchup Card: `get_player_matchup` (service_role only) + `getMyMatchup` + `useMatchup` + a line under the roster in both `MatchAlert` layouts. Migration `20270102020000_get_player_matchup.sql`; prod stamp `20270102142710`. `MatchAlertPresence` keeps latest same-status props. PR-02+ remain.
 - Career page (PR-12b): club players only. It cannot open to other players until the leaked `service_role` key below is revoked.
 - 🔴 OPEN, live today: `ensureClubMembershipById` reactivates a removed member with their OLD role, so a removed admin who opens a join link is an admin again. Fix is PR-12a; it can ship any time after PR-00.
 

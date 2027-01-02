@@ -1551,6 +1551,16 @@ Backed by `get_h2h_record(p_team_a, p_team_b, p_session_id)` RPC with security a
 
 ---
 
+### 3.11a Matchup Card (F-01)
+
+**Files:** `src/lib/matchup-story.ts`, `src/app/actions/matchup.ts`, `src/hooks/use-matchup.ts`, `src/components/player/matchup-line.tsx`, `src/components/player/match-alert.tsx`
+
+Inside the player's pending and in-progress `MatchAlert`, one line under the roster gives the strongest true fact about the other three players: the exact 2v2 record, the best 3+ game opponent, a 3+ game partner, a 1–2 game meeting, or "First time on court with these three." At most one supporting line follows. Loading, failed and unavailable reads render nothing; a failed read is never shown as empty history.
+
+`useMatchup` is keyed on the match id plus the sorted roster ids and roles (a same-match team swap refetches) and guards against stale responses with a monotonic `fetchSeq`. `getMyMatchup` authenticates, checks the caller's seat on a published match, and passes the authenticated user's own id to `get_player_matchup(p_match_id, p_player_id)` (SECURITY DEFINER, service_role only). The function counts completed matches in the match's club, skipping hidden sessions other than the current one, and orients every record to the viewer's own team. `MatchAlertPresence` keeps the latest props for the same status, so a story that loads after mount survives the exit animation. The organizer `H2HStrip` / `getH2HRecord` path is unchanged.
+
+---
+
 ### 3.12 TV Scoreboard
 
 **Files:** `src/app/tv/[sessionId]/page.tsx`, `src/app/tv/[sessionId]/tv-board.tsx`, `src/app/actions/tv.ts`
