@@ -668,6 +668,13 @@ function OnDeckPanelInner({
     return map;
   }, [draftMatches, queue]);
 
+  // Readiness is informational only: derive it from the queue rows already
+  // passed in (no extra query/channel). Waiting/drafted cards have none.
+  const readyPlayerIds = useMemo(
+    () => new Set((queue ?? []).filter((row) => row.ready_at != null).map((row) => row.player_id)),
+    [queue]
+  );
+
   // Draft cap notice: visible when all draft slots are full, auto-matchmaking
   // is ON, and there are enough players waiting — explains to the organizer
   // why the engine has stopped generating new matches.
@@ -893,6 +900,7 @@ function OnDeckPanelInner({
                     error={errors[match.id]}
                     swapContext={swapContext}
                     reuseNotice={reuseNotices.get(match.id) ?? null}
+                    readyPlayerIds={readyPlayerIds}
                     inProgressMatchIds={inProgressMatchIds}
                     sourceCompletedAt={
                       match.pulled_from_match_id
@@ -959,6 +967,7 @@ function OnDeckPanelInner({
                     isOptimisticPublished={false}
                     error={errors[match.id]}
                     swapContext={swapContext}
+                    readyPlayerIds={readyPlayerIds}
                     onClear={handleClear}
                     onPublish={handlePublish}
                     onPlayerTap={onPlayerTap}

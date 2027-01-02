@@ -290,6 +290,9 @@ export type QueueEntry = {
   is_paused: boolean;
   /** When the organizer paused this row. Null when not paused. */
   paused_at: string | null;
+  /** "I'm ready" for the current on-deck call; cleared by DB trigger when the
+   *  row leaves on_deck or is paused. */
+  ready_at: string | null;
   created_at: string;
 };
 
@@ -397,7 +400,7 @@ export type QueueWithWaitTime = QueueEntry & {
 /** v_queue_full_with_wait_time view — organizer/player display layer.
  *  Includes waiting + drafted + on_deck rows (excludes playing/left).
  *  Adds status_priority for sort: on_deck=0, drafted=1, waiting=2.
- *  `paused_at` is a trailing view column (migration 20260817000000). */
+ *  `paused_at` (20260817) and `ready_at` (20270103) are trailing view columns. */
 export type QueueFullWithWaitTime = QueueWithWaitTime & {
   status_priority: number;
 };
@@ -506,7 +509,14 @@ export type QueueEntryInsert = Pick<QueueEntry, "session_id" | "player_id"> &
 export type QueueEntryUpdate = Partial<
   Pick<
     QueueEntry,
-    "status" | "joined_at" | "games_played" | "position" | "player_id" | "is_paused" | "paused_at"
+    | "status"
+    | "joined_at"
+    | "games_played"
+    | "position"
+    | "player_id"
+    | "is_paused"
+    | "paused_at"
+    | "ready_at"
   >
 >;
 

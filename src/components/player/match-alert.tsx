@@ -20,7 +20,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarClock } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check } from "lucide-react";
 import type { Court, Profile, SkillLevel } from "@/types/database";
 import type { MatchupStory } from "@/lib/matchup-story";
 import { MatchupLine } from "./matchup-line";
@@ -41,6 +41,13 @@ interface MatchAlertProps {
   totalOnDeck?: number;
   /** Optional leave-queue callback rendered inside the overlay. */
   onLeaveQueue?: () => Promise<{ error?: string } | void>;
+  /** Caller's ready_at for this on-deck call; null means not ready. */
+  readyAt?: string | null;
+  /**
+   * Toggle the caller's ready acknowledgement. The optimistic value lives in
+   * the queue hook above this overlay, so the exiting layer keeps it too.
+   */
+  onToggleReady?: (ready: boolean) => Promise<{ error?: string } | void>;
   /**
    * F-01 matchup story for the other three players. Null while loading,
    * after a failed read, or for a match with no readable history.
@@ -222,6 +229,8 @@ export function MatchAlert({
   onDeckPosition = null,
   totalOnDeck = 0,
   onLeaveQueue,
+  readyAt = null,
+  onToggleReady,
   matchup = null,
   scoreSlot,
   upcomingReserved = null,
@@ -397,9 +406,12 @@ export function MatchAlert({
 
       <MatchupLine story={matchup} tone="amber" />
 
-      {onLeaveQueue && (
-        <div className="mt-auto px-6 pt-4 pb-5">
-          <LeaveQueueButton tone="amber" onClick={onLeaveQueue} />
+      {(onToggleReady || onLeaveQueue) && (
+        <div className="mt-auto px-6 pt-4 pb-5 space-y-3">
+          {onToggleReady && (
+            <ReadyToggleButton ready={readyAt !== null} onToggleReady={onToggleReady} />
+          )}
+          {onLeaveQueue && <LeaveQueueButton tone="amber" onClick={onLeaveQueue} />}
         </div>
       )}
     </div>
@@ -445,6 +457,64 @@ function UpcomingReservedStrip({ ready }: { ready: boolean }) {
           aria-hidden="true"
         />
       )}
+    </div>
+  );
+}
+
+// ── Ready toggle button (pending overlay only) ────────────────────
+
+function ReadyToggleButton({
+  ready,
+  onToggleReady,
+}: {
+  ready: boolean;
+  onToggleReady: (ready: boolean) => Promise<{ error?: string } | void>;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <div>
+      {error && (
+        <p
+          role="alert"
+          className="mb-2 rounded-xl bg-red-950/10 px-3 py-2 text-center text-xs font-semibold leading-snug text-red-950"
+        >
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        aria-pressed={ready}
+        aria-disabled={pending}
+        aria-busy={pending}
+        aria-live="polite"
+        onClick={async () => {
+          if (pending) return;
+          setPending(true);
+          setError(null);
+          try {
+            const result = await onToggleReady(!ready);
+            if (result && "error" in result && result.error) setError(result.error);
+          } catch {
+            setError("Couldn't update your ready status. Try again.");
+          } finally {
+            setPending(false);
+          }
+        }}
+        className={`inline-flex h-14 w-full items-center justify-center gap-2 rounded-2xl px-4
+          text-sm font-bold transition-colors bg-amber-950 text-amber-50 hover:bg-amber-900
+          ${pending ? "opacity-70" : ""}`}
+      >
+        {ready ? (
+          <>
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Ready. Organizer can see it.
+          </>
+        ) : (
+          "I'm ready"
+        )}
+      </button>
     </div>
   );
 }
@@ -579,9 +649,9 @@ export function MatchAlertPresence({ active }: { active: MatchAlertProps | null 
   // ── Focus management ──────────────────────────────────────────
   // While the overlay is active, move focus into it (remembering what had
   // focus) and restore that on cleanup — i.e. when the match ends or the
-  // component unmounts. Keying the whole lifecycle on `isActive` (rather than
-  // a mutable "was active" ref) keeps it StrictMode-safe: a re-invoked effect
-  // simply re-schedules the focus instead of leaving it cancelled.
+  // component unmounts. Keying the lifecycle on `isActive` + the status key
+  // (rather than a mutable "was active" ref) keeps it StrictMode-safe and
+  // re-homes focus when pending ↔ in_progress swaps the focused layer.
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isActive) return;
@@ -593,7 +663,7 @@ export function MatchAlertPresence({ active }: { active: MatchAlertProps | null 
     return () => {
       prevFocused?.focus?.();
     };
-  }, [isActive]);
+  }, [isActive, incomingKey]);
 
   if (!active && !exiting) return null;
 
@@ -633,8 +703,10 @@ function CurrentLayer({ props, entrance }: { props: MatchAlertProps; entrance: L
   );
 }
 
-// Outgoing layer. Already on screen; inert while leaving so stale controls
-// (e.g. the ScoreInputCard) can't be touched; the parent timer unmounts it.
+// Outgoing layer. Already on screen; aria-hidden + inert while leaving so
+// stale controls (the ScoreInputCard, the Ready toggle) cannot be focused or
+// activated; pointer-events-none blocks pointer input too. The parent timer
+// unmounts it.
 //   mode "fade"  (crossfade): stays FULLY OPAQUE beneath while the incoming
 //     layer fades in on top — fading both would dip combined coverage mid-
 //     dissolve (~46% background bleed at t=150ms, timeline-verified) and read
@@ -645,6 +717,7 @@ function ExitingLayer({ props, mode }: { props: MatchAlertProps; mode: ExitMode 
   return (
     <div
       aria-hidden="true"
+      inert
       className="pointer-events-none absolute inset-0"
       style={
         mode === "slide"

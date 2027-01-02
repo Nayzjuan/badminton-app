@@ -67,6 +67,72 @@ export type TogglePlayerPauseResult = {
   error?: string;
 };
 
+export type SetMyReadyResult = {
+  success: boolean;
+  readyAt?: string | null;
+  error?: string;
+};
+
+/**
+ * Sets or clears the CALLING player's own ready_at for an on-deck row.
+ *
+ * Auth first; the service client then writes with every guard in one UPDATE:
+ * caller id + session + status='on_deck' + not paused. A zero-row result means
+ * the row moved on before the write — re-read only to choose the message
+ * (paused vs no longer on deck) instead of pretending the tap succeeded.
+ */
+export async function setMyReady(sessionId: string, ready: boolean): Promise<SetMyReadyResult> {
+  if (!isValidUUID(sessionId)) {
+    return { success: false, error: "Invalid session ID." };
+  }
+  if (typeof ready !== "boolean") {
+    return { success: false, error: "Invalid ready state." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { success: false, error: "Not authenticated." };
+  }
+
+  const svc = createServiceClient();
+  const readyAt = ready ? new Date().toISOString() : null;
+
+  const { data, error } = await svc
+    .from("queue_entries")
+    .update({ ready_at: readyAt })
+    .eq("player_id", user.id)
+    .eq("session_id", sessionId)
+    .eq("status", "on_deck")
+    .eq("is_paused", false)
+    .select("id, ready_at");
+
+  if (error) {
+    return { success: false, error: "Couldn't update your ready status. Try again." };
+  }
+
+  const updated = data?.[0];
+  if (!updated) {
+    const { data: row } = await svc
+      .from("queue_entries")
+      .select("is_paused")
+      .eq("player_id", user.id)
+      .eq("session_id", sessionId)
+      .maybeSingle();
+    return {
+      success: false,
+      error:
+        row?.is_paused === true
+          ? "You're paused. Ask the organizer."
+          : "You're not on deck any more.",
+    };
+  }
+
+  return { success: true, readyAt: updated.ready_at };
+}
+
 /**
  * Toggles `is_paused` on a player's queue entry. Paused players remain visible
  * in the organizer dashboard but are excluded from the matchmaking engine.

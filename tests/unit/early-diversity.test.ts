@@ -53,6 +53,7 @@ function queueRow(
     games_played: opts.games ?? 0,
     status: opts.status ?? "waiting",
     is_paused: opts.paused ?? false,
+    ready_at: null,
   };
 }
 

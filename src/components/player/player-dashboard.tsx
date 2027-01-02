@@ -139,6 +139,7 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
     loading: queueLoading,
     joinQueue,
     leaveQueue,
+    setMyReady,
     refresh: refreshQueue,
   } = useQueue(session.id, profile.id);
 
@@ -482,6 +483,8 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
                           isMixedLevel: currentMatch.match.is_mixed_level,
                           onDeckPosition: currentMatch.onDeckPosition,
                           totalOnDeck: currentMatch.totalOnDeck,
+                          readyAt: myEntry?.status === "on_deck" ? myEntry.ready_at : null,
+                          onToggleReady: setMyReady,
                           // Intentionally NOT passing onLeaveQueue: this overlay
                           // renders only when the player is on deck (pending) or
                           // playing (in_progress), and such players are no longer

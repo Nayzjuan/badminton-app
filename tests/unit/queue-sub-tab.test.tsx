@@ -90,6 +90,7 @@ function makeEntry(status: QueueEntry["status"], isPaused = false): QueueEntry {
     position: 1,
     is_paused: isPaused,
     paused_at: null,
+    ready_at: null,
     created_at: new Date().toISOString(),
   };
 }
@@ -321,6 +322,7 @@ describe("QueueSubTab — Component Smoke Tests", () => {
       position: 5,
       is_paused: false,
       paused_at: null,
+      ready_at: null,
       created_at: new Date().toISOString(),
     };
 

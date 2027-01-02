@@ -14,8 +14,7 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 06 | F-07a | "I'm ready" | **yes** | M | — |
-| 07 | F-07b | Queue ETA, gated by a backtest | no | M | 06 |
+| 07 | F-07b | Queue ETA, gated by a backtest | no | M | — |
 | 08 | F-16 | Live notices | **yes** | M | 07 |
 | 09 | F-11a | Session Momentum lens + lens selector | no | S | — |
 | 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | 09 |
@@ -30,12 +29,12 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 1. Read-only features first: none of PRs 01–05 writes new data, and each is undone by reverting one commit.
 2. PR-02 creates the canvas helpers that PR-05 reuses; PR-04's pure "night's best" model also feeds PR-05.
-3. PR-06 follows PR-01 because both change the pending `MatchAlert` layout. PR-08 follows PR-07 because it reuses its session-access helper.
+3. PR-08 follows PR-07 because it reuses its session-access helper.
 4. Pick 'Em goes last. It adds a trigger to `matches`, the most central table, so its database layer ships alone with nothing calling it.
 
 PR-12a fixes a hole that exists today, so it can move up to any point after PR-00. Nothing depends on PR-12b: if its launch condition is not met, merge it at stage `self` and continue.
 
-**Stop points:** after PR-05, PR-08 and PR-12b, check one real club night before continuing.
+**Stop points:** after PR-08 and PR-12b, check one real club night before continuing.
 
 ---
 
@@ -142,29 +141,7 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 
 ---
 
-## 6. PRs 06–08: live features
-
-### PR-06 — F-07a "I'm ready"
-Branch `feat/player-ready`
-
-**Migration**
-1. `ALTER TABLE queue_entries ADD COLUMN ready_at timestamptz`.
-2. `BEFORE UPDATE OF status, is_paused` trigger: set `ready_at := NULL` when the new status is not `on_deck` or the player is paused. This covers SQL paths, actions, kicks and session close.
-3. Recreate `v_queue_full_with_wait_time` from its **latest** definition, with `ready_at` as the last column, then set `security_invoker = true` and its grants again.
-
-**Tasks**
-1. Add the field to the types and to the optimistic `QueueEntry` literal in `use-queue.ts`.
-2. `setMyReady(sessionId, ready)` in `queue.ts`: authenticate with `auth.getUser()`, then write with the service client, because client UPDATE on `queue_entries` is revoked. One update bound to the caller's id, the session, `status = 'on_deck'` and not paused. On zero rows, re-read the caller's row: paused says "You're paused. Ask the organizer.", otherwise "You're not on deck any more."
-3. Pending `MatchAlert`: full-width button in the free space at the bottom. Optimistic, with rollback on failure.
-4. Organizer: add `ready_at` to `ReuseQueueRow` and pass it from `OnDeckPanel`'s existing `queue` prop through `SortableCard` to the roster. Do not add a query or a channel.
-
-**Design**
-- Player: "I'm ready" becomes "Ready. Organizer can see it." Tapping again undoes it. The button keeps its size so nothing shifts.
-- Organizer: a small check beside each ready player and "3/4 ready" on the card. Absence shows nothing: a player who has not tapped is not a problem to flag.
-
-**Tests**
-- Integration: on deck → ready → playing → waiting → on deck again, asserting `ready_at` is null the second time. Drive it with the real RPCs. Also cover kick, pause and close; another player's row is untouched; the view still enforces RLS.
-- Unit: double tap, failure rollback, both zero-row messages, and a ready state set after mount surviving the overlay's exit.
+## 6. PRs 07–08: live features
 
 ### PR-07 — F-07b Queue ETA
 Branch `feat/queue-eta`
@@ -473,14 +450,13 @@ Opening pages to the public later is a new decision. It would need each player's
 | A new trigger blocks match completion | PR-13 | Exception block, forced-error test, off switch, ships with no UI |
 | Reconnect breaks on a new foreign key | PR-08, 13 | `SET NULL`, identity move, reconnect tests |
 | A draft lineup leaks | PR-01, 13, 14 | Published check; identical errors |
-| Overlay crowds out score entry | PR-01, 06, 08 | 360×640 check; new content yields first |
+| Overlay crowds out score entry | PR-01, 08 | 360×640 check; new content yields first |
 | ETA misleads players | PR-07 | Backtest gate with a fallback |
-| Recreated view loses RLS | PR-06 | Re-set `security_invoker`; RLS test |
 | Reconnect or merge drops a hide or removal flag | PR-12a | Identity trigger, true wins, reconnect and merge tests |
 | Career data reaches the wrong person | PR-12b | One database function checks and reads; refuses on error; hide setting; staged launch; off switch |
 | The leaked `service_role` key bypasses all access rules | All, already true today | Revoke it; blocks PR-12b stage `club` |
 | Club data reaches non-members | PR-10, 12b, 15 | Authorize before reading; service-role-only functions |
-| Code ships before its migration | 01, 06, 08, 10, 12a, 12b, 13, 15 | Apply and verify before merge |
+| Code ships before its migration | 01, 08, 10, 12a, 12b, 13, 15 | Apply and verify before merge |
 
 ## 11. Out of scope
 

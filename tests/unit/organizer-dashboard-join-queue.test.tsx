@@ -176,6 +176,7 @@ function queueRow(playerId: string, displayName: string): QueueFullWithWaitTime 
     position: null,
     is_paused: false,
     paused_at: null,
+    ready_at: null,
     created_at: "2026-08-21T09:00:00.000Z",
     display_name: displayName,
     skill_level: "intermediate",

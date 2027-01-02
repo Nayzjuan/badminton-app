@@ -212,6 +212,7 @@ Append-only access-control table. Never DELETE or UPDATE rows — presence of a 
 | `position`     | `int \| null`        | Display position; nullable                                             |
 | `is_paused`    | `bool`               | Soft-pause: player visible in queue list but excluded from matchmaking |
 | `paused_at`    | `timestamptz \| null`| When the organizer paused this row. Null when not paused.              |
+| `ready_at`     | `timestamptz \| null`| "I'm ready" timestamp for the current on-deck call; cleared by DB trigger when the row leaves `on_deck` or is paused. |
 | `created_at`   | `timestamptz`        |                                                                        |
 
 #### `matches`
@@ -902,6 +903,7 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 - **Reorder**: On-deck matches can be drag-reordered. `reorderOnDeckMatches` bulk-updates `sort_order` on all affected matches. The panel holds a local `orderedMatches` state seeded from props; the prop-sync effect resolves incoming realtime `matches` against local state in three branches — (1) id-set changed → adopt server order; (2) same id-set **and** this client's own reorder is still round-tripping (`pendingReorderRef`) → merge field updates but keep the optimistic order; (3) same id-set, no local reorder pending → adopt the server's `sort_order` (this re-syncs a **co-organizer's** reorder, which arrives as the same id-set in a new order). `handleDragEnd` is async: it sets `pendingReorderRef` before the await, reverts to the pre-drag order on `{error}`, and clears the ref in `finally` (a hung/failed action never freezes re-sync). `isDraggingRef` still suppresses all prop-sync mid-drag.
 - **Cap Saturation Notice**: `CapSaturationNotice` banner appears when the engine's `cap_saturation` broadcast fires, alerting the organizer that `MAX_PARTNERSHIP_REPEATS` has been hit and manual assignment is needed.
 - **Reuse badge (equity signal, 2026-07)**: draft cards show an amber `N fresher waiting` chip (`ReuseBadge` in `sortable-card.tsx`, fed by `deriveReuseNotice` in `src/lib/derive-reuse-notice.ts` via a new `queue` prop) when the draft seats players with more games than the waiting-pool minimum while an equal-or-larger fresher cohort waits. Purely informational — publish is never blocked. Drafts only; skill-window-blind and held-draft pulled bodies are skipped by design (soft signal).
+- **Player readiness (F-07a):** on-deck cards show a check beside each ready player and `N/4 ready` once anyone is ready; both come from the existing `queue` prop (no extra query/channel). Nothing is shown for a player who has not tapped. See §3.11b.
 
 ---
 
@@ -1594,6 +1596,20 @@ Backed by `get_h2h_record(p_team_a, p_team_b, p_session_id)` RPC with security a
 Inside the player's pending and in-progress `MatchAlert`, one line under the roster gives the strongest true fact about the other three players: the exact 2v2 record, the best 3+ game opponent, a 3+ game partner, a 1–2 game meeting, or "First time on court with these three." At most one supporting line follows. Loading, failed and unavailable reads render nothing; a failed read is never shown as empty history.
 
 `useMatchup` is keyed on the match id plus the sorted roster ids and roles (a same-match team swap refetches) and guards against stale responses with a monotonic `fetchSeq`. `getMyMatchup` authenticates, checks the caller's seat on a published match, and passes the authenticated user's own id to `get_player_matchup(p_match_id, p_player_id)` (SECURITY DEFINER, service_role only). The function counts completed matches in the match's club, skipping hidden sessions other than the current one, and orients every record to the viewer's own team. `MatchAlertPresence` keeps the latest props for the same status, so a story that loads after mount survives the exit animation. The organizer `H2HStrip` / `getH2HRecord` path is unchanged.
+
+---
+
+### 3.11b "I'm Ready" (F-07a)
+
+**Files:** `supabase/migrations/20270103000000_queue_ready_at.sql`, `src/app/actions/queue.ts` (`setMyReady`), `src/hooks/use-queue.ts` (`setMyReady`), `src/components/player/match-alert.tsx`, `src/components/organizer/on-deck-panel.tsx`, `src/components/organizer/sortable-card.tsx`, `src/components/organizer/match-roster.tsx`
+
+`queue_entries.ready_at` is a per-call acknowledgement for the player's current on-deck call. A `BEFORE UPDATE OF status, is_paused` trigger (`clear_queue_ready_at`) clears it whenever the new row is not `on_deck` or is paused, covering match start/completion, checkout, organizer kick, pause and session close. The organizer view `v_queue_full_with_wait_time` appends `ready_at` as its last column and keeps `security_invoker` + its SELECT grants.
+
+The pending `MatchAlert` renders a full-width bottom toggle: "I'm ready" becomes "Ready. Organizer can see it." and tapping again undoes it. `useQueue.setMyReady` owns the optimistic `my_entry.ready_at`, with an in-flight double-tap guard and rollback on refusal, so the exiting `MatchAlertPresence` layer and later renders read the same state. The server action authenticates with `auth.getUser()`, writes via the service client with one UPDATE bound to the caller, session, `status = 'on_deck'` and `is_paused = false`; on zero rows it re-reads only to distinguish "You're paused. Ask the organizer." from "You're not on deck any more." The button keeps its height across labels, uses `aria-pressed` / `aria-disabled` / `aria-busy` and shows refusal text in an inline `role="alert"`.
+
+The organizer derives ready player ids from the existing `OnDeckPanel` queue prop, passes them through `SortableCard` to `TeamsGrid` and shows `N/4 ready` only when at least one player has tapped. No new query or realtime channel is added.
+
+Tests: `tests/unit/queue-ready.test.ts`, `use-queue` ready cases (optimistic, rollback, double tap, undo), `match-alert-ready.test.tsx` (toggle, double tap, both refusal messages, exiting-layer state) and `on-deck-ready.test.tsx`; real-DB `tests/integration/queue-ready.test.ts` drives `create_match_with_players` → `start_match_on_court` → `complete_match_with_score` → `requeue_finished_players` → next `on_deck`, plus pause, kick, close, untouched sibling row and view RLS.
 
 ---
 

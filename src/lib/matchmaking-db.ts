@@ -949,6 +949,7 @@ export async function fetchPullablePlayers(
       position: null,
       is_paused: false,
       paused_at: null,
+      ready_at: null,
       created_at: q.created_at,
       display_name: prof.display_name,
       skill_level: prof.skill_level,

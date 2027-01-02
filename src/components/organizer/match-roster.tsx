@@ -22,7 +22,7 @@
 // ============================================================
 
 import { useRef, useState } from "react";
-import { ArrowLeftRight, Flame } from "lucide-react";
+import { ArrowLeftRight, Check, Flame } from "lucide-react";
 import { VipTag } from "@/components/ui/vip-tag";
 import { SKILL_META } from "@/lib/constants";
 import type { SkillLevel } from "@/types/database";
@@ -116,6 +116,8 @@ interface PlayerRowLightProps {
   isMe?: boolean;
   /** Pulled body of a held draft. */
   isHeld?: boolean;
+  /** The player tapped "I'm ready" for this on-deck call. */
+  isReady?: boolean;
 }
 
 function PlayerRowLight({
@@ -125,6 +127,7 @@ function PlayerRowLight({
   isMe,
   onSwapClick,
   isHeld = false,
+  isReady = false,
 }: PlayerRowLightProps) {
   const hasTag = !!(player.vip_tag && player.vip_theme);
   const winStreak = player.win_streak ?? 0;
@@ -157,6 +160,12 @@ function PlayerRowLight({
           >
             {player.display_name}
           </span>
+          {isReady && (
+            <>
+              <Check className="h-3.5 w-3.5 shrink-0 text-cc-accent" aria-hidden="true" />
+              <span className="sr-only">Ready</span>
+            </>
+          )}
           {isHeld && (
             <span
               className="clip-cut-badge shrink-0 border border-cc-violet/40 bg-cc-violet-dim px-1.5 py-0.5
@@ -218,7 +227,7 @@ function PlayerRowLight({
       className={classes}
       style={streakStyle}
       onClick={onSwapClick}
-      aria-label={`Swap ${player.display_name}`}
+      aria-label={`Swap ${player.display_name}${isReady ? ", ready" : ""}`}
       aria-pressed={isSelected ?? false}
       data-no-dnd="true"
       data-testid={`player-pill-${player.player_id}`}
@@ -390,6 +399,8 @@ export interface TeamsGridProps {
   onLongPress?: (player: RosterPlayer, team: "a" | "b") => void;
   /** Pulled body on a held draft — violet mark on that seat only. */
   heldPlayerId?: string | null;
+  /** Players currently marked ready for their next call. */
+  readyPlayerIds?: ReadonlySet<string>;
 }
 
 export function TeamsGrid({
@@ -404,11 +415,13 @@ export function TeamsGrid({
   isSwapModeActive,
   onLongPress,
   heldPlayerId = null,
+  readyPlayerIds,
 }: TeamsGridProps) {
   const a0 = teamA[0];
   const a1 = teamA[1];
   const b0 = teamB[0];
   const b1 = teamB[1];
+  const isPlayerReady = (player: RosterPlayer) => readyPlayerIds?.has(player.player_id) ?? false;
 
   // Guard — require two players per team
   if (!a0 || !a1 || !b0 || !b1) return null;
@@ -462,6 +475,7 @@ export function TeamsGrid({
             isSwapTarget={isSwapModeActive && selectedPlayerId !== a0.player_id}
             isMe={myPlayerId ? myPlayerId === a0.player_id : undefined}
             isHeld={heldPlayerId === a0.player_id}
+            isReady={isPlayerReady(a0)}
             onSwapClick={onPlayerTap ? () => onPlayerTap(a0, "a") : undefined}
           />
         )}
@@ -480,6 +494,7 @@ export function TeamsGrid({
             isSwapTarget={isSwapModeActive && selectedPlayerId !== b0.player_id}
             isMe={myPlayerId ? myPlayerId === b0.player_id : undefined}
             isHeld={heldPlayerId === b0.player_id}
+            isReady={isPlayerReady(b0)}
             onSwapClick={onPlayerTap ? () => onPlayerTap(b0, "b") : undefined}
           />
         )}
@@ -500,6 +515,7 @@ export function TeamsGrid({
             isSwapTarget={isSwapModeActive && selectedPlayerId !== a1.player_id}
             isMe={myPlayerId ? myPlayerId === a1.player_id : undefined}
             isHeld={heldPlayerId === a1.player_id}
+            isReady={isPlayerReady(a1)}
             onSwapClick={onPlayerTap ? () => onPlayerTap(a1, "a") : undefined}
           />
         )}
@@ -518,6 +534,7 @@ export function TeamsGrid({
             isSwapTarget={isSwapModeActive && selectedPlayerId !== b1.player_id}
             isMe={myPlayerId ? myPlayerId === b1.player_id : undefined}
             isHeld={heldPlayerId === b1.player_id}
+            isReady={isPlayerReady(b1)}
             onSwapClick={onPlayerTap ? () => onPlayerTap(b1, "b") : undefined}
           />
         )}

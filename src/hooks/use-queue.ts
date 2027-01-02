@@ -15,7 +15,11 @@ import { subscribeToQueue } from "@/lib/realtime";
 import { trailingDebounce } from "@/lib/trailing-debounce";
 import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import { useAuthRecoveryRefetch } from "@/hooks/use-auth-recovery-refetch";
-import { joinQueueAction, checkoutPlayer } from "@/app/actions/queue";
+import {
+  joinQueueAction,
+  checkoutPlayer,
+  setMyReady as setMyReadyAction,
+} from "@/app/actions/queue";
 import type { QueueEntry } from "@/types/database";
 
 interface UseQueueResult {
@@ -33,6 +37,8 @@ interface UseQueueResult {
   joinQueue: () => Promise<{ error?: string }>;
   /** Leave the queue. */
   leaveQueue: () => Promise<{ error?: string }>;
+  /** Set or clear the caller's own "I'm ready" acknowledgement. */
+  setMyReady: (ready: boolean) => Promise<{ error?: string }>;
   /** Manually re-fetch queue data (used by useVisibilityRefresh). */
   refresh: () => Promise<void>;
 }
@@ -102,7 +108,6 @@ export function useQueue(sessionId: string, playerId: string): UseQueueResult {
 
   // Initial fetch + real-time subscription.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchQueue();
 
     // Collapse queue bursts into one refetch. Direct refresh()/auth recovery
@@ -173,6 +178,7 @@ export function useQueue(sessionId: string, playerId: string): UseQueueResult {
         position: null,
         is_paused: false,
         paused_at: null,
+        ready_at: null,
         created_at: existing?.created_at ?? now,
       };
       return [...prev.filter((q) => q.player_id !== playerId), optimistic];
@@ -211,6 +217,50 @@ export function useQueue(sessionId: string, playerId: string): UseQueueResult {
     return {};
   }, [sessionId]);
 
+  // Optimistic ready acknowledgement. The value lives in the queue row owned
+  // by this hook, so it survives MatchAlert unmounting: the exiting overlay
+  // snapshot and the next render both read the same ready_at. Roll back to
+  // the previous value if the server refuses or the call throws.
+  const readyInFlight = useRef(false);
+  const setMyReady = useCallback(
+    async (ready: boolean) => {
+      if (readyInFlight.current) return {};
+      readyInFlight.current = true;
+
+      const current = myEntry;
+      const previousReadyAt = current?.ready_at ?? null;
+      const optimisticReadyAt = ready ? new Date().toISOString() : null;
+      const applyReady = (value: string | null) => {
+        setQueue((prev) =>
+          prev.map((entry) =>
+            entry.player_id === playerId && entry.session_id === sessionId
+              ? { ...entry, ready_at: value }
+              : entry
+          )
+        );
+      };
+      const canWrite = current?.status === "on_deck" && !current.is_paused;
+      if (canWrite) applyReady(optimisticReadyAt);
+
+      try {
+        const result = await setMyReadyAction(sessionId, ready);
+        if (!result.success) {
+          if (canWrite) applyReady(previousReadyAt);
+          return { error: result.error ?? "Couldn't update your ready status." };
+        }
+        if (result.readyAt !== undefined) applyReady(result.readyAt);
+        else if (canWrite) applyReady(optimisticReadyAt);
+        return {};
+      } catch {
+        if (canWrite) applyReady(previousReadyAt);
+        return { error: "Couldn't update your ready status." };
+      } finally {
+        readyInFlight.current = false;
+      }
+    },
+    [myEntry, playerId, sessionId]
+  );
+
   return {
     queue,
     myEntry,
@@ -219,6 +269,7 @@ export function useQueue(sessionId: string, playerId: string): UseQueueResult {
     loading,
     joinQueue,
     leaveQueue,
+    setMyReady,
     refresh: fetchQueue,
   };
 }
