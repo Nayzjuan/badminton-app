@@ -689,14 +689,10 @@ export function useLeaderboard({
   // ── Derived state ─────────────────────────────────────────
 
   const lenses = useMemo(() => getAvailableLenses(scopeTab), [scopeTab]);
+  const scopeRows =
+    scopeTab === "session" ? sessionRows : scopeTab === "monthly" ? monthlyRows : annualRows;
   const activeRows =
-    scopeTab === "session"
-      ? lens === "momentum"
-        ? momentumRows(sessionRows)
-        : sessionRows
-      : scopeTab === "monthly"
-        ? monthlyRows
-        : annualRows;
+    scopeTab === "session" && lens === "momentum" ? momentumRows(sessionRows) : scopeRows;
   const activeLoading =
     scopeTab === "session"
       ? sessionLoading
@@ -705,7 +701,7 @@ export function useLeaderboard({
         : annualLoading;
   const minGP =
     scopeTab === "session" ? MIN_SESSION_GP : scopeTab === "monthly" ? MIN_MONTH_GP : null;
-  const myRow = currentUserId ? activeRows.find((r) => r.player_id === currentUserId) : null;
+  const myRow = currentUserId ? scopeRows.find((r) => r.player_id === currentUserId) : null;
 
   return {
     scopeTab,

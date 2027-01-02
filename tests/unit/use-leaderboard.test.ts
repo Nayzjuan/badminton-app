@@ -1258,6 +1258,18 @@ describe("useLeaderboard — Unit Suite", () => {
 });
 
 describe("useLeaderboard — lens", () => {
+  beforeEach(() => {
+    realtimeCallback = null;
+    vi.clearAllMocks();
+    setupDefaultMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    vi.clearAllMocks();
+  });
+
   it("defaults to standings and exposes Momentum only on the session scope", async () => {
     const { result } = renderHook(() =>
       useLeaderboard({
@@ -1319,5 +1331,30 @@ describe("useLeaderboard — lens", () => {
 
     act(() => result.current.setLens("momentum"));
     expect(result.current.lens).toBe("standings");
+  });
+
+  it("keeps the player's standings row for the hero while Momentum is active", async () => {
+    const me = makeRow({ player_id: USER_ID, display_name: "Me", rank: 2, win_streak: 1 });
+    const other = makeRow({ player_id: "other", display_name: "Other", rank: 1, win_streak: 3 });
+    mockGetSessionLeaderboard.mockResolvedValue({ success: true, rows: [other, me] });
+    mockGetPlayerStats.mockResolvedValue({
+      success: true,
+      row: { ...me, rank: 0, win_streak: 0 },
+    });
+
+    const { result } = renderHook(() =>
+      useLeaderboard({
+        initialSessionId: SESSION_ID,
+        initialSessionName: SESSION_NAME,
+        currentUserId: USER_ID,
+      })
+    );
+    await waitFor(() => expect(result.current.sessionRows).toHaveLength(2));
+
+    act(() => result.current.setLens("momentum"));
+
+    expect(result.current.activeRows.map((r) => r.player_id)).toEqual(["other"]);
+    expect(result.current.myRow?.rank).toBe(2);
+    expect(result.current.myRow?.win_streak).toBe(1);
   });
 });
