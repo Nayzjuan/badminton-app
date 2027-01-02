@@ -55,6 +55,11 @@ export function sessionWrappedSharePath(
     : `/wrapped/${sessionId}/${playerId}`;
 }
 
+/** Night Recap — public summary of a closed session at /c/[slug]/recap/[sessionId] */
+export function clubRecap(slug: string, sessionId: string): string {
+  return `/c/${slug}/recap/${sessionId}`;
+}
+
 /** Year Wrapped self launch/replay — /c/[slug]/wrapped/year/[year] */
 export function clubYearWrapped(slug: string, year: number | string): string {
   return `/c/${slug}/wrapped/year/${year}`;

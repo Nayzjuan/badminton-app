@@ -17,7 +17,11 @@
 
 ---
 
-## 2027-01-03 — Interactive features: PR-04 Night's best + Compare in review
+## 2027-01-03 — Interactive features: PR-05 Night Recap in review
+
+- F-13: public printed results sheet at `/c/<slug>/recap/<sessionId>` (outside `(app)`/`(full)`, `noindex`, hidden sessions still open by link). Pure `night-recap.ts` (players, completed matches, total points, widest win, night best, up to 3 distinct non-milestone rare awards, milestones from stored award_data: first_to_100/century_club/the_veteran); server-only `loadNightRecap` (service client, closed session + club match, profiles `id, display_name` only, never reads club_milestones; null on refusal/error). `NightRecapView` + 1080×1350 card via `share-canvas.ts`; `SessionRecap` header gains Share night recap / Preview (cc-* buttons); player/award/milestone names link to `clubWrapped`; footer to public `/leaderboard/<sessionId>`. `clubRecap` added; PwaNavBar hides and Year Wrapped refresh gate excludes `/recap/`. No migration. PR-06+ remain.
+
+## 2027-01-03 — Interactive features: PR-04 Night's best + Compare shipped
 
 - C13 stale-wrap fix (own commit): `refreshLedgersAfterMatchCorrection` moved to server-only `src/lib/match-correction-refresh.ts`; `updateMatchDetails` unchanged; `resolveScoreCorrection` calls it only when the session is closed, logs failures, never undoes the saved score. Tests: `tests/integration/score-correction-wrapped.test.ts` (open correction = no ledger write; closed = ledgers + Wrapped recomputed).
 - F-09: pure `night-best.ts` + `wrapped-compare.ts`; public `wrapped-social.ts` actions `getNightBoard(sessionId, clubSlug?)` and `getWrappedComparison(sessionId, a, b)` (stored rows required, profiles only `id, display_name`); `WrappedCompare` inside the story before the share/Done footer: Night's best, in-place searchable Compare picker, name A | metric | name B table with weight+▲ better markers (not green/red), rank "3rd of 24", rarest-award last. No migration. PR-05+ remain.

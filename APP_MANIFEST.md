@@ -1328,6 +1328,18 @@ The root client `YearWrappedRefreshGate` handles a full document load while logg
 
 ---
 
+### 3.7b Night Recap (F-13)
+
+**Files:** `src/lib/night-recap.ts`, `src/lib/night-recap-data.ts`, `src/app/c/[clubSlug]/recap/[sessionId]/page.tsx`, `src/components/recap/night-recap-view.tsx`, `src/components/recap/night-recap-share.tsx`, `src/components/organizer/recap-organizer-actions.tsx`, `src/components/organizer/session-recap.tsx`
+
+Public-by-link printed results sheet for a CLOSED session at `/c/<slug>/recap/<sessionId>` (outside `(app)`/`(full)`, so no membership gate; `robots: noindex`; hidden sessions still open by link). `loadNightRecap` (server-only, service client) resolves the club slug + session pair, refuses active/in-flight sessions and wrong clubs with null (route `notFound()`), reads stored `session_wrapped_stats` + completed matches + `match_players` + `profiles(id, display_name)` only, and never reads `club_milestones` or changes `closeSession`.
+
+`buildNightRecap` is pure: players (rank/games/name ordered, coercing numeric strings), `playerCount`, `matchCount` (completed only; cancelled/pending excluded), `totalPoints`, `widestWin` (largest margin, then winner score, then match id), `nightBest` via `buildNightBest`, up to 3 rare awards (distinct slugs, rarest first, milestone slugs excluded), and milestones from stored `award_data` (`first_to_100`, `century_club`, `the_veteran`). An empty night renders "No completed matches." and no share controls.
+
+The sheet shows date/club masthead, players/matches/points on one line, widest win, night's best, award highlights, milestones, a ruled player list (names link to `clubWrapped`; award/milestone names link too), and a footer link to the public `/leaderboard/[sessionId]`. PNG card 1080×1350 via PR-02's `share-canvas.ts` (share/save image/copy link; cancelled silent, download fallback). `SessionRecap` (organizer closed-session page) header gets **Share night recap** (native share or copy of the public link) and **Preview** (link) using `cc-*` tokens. `clubRecap(slug, sessionId)` is the path builder; `PwaNavBar` hides on `/recap/` and `isYearWrappedRefreshPath` excludes it. Tests: `tests/unit/night-recap.test.ts`, `night-recap-data.test.ts`, `night-recap-view.test.tsx`, `night-recap-page.test.tsx`, `night-recap-share.test.ts`, `recap-organizer-actions.test.tsx`, plus `club-paths`, `auth-entry`, `pwa-nav-bar` cases; real-DB `tests/integration/night-recap.test.ts` (closed/hidden/wrong-club/open/empty).
+
+---
+
 ### 3.8 Player Identity Reconnect
 
 **File:** `src/app/actions/auth.ts`, `migrate_player_identity` RPC
