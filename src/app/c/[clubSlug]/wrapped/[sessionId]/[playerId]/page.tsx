@@ -39,6 +39,9 @@ export default async function ClubWrappedPage({ params, searchParams }: PageProp
       playerId={playerId}
       matchHistory={data.matchHistory}
       introDismissed={data.introDismissed || recap === "1"}
+      sessionName={data.sessionName}
+      sessionDate={data.sessionDate}
+      clubName={data.clubName}
     />
   );
 }

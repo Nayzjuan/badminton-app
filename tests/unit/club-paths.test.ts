@@ -12,6 +12,7 @@ import {
   clubAdmin,
   clubTv,
   clubWrapped,
+  sessionWrappedSharePath,
   clubLeaderboard,
   clubJoin,
   sessionShare,
@@ -43,6 +44,20 @@ describe("club-paths", () => {
 
   it("CP-6: clubWrapped", () => {
     expect(clubWrapped("chillax", "sess-1", "player-9")).toBe("/c/chillax/wrapped/sess-1/player-9");
+  });
+
+  it("CP-6b: sessionWrappedSharePath covers both route families with no query", () => {
+    expect(sessionWrappedSharePath("chillax", "sess-1", "player-9")).toBe(
+      "/c/chillax/wrapped/sess-1/player-9"
+    );
+    expect(sessionWrappedSharePath(null, "sess-1", "player-9")).toBe("/wrapped/sess-1/player-9");
+    for (const path of [
+      sessionWrappedSharePath("chillax", "sess-1", "player-9"),
+      sessionWrappedSharePath(null, "sess-1", "player-9"),
+    ]) {
+      expect(path).not.toContain("?");
+      expect(path).not.toContain("recap");
+    }
   });
 
   it("CP-7: clubLeaderboard with and without session", () => {

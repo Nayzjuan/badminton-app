@@ -254,10 +254,17 @@ describe("Suite WR — getWrappedData", () => {
   it("WR-7: a populated stats row maps onto WrappedStats and reports the club for the cross-check", async () => {
     const history = [{ match_id: "m1" }, { match_id: "m2" }];
     const svc = installServiceClient([
-      { data: { club_id: CLUB_ID } }, // sessions
+      {
+        data: {
+          club_id: CLUB_ID,
+          name: "Friday Night",
+          created_at: "2027-01-02T12:00:00Z",
+        },
+      }, // sessions
       { data: statsRow({ intro_dismissed_at: "2026-08-21T10:00:00.000Z" }) },
       { data: { display_name: "Miggy", skill_level: "advanced" } },
       { data: history },
+      { data: { name: "Chillax" } }, // clubs
     ]);
 
     const res = await getWrappedData(SESSION_ID, PLAYER_ID);
@@ -281,6 +288,9 @@ describe("Suite WR — getWrappedData", () => {
     });
     expect(res.matchHistory).toEqual(history);
     expect(res.introDismissed, "a stamped row did not report introDismissed").toBe(true);
+    expect(res.sessionName).toBe("Friday Night");
+    expect(res.sessionDate).toBe("2027-01-02T12:00:00Z");
+    expect(res.clubName).toBe("Chillax");
 
     // The reads, in the order the Promise.all issues them. Locking the order
     // is what makes the response fixtures above mean what they say.
@@ -289,6 +299,7 @@ describe("Suite WR — getWrappedData", () => {
       "session_wrapped_stats",
       "profiles",
       "v_match_history",
+      "clubs",
     ]);
     // Both per-player reads must carry BOTH filters, or one player's recap
     // shows another player's matches.
@@ -301,6 +312,7 @@ describe("Suite WR — getWrappedData", () => {
       `eq:player_id=${JSON.stringify(PLAYER_ID)}`,
       "order:completed_at=desc",
     ]);
+    expect(svc.recorded[4].ops).toEqual([`eq:id=${JSON.stringify(CLUB_ID)}`]);
   });
 
   // WR-8 is RETIRED, deliberately, and the ID is left unused rather than
@@ -322,10 +334,17 @@ describe("Suite WR — getWrappedData", () => {
     // The page must still render — with their real name, zeroes, and a
     // sessionClubId so the club-scoped route does not 404 them by mistake.
     installServiceClient([
-      { data: { club_id: CLUB_ID } },
+      {
+        data: {
+          club_id: CLUB_ID,
+          name: "Friday Night",
+          created_at: "2027-01-02T12:00:00Z",
+        },
+      },
       { data: null }, // no stats row
       { data: { display_name: "Miggy", skill_level: "beginner" } },
       { data: [] },
+      { data: { name: "Chillax" } },
     ]);
 
     const res = await getWrappedData(SESSION_ID, PLAYER_ID);
@@ -335,6 +354,8 @@ describe("Suite WR — getWrappedData", () => {
     expect(res.stats.games).toBe(0);
     expect(res.stats.earnedAwards).toEqual([]);
     expect(res.introDismissed, "no stats row cannot mean the intro was dismissed").toBe(false);
+    expect(res.sessionName).toBe("Friday Night");
+    expect(res.clubName).toBe("Chillax");
   });
 
   it("WR-10 (negative): an unknown player returns the empty shape, and a malformed id never reaches the DB", async () => {
@@ -342,7 +363,13 @@ describe("Suite WR — getWrappedData", () => {
     // already read — returning stats for a player whose profile is missing
     // would render a nameless recap.
     installServiceClient([
-      { data: { club_id: CLUB_ID } },
+      {
+        data: {
+          club_id: CLUB_ID,
+          name: "Friday Night",
+          created_at: "2027-01-02T12:00:00Z",
+        },
+      },
       { data: statsRow() },
       { data: null }, // no profile
       { data: [{ match_id: "m1" }] },

@@ -51,6 +51,9 @@ describe("WrappedShell dismiss", () => {
         playerId="player-1"
         matchHistory={[]}
         introDismissed={true}
+        sessionName="Friday Night"
+        sessionDate="2027-01-02T12:00:00Z"
+        clubName="Chillax"
       />
     );
     await user.click(screen.getByRole("button", { name: /^done$/i }));
