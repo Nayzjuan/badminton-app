@@ -907,6 +907,20 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 
 ---
 
+### 3.2a Queue ETA Gate (F-07b)
+
+**Files:** `src/lib/queue-eta.ts`, `scripts/backtest-queue-eta.ts`, `src/lib/session-access.ts`
+
+`estimateQueueEta` is a pure, clock-injected model. `summarizeMatchDurations` drops completed-match durations under 3 or over 45 minutes and takes the median, using 15 minutes when fewer than 5 usable samples remain. The estimator projects each open court's next free time from `started_at + median` (giving an already-overdue match a 2-minute grace), seats on-deck matches before groups of four from the waiting list in displayed order, and returns a 5-minute-rounded range covering the player's group and the next one. It returns a suppression reason for paused, drafted, on-deck, not-waiting, no-open-courts, fewer-than-four-waiting and invalid-clock inputs.
+
+`scripts/backtest-queue-eta.ts` replays past sessions read-only from production `matches`, `match_players`, `queue_entries`, `queue_status_events` and `courts` (audit data begins 2026-08-20; first waits come from `queue_entries.created_at`, later ones from completed-match times; waiting spells over 60 minutes are dropped and reported). It samples each player's state once per waiting spell and evaluates the range against the actual match start. The gate requires actual start in range >=70%, median range width <=12 minutes, and calls >5 minutes earlier than the range <=10%; the thresholds are not relaxed.
+
+**Current result: gate failed; fallback shipped.** Latest replay of 29 sessions: 4,507 waiting spells, 2,977 estimate samples, 1,512 suppressed as fewer-than-four-waiting, 18 dropped over 60 minutes. Overall: 46.7% in range, median width 10.0 minutes (passes), 14.1% called more than 5 minutes early. First half: 42.1% in range / 20.6% early; second half: 49.7% / 9.8%. Both halves fail. Therefore no queue-ETA number, `getSessionPace` action, pace hook or 30-second recompute UI is live; the waiting `QueueStatus` shows only the static sentence "Games usually run about 15 min here" (no countdown, no animation, no pulse).
+
+`canReadSession(userId, sessionId)` in the server-only `session-access.ts` returns true for the session creator, a `session_organizers` row, a player with any `queue_entries` row in the session, or an active `club_members` row in the session's club; any read error returns false. It is built for the next live-notice/prediction reads even though the ETA gate failed. The ETA path is tested by `tests/unit/queue-eta.test.ts` (0/1/4 courts, overdue, outliers, small sample, clock ageing, all suppression reasons); the fallback by `queue-sub-tab.test.tsx`; access by `tests/unit/can-read-session.test.ts` and real-DB `tests/integration/session-access.test.ts`.
+
+---
+
 ### 3.3 Active Courts
 
 **File:** `src/components/organizer/active-courts.tsx`

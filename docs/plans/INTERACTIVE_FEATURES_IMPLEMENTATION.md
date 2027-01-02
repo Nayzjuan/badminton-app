@@ -14,22 +14,21 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 07 | F-07b | Queue ETA, gated by a backtest | no | M | — |
-| 08 | F-16 | Live notices | **yes** | M | 07 |
+| 08 | F-16 | Live notices | **yes** | M | — |
 | 09 | F-11a | Session Momentum lens + lens selector | no | S | — |
 | 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | 09 |
 | 11 | F-11c | Monthly rank movement | no | S | 09 |
 | 12a | — | Make member removal stick (security fix) | **yes** | M | — |
 | 12b | F-12 | Career page, launched in stages | **yes** | L | 10, 12a |
 | 13 | F-05a | Pick 'Em database layer, no UI | **yes** | L | — |
-| 14 | F-05b | Pick 'Em player UI | no | M | 07, 13 |
+| 14 | F-05b | Pick 'Em player UI | no | M | 13 |
 | 15 | F-05c | Pick 'Em standings lens | **yes** | M | 09, 14 |
 
 **Why this order**
 
 1. Read-only features first: none of PRs 01–05 writes new data, and each is undone by reverting one commit.
 2. PR-02 creates the canvas helpers that PR-05 reuses; PR-04's pure "night's best" model also feeds PR-05.
-3. PR-08 follows PR-07 because it reuses its session-access helper.
+3. PR-08 reuses the session-access helper added in PR-07.
 4. Pick 'Em goes last. It adds a trigger to `matches`, the most central table, so its database layer ships alone with nothing calling it.
 
 PR-12a fixes a hole that exists today, so it can move up to any point after PR-00. Nothing depends on PR-12b: if its launch condition is not met, merge it at stage `self` and continue.
@@ -141,35 +140,7 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 
 ---
 
-## 6. PRs 07–08: live features
-
-### PR-07 — F-07b Queue ETA
-Branch `feat/queue-eta`
-
-**Method:** `src/lib/queue-eta.ts`, pure and deterministic.
-1. Use tonight's **median** duration after dropping matches under 3 or over 45 minutes. With fewer than 5 samples, use 15 minutes.
-2. Each court frees at `started_at + duration`. If already overdue, assume 2 more minutes.
-3. Seat on-deck matches first, then groups of four from the waiting list in displayed order.
-4. Return the range covering the player's group and the next one, rounded to 5 minutes and at least 5 minutes wide.
-5. Return a reason instead of a number when paused, drafted, on deck, no open courts, or fewer than four waiting players.
-
-**Gate: backtest before any UI.** `scripts/backtest-queue-eta.ts` replays past sessions from `matches` and `queue_status_events`, read-only. Queue audit data starts on 2026-08-20 and logs only status **updates**: take the first wait from `queue_entries.created_at` and later ones from match completion. Pauses are not logged, so drop waits over 60 minutes and report how many were dropped. Sample each player's state once per waiting spell and compare with the actual start.
-
-| Measure | Pass |
-|---|---|
-| Actual start falls inside the range | 70% or more |
-| Median range width | 12 minutes or less |
-| Called more than 5 minutes **earlier** than the range | 10% or less |
-
-The third matters most: an early call is the one that makes a player miss a game. If the gate fails, tune on half the sessions and re-test on the other half. If it still fails, ship only "Games usually run about 15 min here" and record the result. **Do not loosen the thresholds to pass.**
-
-**Build regardless of the gate:** `canReadSession(userId, sessionId)` in a `server-only` module, true for an organizer, a player with a queue row, or an active member of the session's club. No existing TypeScript helper covers all three. Any read error returns false.
-
-**Tasks after the gate:** `getSessionPace(sessionId)` action, gated on `canReadSession`, returning median and sample count; refetch when a match completes; show in `QueueStatus`; recompute every 30 s without animation.
-
-**Design:** the position number stays the hero. Beneath it: "About 10–20 min", and "Estimate. The organizer may call you sooner." No countdown: a ticking clock is a promise.
-
-**Tests:** 0, 1 and 4 courts; overdue matches; outliers; small sample; stale clock; every suppression reason.
+## 6. PR-08: live features
 
 ### PR-08 — F-16 Live notices
 Branch `feat/session-notices`
@@ -184,7 +155,7 @@ Branch `feat/session-notices`
 2. `src/app/actions/session-notices.ts`:
    - `sendSessionNotice`: authenticate → `isSessionOrganizer(user.id, sessionId)` → require an active session → at most 3 active notices and 1 per 10 seconds → insert.
    - `removeSessionNotice`: same gate; the update is bound to both the notice and the session.
-   - `getActiveSessionNotices`: requires `canReadSession` from PR-07. Returns `id`, `body`, `createdAt`, `expiresAt` only.
+   - `getActiveSessionNotices`: requires `canReadSession`. Returns `id`, `body`, `createdAt`, `expiresAt` only.
    - `isSessionActive` returns true on a read error, so use a strict check when sending.
 3. `broadcastSessionNotice` in `broadcast.ts`, sent inside `after()`, for both sent and removed.
 4. Add `onSessionNotice` to `OrganizerBroadcastHandlers` and pass it through `useOrganizerBroadcast` with the existing ref pattern. No new channel.
@@ -384,7 +355,7 @@ Steps 2 and 3 return the same "not open" error, so the function cannot be used t
 ### PR-14 — F-05b Player UI
 Branch `feat/pickem-ui`
 
-1. `src/app/actions/predictions.ts`: `submitPrediction`, and `getPickBoard(sessionId)` returning open matches, the caller's picks and recent results. Authenticate, require `canReadSession` from PR-07, and return only **published** pending matches. It never returns other players' picks or counts.
+1. `src/app/actions/predictions.ts`: `submitPrediction`, and `getPickBoard(sessionId)` returning open matches, the caller's picks and recent results. Authenticate, require `canReadSession`, and return only **published** pending matches. It never returns other players' picks or counts.
 2. `src/hooks/use-pick-board.ts`: `fetchSeq`; refetch from the existing match subscription; no new channel.
 3. Put the picker on the on-deck cards in Live Courts, where the lineups already are. `CourtMatchCard` is private to `live-courts-tab.tsx` and player-only, so wrap it there. `TeamsGrid` is shared with the organizer: any new prop is optional and its defaults do not change. My Status gets one line, "2 matches to call", only for waiting players, below position and ETA.
 4. Server flag `PICKEM_ENABLED`, default off. Turn it on after one sandbox run.
@@ -451,7 +422,6 @@ Opening pages to the public later is a new decision. It would need each player's
 | Reconnect breaks on a new foreign key | PR-08, 13 | `SET NULL`, identity move, reconnect tests |
 | A draft lineup leaks | PR-01, 13, 14 | Published check; identical errors |
 | Overlay crowds out score entry | PR-01, 08 | 360×640 check; new content yields first |
-| ETA misleads players | PR-07 | Backtest gate with a fallback |
 | Reconnect or merge drops a hide or removal flag | PR-12a | Identity trigger, true wins, reconnect and merge tests |
 | Career data reaches the wrong person | PR-12b | One database function checks and reads; refuses on error; hide setting; staged launch; off switch |
 | The leaked `service_role` key bypasses all access rules | All, already true today | Revoke it; blocks PR-12b stage `club` |

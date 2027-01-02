@@ -157,6 +157,18 @@ describe("QueueSubTab — Component Smoke Tests", () => {
     expect(screen.getByText("#3")).toBeInTheDocument();
   });
 
+  it("QST-2b: waiting ships only the fallback match-duration line, not a queue ETA", () => {
+    renderQueueSubTab({
+      isInQueue: true,
+      myEntry: makeEntry("waiting"),
+      myPosition: 3,
+    });
+
+    expect(screen.getByText("Games usually run about 15 min here")).toBeInTheDocument();
+    expect(screen.queryByText(/^About \d+–\d+ min$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/organizer may call you sooner/i)).not.toBeInTheDocument();
+  });
+
   // ── QST-3 ─────────────────────────────────────────────────────
   it("QST-3: on_deck without active match shows the 'Match Forming' holding card (not the join screen)", () => {
     // A stable on_deck row has hasActiveMatch=true, so the parent shows the
