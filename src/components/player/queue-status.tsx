@@ -72,6 +72,12 @@ export function QueueStatus({
           : `${totalInQueue} player${totalInQueue !== 1 ? "s" : ""} ahead`}
       </p>
 
+      {/* F-07b gate failed (scripts/backtest-queue-eta.ts): ship only the
+          existing match-duration expectation, never a queue-time promise. */}
+      <p className="relative mt-4 text-xs font-medium text-muted-foreground">
+        Games usually run about 15 min here
+      </p>
+
       {/* Thin rule */}
       <div className={`relative my-7 h-px w-8 ${approaching ? "bg-amber-400/30" : "bg-border"}`} />
 

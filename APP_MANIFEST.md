@@ -907,6 +907,20 @@ New `matches` columns: `pulled_player_ids uuid[]`, `pulled_from_match_id uuid` (
 
 ---
 
+### 3.2a Queue ETA Gate (F-07b)
+
+**Files:** `src/lib/queue-eta.ts`, `scripts/backtest-queue-eta.ts`, `src/lib/session-access.ts`
+
+`estimateQueueEta` is a pure, clock-injected model. `summarizeMatchDurations` drops completed-match durations under 3 or over 45 minutes and takes the median, using 15 minutes when fewer than 5 usable samples remain. The estimator projects each open court's next free time from `started_at + median` (giving an already-overdue match a 2-minute grace), seats on-deck matches before groups of four from the waiting list in displayed order, and returns a 5-minute-rounded range covering the player's group and the next one. It returns a suppression reason for paused, drafted, on-deck, not-waiting, no-open-courts, fewer-than-four-waiting and invalid-clock inputs.
+
+`scripts/backtest-queue-eta.ts` replays past sessions read-only from production `matches`, `match_players`, `queue_entries`, `queue_status_events` and `courts` (audit data begins 2026-08-20). Only a true wait-timer reset starts a spell: initial join at `queue_entries.created_at`, a `left → waiting` rejoin, or a completed-match requeue at the match's `completed_at` (even when the requeue lands in drafted or on_deck); draft/on-deck → waiting clears preserve the timer and are not new spells. A spell interrupted by `left` before its next start is dropped, as is a spell superseded by a later reset before its next start; spells over 60 minutes are dropped and reported. A court counts only if `courts.created_at` is at or before the sample time. It samples each player's state once per waiting spell and evaluates the range against the actual match start. The gate requires actual start in range >=70%, median range width <=12 minutes, and calls >5 minutes earlier than the range <=10%; the thresholds are not relaxed.
+
+**Current result: gate failed; fallback shipped.** Latest replay of 29 sessions: 4,125 waiting spells, 2,702 estimate samples, 1,408 suppressed (1,189 fewer-than-four-waiting, 219 no-open-courts), 15 dropped over 60 minutes, 707 with no actual start, 27 left-interrupted drops, 1 superseded spell and 0 duplicate sample keys. Overall: 47.2% in range, median width 10.0 minutes (passes), 11.1% called more than 5 minutes early. First half: 44.1% in range / 15.0% early; second half: 49.6% / 7.9%. Both halves fail the in-range gate. Therefore no queue-ETA number, `getSessionPace` action, pace hook or 30-second recompute UI is live; the waiting `QueueStatus` shows only the static sentence "Games usually run about 15 min here" (no countdown, no animation, no pulse).
+
+`canReadSession(userId, sessionId)` in the server-only `session-access.ts` returns true for the session creator, a `session_organizers` row, a player with any `queue_entries` row in the session, or an active `club_members` row in the session's club; any read error returns false. It is built for the next live-notice/prediction reads even though the ETA gate failed. The ETA path is tested by `tests/unit/queue-eta.test.ts` (0/1/4 courts, overdue, outliers, small sample, clock ageing, all suppression reasons); the fallback by `queue-sub-tab.test.tsx`; access by `tests/unit/can-read-session.test.ts` and real-DB `tests/integration/session-access.test.ts`.
+
+---
+
 ### 3.3 Active Courts
 
 **File:** `src/components/organizer/active-courts.tsx`
