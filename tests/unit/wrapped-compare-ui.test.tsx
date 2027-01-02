@@ -110,6 +110,16 @@ describe("WrappedCompare — night's best", () => {
 });
 
 describe("WrappedCompare — compare", () => {
+  it("excludes the owner even when the URL player UUID is uppercase", async () => {
+    const user = userEvent.setup();
+    render(<WrappedCompare sessionId="session-1" playerId="P1" />);
+    await screen.findByRole("heading", { name: /night.s best/i });
+    await user.click(screen.getByRole("button", { name: "Compare with…" }));
+    const list = screen.getByRole("list", { name: "Players" });
+    expect(within(list).queryByRole("button", { name: "Miggy" })).toBeNull();
+    expect(within(list).getByRole("button", { name: "Ana" })).toBeInTheDocument();
+  });
+
   it("opens a searchable list in place, excludes the page owner and filters by name", async () => {
     const user = userEvent.setup();
     renderCompare();

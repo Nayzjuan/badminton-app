@@ -29,6 +29,7 @@ type ErrorState = { key: string; message: string };
 
 export function WrappedCompare({ sessionId, playerId }: { sessionId: string; playerId: string }) {
   const key = `${sessionId}\u0000${playerId}`;
+  const ownerId = playerId.toLowerCase();
   const [boardState, setBoardState] = useState<BoardState | null>(null);
   const [comparisonState, setComparisonState] = useState<ComparisonState | null>(null);
   const [errorState, setErrorState] = useState<ErrorState | null>(null);
@@ -107,7 +108,7 @@ export function WrappedCompare({ sessionId, playerId }: { sessionId: string; pla
     );
   }
 
-  const others = board.participants.filter((person) => person.playerId !== playerId);
+  const others = board.participants.filter((person) => person.playerId.toLowerCase() !== ownerId);
   const hasBest = board.nightBest.length > 0;
   if (!hasBest && others.length === 0) return null;
 

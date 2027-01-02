@@ -39,13 +39,14 @@ export async function getNightBoard(
 ): Promise<NightBoard | null> {
   try {
     if (!isValidUUID(sessionId)) return null;
+    const sessionKey = sessionId.toLowerCase();
 
     const db = createServiceClient();
 
     const { data: session, error: sessionErr } = await db
       .from("sessions")
       .select("id, club_id")
-      .eq("id", sessionId)
+      .eq("id", sessionKey)
       .maybeSingle();
     if (sessionErr || !session) return null;
 
@@ -61,7 +62,7 @@ export async function getNightBoard(
     const { data: rows, error: statsErr } = await db
       .from("session_wrapped_stats")
       .select("player_id, games_played, win_pct, win_streak, point_diff")
-      .eq("session_id", sessionId);
+      .eq("session_id", sessionKey);
     if (statsErr || !rows) return null;
     if (rows.length === 0) return { participants: [], nightBest: [] };
 
@@ -108,6 +109,11 @@ export async function getWrappedComparison(
     if (!isValidUUID(sessionId) || !isValidUUID(playerA) || !isValidUUID(playerB)) {
       return null;
     }
+    // UUIDs compare as uuids in Postgres but as JS strings here; canonical
+    // lowercase keeps a valid uppercase URL id working for stored rows.
+    const sessionKey = sessionId.toLowerCase();
+    const playerAKey = playerA.toLowerCase();
+    const playerBKey = playerB.toLowerCase();
 
     const db = createServiceClient();
 
@@ -116,14 +122,14 @@ export async function getWrappedComparison(
       .select(
         "player_id, games_played, wins, losses, points_for, points_against, win_pct, win_streak, point_diff, session_rank, earned_awards"
       )
-      .eq("session_id", sessionId);
+      .eq("session_id", sessionKey);
     if (statsErr || !rows) return null;
 
-    const rowA = rows.find((row) => row.player_id === playerA);
-    const rowB = rows.find((row) => row.player_id === playerB);
+    const rowA = rows.find((row) => row.player_id.toLowerCase() === playerAKey);
+    const rowB = rows.find((row) => row.player_id.toLowerCase() === playerBKey);
     if (!rowA || !rowB) return null;
 
-    const ids = playerA === playerB ? [playerA] : [playerA, playerB];
+    const ids = playerAKey === playerBKey ? [playerAKey] : [playerAKey, playerBKey];
     const { data: profiles, error: profileErr } = await db
       .from("profiles")
       .select("id, display_name")

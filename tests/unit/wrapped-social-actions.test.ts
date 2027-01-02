@@ -192,6 +192,17 @@ describe("getNightBoard", () => {
     expect(createServiceClient).not.toHaveBeenCalled();
   });
 
+  it("normalizes an uppercase session UUID before the lookup", async () => {
+    const stub = stubService({
+      sessions: { data: { id: SESSION_ID, club_id: CLUB_ID }, error: null },
+      session_wrapped_stats: { data: [STATS_ROWS[0]], error: null },
+      profiles: { data: [PROFILES[0]], error: null },
+    });
+    expect(await getNightBoard(SESSION_ID.toUpperCase())).not.toBeNull();
+    expect(stub.ops).toContain(`eq:sessions:id=${SESSION_ID}`);
+    expect(stub.ops).toContain(`eq:session_wrapped_stats:session_id=${SESSION_ID}`);
+  });
+
   it("does not let a missing profile name drop a participant", async () => {
     stubService({
       sessions: { data: { id: SESSION_ID, club_id: CLUB_ID }, error: null },
@@ -241,6 +252,30 @@ describe("getWrappedComparison", () => {
 
     expect(await getWrappedComparison(SESSION_ID, P1, P9)).toBeNull();
     expect(stub.tables).toEqual(["session_wrapped_stats"]);
+  });
+
+  it("normalizes uppercase UUIDs before matching stored rows", async () => {
+    const stub = stubService({
+      session_wrapped_stats: { data: STATS_ROWS, error: null },
+      profiles: {
+        data: [
+          { id: P1, display_name: "Ana" },
+          { id: P2, display_name: "Ben" },
+        ],
+        error: null,
+      },
+    });
+
+    const comparison = await getWrappedComparison(
+      SESSION_ID.toUpperCase(),
+      P1.toUpperCase(),
+      P2.toUpperCase()
+    );
+    expect(comparison).not.toBeNull();
+    expect(comparison?.playerA.playerId).toBe(P1);
+    expect(comparison?.playerB.playerId).toBe(P2);
+    expect(stub.ops).toContain(`eq:session_wrapped_stats:session_id=${SESSION_ID}`);
+    expect(stub.ops).toContain(`in:profiles:id=${P1},${P2}`);
   });
 
   it("refuses missing stored rows, a read error and malformed ids", async () => {
