@@ -109,7 +109,7 @@ export function NightRecapView({ data }: { data: NightRecapData }) {
                 <h2 id="night-recap-awards" className={styles.sectionLabel}>
                   Award highlights
                 </h2>
-                <ul className={styles.awardList} aria-label="Award highlights">
+                <ul className={styles.awardList} aria-label="Award highlights" role="list">
                   {recap.rareAwards.map((award) => (
                     <li key={award.slug} className={styles.awardRow}>
                       <span className={styles.awardTitle}>{award.title}</span>
@@ -130,7 +130,7 @@ export function NightRecapView({ data }: { data: NightRecapData }) {
                 <h2 id="night-recap-milestones" className={styles.sectionLabel}>
                   Milestones
                 </h2>
-                <ul className={styles.milestoneList} aria-label="Milestones">
+                <ul className={styles.milestoneList} aria-label="Milestones" role="list">
                   {recap.milestones.map((milestone) => (
                     <li
                       key={`${milestone.slug}-${milestone.playerId}`}

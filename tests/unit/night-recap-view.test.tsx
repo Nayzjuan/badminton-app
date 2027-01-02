@@ -180,6 +180,14 @@ describe("NightRecapView — printed results sheet", () => {
     expect(within(players).getAllByText("Rank")).toHaveLength(3);
   });
 
+  it("gives the award and milestone lists explicit list semantics", () => {
+    render(<NightRecapView data={data()} />);
+
+    for (const name of ["Award highlights", "Milestones"]) {
+      expect(screen.getByRole("list", { name })).toHaveAttribute("role", "list");
+    }
+  });
+
   it("renders an empty night without share controls or player rows", () => {
     const empty = data({
       recap: buildNightRecap({ statsRows: [], matches: [] }),
