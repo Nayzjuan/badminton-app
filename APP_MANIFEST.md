@@ -1047,6 +1047,14 @@ The Wrapped footer offers one primary **Share** (native file share when `navigat
 
 `buildSessionShareCardModel` is pure: the record as W–L, games, rounded win %, rank (or —), signed point difference, at most three awards rarest-first with rendered subtitle, session name and date (Asia/Manila, from the session's `created_at`), and club name. `drawSessionShareCard` renders the 1080×1350 scoreboard card: the W–L record dominates the upper half, four stat columns sit on one rule, the awards are a numbered typeset list, and the club name signs off. `getWrappedData` also returns `sessionName`, `sessionDate` and `clubName`; both Wrapped pages thread them into `WrappedShell`. Tests: `tests/unit/session-wrapped-share-card.test.ts`, `tests/unit/session-share-canvas.test.ts`, `tests/unit/wrapped-shell-share.test.tsx`, plus `tests/unit/wrapped-actions.test.ts` and `tests/unit/club-paths.test.ts`.
 
+#### Session Wrapped story (F-10b)
+
+**Files:** `src/lib/session-wrapped-story.ts`, `src/components/wrapped/wrapped-story.tsx`, `src/components/wrapped/wrapped-story.module.css`, `src/components/wrapped/wrapped-shell.tsx`
+
+After the intro, `WrappedShell` renders the five-chapter story instead of a flat stats/awards/recap page. `buildSessionStory` selects the chapters: **The night** (record + session name), **The numbers** (win rate, points scored, point difference and night rank, with count-up), **The awards** (top three rarest, then "See all N awards" expands the complete list in place), **The people** (partner and nemesis from `award_data`, preferring `loyal_partner` / `my_nemesis` but scanning any entry that carries the name), and **Every match** (the existing `WrappedMatchRecap`). An empty awards, people or matches chapter is not rendered; The night and The numbers always render, even for 0 games.
+
+A fixed bar carries Previous/Next chapter buttons and an `aria-live` chapter counter/label. Chapter changes are shown immediately in the label and the target section scrolls into view on the next animation frame (so the final hop is not dropped by the browser); IntersectionObserver tracks the active chapter while scrolling, and the buttons disable at the ends. Every chapter's content is in the DOM at mount (no animation gate): every award, every match and the recap are reachable without waiting for motion. Reduced motion jumps instead of smooth-scrolling and the count-up shows final values immediately. The shell footer keeps Share / Save image / Copy link / Back to Lobby; `?recap=1`, `intro_dismissed_at` and Done → `dismissWrappedIntro` are unchanged. Award cards keep their inline capture-safe styles. Tests: `tests/unit/session-wrapped-story.test.ts`, `tests/unit/wrapped-story.test.tsx`, plus the existing `wrapped-shell-dismiss.test.tsx` and `wrapped-shell-share.test.tsx`.
+
 **Intro Overlay** (`wrapped-intro.tsx` / `SessionWrappedIntro` component):
 
 - Full-screen dark navy takeover (`#0E1C3A` background) with staged CSS animation sequence:
@@ -1075,7 +1083,7 @@ The Wrapped footer offers one primary **Share** (native file share when `navigat
 - Subtitle templates use `{value}` tokens replaced at render time from `award_data` jsonb.
 - `renderSubtitle(meta, awardData)` handles token replacement.
 - `sortAwardsByRarity(slugs)` — orders rarest-first for display (legendary → rare → uncommon → common).
-- `topAwardsByRarity(slugs, n=6)` — display cap helper used by `WrappedShell` to render at most 6 awards on the player's Wrapped page; the header copy switches to "Top 6 of N Awards" when there are more.
+- `topAwardsByRarity(slugs, n=6)` — legacy display cap helper used by the old `WrappedAwardsFeed`; the story uses `sortAwardsByRarity` and shows the top three with a "See all N awards" expansion instead.
 
 **Award catalogue (63 awards):**
 
@@ -2760,9 +2768,11 @@ src/
     wrapped/
       wrapped-intro.tsx          # Full-screen 9-layer animated intro overlay
       wrapped-award-card.tsx     # Individual award card (rarity-coded, capture-safe)
-      wrapped-shell.tsx          # Thin composer — wraps WrappedStatsCard, WrappedAwardsFeed, WrappedMatchRecap
-      wrapped-stats-card.tsx     # Stats summary card — extracted from wrapped-shell.tsx
-      wrapped-awards-feed.tsx    # Awards feed section — extracted from wrapped-shell.tsx
+      wrapped-shell.tsx          # Thin composer — WrappedIntro + WrappedStory + intro dismissal + share/Done footer
+      wrapped-story.tsx          # Five-chapter story, count-up numbers, chapter nav (owns its CSS module)
+      wrapped-story.module.css   # Story layout, type, hairlines and fixed chapter nav
+      wrapped-stats-card.tsx     # Legacy stats summary card (no longer rendered by the shell)
+      wrapped-awards-feed.tsx    # Legacy top-6 awards feed (no longer rendered by the shell)
       wrapped-match-recap.tsx    # Match recap with inline styles — extracted from wrapped-shell.tsx
 
     notifications/

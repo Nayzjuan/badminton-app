@@ -17,7 +17,11 @@
 
 ---
 
-## 2027-01-02 — Interactive features: PR-02 Session share card in review
+## 2027-01-02 — Interactive features: PR-03 Session Wrapped story in review
+
+- F-10b: `buildSessionStory` + `WrappedStory` (chapters: night, numbers, awards, people, every match; empty awards/people/matches omitted). Fixed Prev/Next chapter bar with `aria-live` label; top 3 awards then "See all N awards" in place; all content in DOM at mount. `WrappedShell` now renders the story + existing share/Done footer; old `WrappedStatsCard` / `WrappedAwardsFeed` are no longer rendered (files remain). Chapter scroll is deferred one rAF so the last hop is not dropped. Manifest §3.7 updated; shipped PR-00–03 sections/rows deleted from the implementation plan. No migration. PR-04+ remain.
+
+## 2027-01-02 — Interactive features: PR-02 Session share card shipped
 
 - F-10a: `buildSessionShareCardModel` + `drawSessionShareCard` (1080×1350) + `shareOrDownloadFile`; `WrappedShell` footer = Share (native file share → download fallback) / Save image / Copy link; no image option at 0 games. Canonical link via `sessionWrappedSharePath` (club route in a club, root otherwise). `getWrappedData` returns `sessionName`, `sessionDate` (Asia/Manila from `created_at`), `clubName`. No migration. PR-03+ remain.
 

@@ -15,16 +15,13 @@ import { useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Share2 } from "lucide-react";
 import { WrappedIntro } from "@/components/wrapped/wrapped-intro";
-import { topAwardsByRarity } from "@/lib/wrapped-awards";
 import { dismissWrappedIntro } from "@/app/actions/wrapped";
 import { useClubSlug } from "@/hooks/use-club-slug";
 import { clubBase, sessionWrappedSharePath } from "@/lib/club-paths";
 import { buildSessionShareCardModel } from "@/lib/session-wrapped-share-card";
 import { copyShareText } from "./share-canvas";
 import { downloadSessionShareCard, shareSessionShareCard } from "./session-wrapped-share";
-import { WrappedStatsCard } from "./wrapped-stats-card";
-import { WrappedAwardsFeed } from "./wrapped-awards-feed";
-import { WrappedMatchRecap } from "./wrapped-match-recap";
+import { WrappedStory } from "./wrapped-story";
 import type { MatchHistory as MatchHistoryRow } from "@/types/database";
 
 // ── Types ──────────────────────────────────────────────────────
@@ -175,11 +172,6 @@ export function WrappedShell({
     );
   }, [shareUrl]);
 
-  // Top 6 by rarity — keeps the feed scannable on phone screens and
-  // guarantees the most prestigious tier (legendary/rare) appears first
-  // when a player earns many awards.
-  const sorted = topAwardsByRarity(stats.earnedAwards, 6);
-
   /**
    * Persist the dismiss to the DB then navigate to the lobby.
    * Called only when the player explicitly clicks "Done" or "Back to Lobby" —
@@ -235,13 +227,13 @@ export function WrappedShell({
         />
       )}
 
-      {/* ── Award feed ────────────────────────────────────── */}
+      {/* ── Story + share ─────────────────────────────────── */}
       {!introVisible && (
         <main
           className="min-h-screen"
           style={{
             background: "#060D1B",
-            paddingBottom: "env(safe-area-inset-bottom, 24px)",
+            paddingBottom: "calc(96px + env(safe-area-inset-bottom, 24px))",
           }}
         >
           {/* Header */}
@@ -303,14 +295,13 @@ export function WrappedShell({
             </button>
           </div>
 
-          {/* ── Stats summary card ──────────────────────── */}
-          <WrappedStatsCard stats={stats} />
-
-          {/* ── Awards section ──────────────────────────── */}
-          <WrappedAwardsFeed stats={stats} sorted={sorted} />
-
-          {/* ── Match Recap ───────────────────────────── */}
-          <WrappedMatchRecap matchHistory={matchHistory} />
+          <WrappedStory
+            stats={stats}
+            matchHistory={matchHistory}
+            sessionName={sessionName}
+            sessionDate={sessionDate}
+            clubName={clubName}
+          />
 
           {/* ── Footer: share + done ──────────────────── */}
           {dismissError && (
