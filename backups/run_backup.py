@@ -55,8 +55,10 @@ BATCH_SIZE  = 1000
 
 # Table order respects FK dependencies (parents before children).
 # Kept in sync with the public base tables in the live schema — see the
-# pg_class relkind='r' inventory. Last reconciled 2026-06-24 (added
-# player_renames, match_events, player_partnerships, player_rivalries).
+# pg_class relkind='r' inventory. Last reconciled 2027-01-02 (added
+# club_milestones, leaderboard_refresh_state, co_organizer_join_attempts,
+# the two *_prerebuild_20260812 snapshots, queue_status_events,
+# session_notifications, club_pin_lookups, engine_events, year_wrapped_*).
 TABLES = [
     "profiles",
     "clubs",                # multi-tenant: before sessions (sessions.club_id FK)
@@ -76,7 +78,57 @@ TABLES = [
     "player_partnerships",  # FK: → profiles, sessions (cross-session stats)
     "player_rivalries",     # FK: → profiles, sessions (cross-session stats)
     "session_wrapped_stats",
+    "club_milestones",      # FK: → clubs, profiles, sessions
+    "leaderboard_refresh_state",
+    "co_organizer_join_attempts",  # rate-limit log (no FKs)
+    "player_rivalries_prerebuild_20260812",    # evidence snapshot (no FKs)
+    "player_partnerships_prerebuild_20260812", # evidence snapshot (no FKs)
+    "queue_status_events",  # append-only queue log (no FKs)
+    "session_notifications",  # FK: → matches, profiles, sessions
+    "club_pin_lookups",     # FK: → clubs
+    "engine_events",        # append-only matchmaking log (no FKs)
+    "year_wrapped_publications",  # FK: → clubs
+    "year_wrapped_stats",   # FK: → clubs, profiles
+    "year_wrapped_views",   # FK: → clubs, profiles
 ]
+
+# Ordering columns per table (the primary key, except the two *_prerebuild
+# snapshots which have no PK and use their natural key columns) — used to ORDER
+# paginated REST fetches so limit/offset pages are deterministic on tables
+# larger than BATCH_SIZE (without an order, Postgres may return rows in a
+# different order per page and rows can be silently missed or duplicated).
+PK_COLUMNS = {
+    "profiles": "id",
+    "clubs": "id",
+    "club_members": "id",
+    "club_invites": "id",
+    "sessions": "id",
+    "session_organizers": "id",
+    "courts": "id",
+    "push_subscriptions": "id",
+    "identity_migrations": "id",
+    "player_renames": "id",
+    "queue_entries": "id",
+    "matches": "id",
+    "match_games": "id",
+    "match_players": "id",
+    "match_events": "id",
+    "player_partnerships": "club_id,player_id,partner_id",
+    "player_rivalries": "club_id,player_id,rival_id",
+    "session_wrapped_stats": "id",
+    "club_milestones": "id",
+    "leaderboard_refresh_state": "id",
+    "co_organizer_join_attempts": "id",
+    "player_rivalries_prerebuild_20260812": "club_id,player_id,rival_id",
+    "player_partnerships_prerebuild_20260812": "club_id,player_id,partner_id",
+    "queue_status_events": "id",
+    "session_notifications": "id",
+    "club_pin_lookups": "id",
+    "engine_events": "id",
+    "year_wrapped_publications": "club_id,year",
+    "year_wrapped_stats": "club_id,year,player_id",
+    "year_wrapped_views": "club_id,year,player_id",
+}
 
 # ── Column-type overrides (schema-driven; reconcile when the schema changes) ──
 # ARRAY_COLUMNS: Postgres array columns must be dumped as array literals, not
@@ -85,14 +137,16 @@ TABLES = [
 ARRAY_COLUMNS = {
     "matches":               {"pulled_player_ids": "uuid[]"},
     "session_wrapped_stats": {"earned_awards": "text[]"},
+    "year_wrapped_stats":    {"earned_honors": "text[]"},
 }
 # GENERATED_COLUMNS: STORED generated columns — must be OMITTED from INSERTs
 #   (Postgres derives them; inserting a value errors). Maps table -> {columns}.
 GENERATED_COLUMNS = {
     "matches":               {"is_held", "final_classification"},
     "session_wrapped_stats": {"point_diff"},
+    "year_wrapped_stats":    {"point_diff"},
 }
-# Reconcile both maps against prod whenever the schema changes (last: 2026-07-01):
+# Reconcile both maps against prod whenever the schema changes (last: 2027-01-02):
 #   SELECT c.relname, a.attname, t.typname, (t.typcategory='A') AS is_array,
 #          a.attgenerated
 #   FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
@@ -144,8 +198,11 @@ def pg_array_literal(items, sql_type: str) -> str:
 
 def fetch_all_rows(table: str) -> list:
     rows, offset = [], 0
+    order = PK_COLUMNS[table]
     while True:
-        params = urllib.parse.urlencode({"select": "*", "limit": BATCH_SIZE, "offset": offset})
+        params = urllib.parse.urlencode({
+            "select": "*", "order": order, "limit": BATCH_SIZE, "offset": offset,
+        })
         req = urllib.request.Request(
             f"{SUPABASE_URL}/rest/v1/{table}?{params}",
             headers=HEADERS, method="GET"
