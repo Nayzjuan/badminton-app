@@ -17,6 +17,13 @@
 
 ---
 
+## 2027-01-03 — First flag-on session reviewed (2027-01-02 night)
+
+- Report: `docs/qa/2027-01-02-flag-on-session-review.md` (read-only). In 94/94 `engine_run` payloads: rematchDefer on, noImmediateRematch on, leastRematchFallback on, draftTotalCap OFF, draft mode (`autoPublish=false`), override 2.
+- 58 completed / 4 courts / 37 players (36 played). Engine created 59 drafts (43 auto + 16 held), organizer cleared 29; manual 30 created (28 completed). 19 roster_swaps by the organizer.
+- Consecutive-opponent: overall 27/196 = 13.8% (manual 21.3%, auto 7.9%, held 6.5%). Unedited engine matches 0/70; all 8 engine-match rematch pairs sat in roster-swapped matches. 28 `rematch_deferred` / 21 fours → none later seated intact; 11 `escape_hold` → 7 played, 4 cleared; 7 `late_seat` all `draft_mode`; 1 `least_rematch_refresh` (6→3); 2 fallback commits (1 played).
+- One night only — the ≥4-Thursday review is still outstanding; `MATCHMAKING_DRAFT_TOTAL_CAP` stays OFF.
+
 ## 2027-01-03 — Interactive features: PR-04 Night's best + Compare in review
 
 - C13 stale-wrap fix (own commit): `refreshLedgersAfterMatchCorrection` moved to server-only `src/lib/match-correction-refresh.ts`; `updateMatchDetails` unchanged; `resolveScoreCorrection` calls it only when the session is closed, logs failures, never undoes the saved score. Tests: `tests/integration/score-correction-wrapped.test.ts` (open correction = no ledger write; closed = ledgers + Wrapped recomputed).
@@ -41,7 +48,7 @@
 
 - End/cancel free a court through `release_court_if_idle`. `start_match_on_court` locks the court and refuses an occupied one. Prod stamp `20270101185119` (`court_release_occupancy`). Tests: `court-release-retry.test.ts`.
 - Sim harness fails a stuck court and a court idle ≥30 min while another court starts. Seed-1205 idle cause not proven.
-- Total cap stays OFF. Cap on vs off is within run-to-run noise. First session since the rematch flag was enabled ran 2027-01-02 (58 completed matches); its rematch behaviour has not been analysed.
+- Total cap stays OFF. Cap on vs off is within run-to-run noise. First session since the rematch flag was enabled ran 2027-01-02 (58 completed matches); reviewed in `docs/qa/2027-01-02-flag-on-session-review.md`.
 
 ## 2027-01-01 — QA: auth/login review
 
