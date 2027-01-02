@@ -28,6 +28,7 @@ import { createBrowserSupabaseClient } from "@/utils/supabase/client";
 import { subscribeToOrganizerBroadcast } from "@/lib/realtime";
 import { useSessionClosedWatcher } from "@/hooks/use-session-closed-watcher";
 import type { OrganizerInterventionPayload } from "@/lib/broadcast";
+import type { SessionNoticeBroadcastPayload } from "@/lib/session-notice";
 
 // Toast copy — friendly, blame-shifting, context-specific.
 const TOAST_MESSAGES: Record<OrganizerInterventionPayload["type"], string> = {
@@ -37,7 +38,14 @@ const TOAST_MESSAGES: Record<OrganizerInterventionPayload["type"], string> = {
   active_roster_changed: "The organizer updated your court's lineup. Your match continues.",
 };
 
-export function useOrganizerBroadcast(sessionId: string, playerId: string): void {
+export function useOrganizerBroadcast(
+  sessionId: string,
+  playerId: string,
+  options?: {
+    onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void;
+    onRealtimeStatus?: (connected: boolean) => void;
+  }
+): void {
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
 
   // Keep a stable ref so the subscription callback always reads the current
@@ -48,6 +56,17 @@ export function useOrganizerBroadcast(sessionId: string, playerId: string): void
   });
 
   const { handleSessionClosed, handleChannelStatus } = useSessionClosedWatcher(sessionId, playerId);
+
+  // Optional live-notice sink. A ref keeps the channel subscription stable
+  // when the caller passes an inline callback.
+  const onSessionNoticeRef = useRef(options?.onSessionNotice);
+  useEffect(() => {
+    onSessionNoticeRef.current = options?.onSessionNotice;
+  });
+  const onRealtimeStatusRef = useRef(options?.onRealtimeStatus);
+  useEffect(() => {
+    onRealtimeStatusRef.current = options?.onRealtimeStatus;
+  });
 
   // Callbacks are re-created whenever the watcher's identity changes; hold them
   // in refs so the channel is registered once per session, not once per render.
@@ -89,8 +108,12 @@ export function useOrganizerBroadcast(sessionId: string, playerId: string): void
       onSessionClosed: (payload) => {
         handleSessionClosedRef.current(payload);
       },
-      onStatus: () => {
+      onSessionNotice: (payload) => {
+        onSessionNoticeRef.current?.(payload);
+      },
+      onStatus: (_channelId, connected) => {
         handleChannelStatusRef.current();
+        onRealtimeStatusRef.current?.(connected);
       },
     });
 

@@ -38,6 +38,7 @@ import { DASHBOARD_GRID_SIZE_PX, TOAST_DISMISS_MS } from "@/lib/constants";
 import { heldQueueChipsForDrafts } from "@/lib/cross-court/derive-held-state";
 import { rosterPlayerIdsFromMatches } from "@/lib/organizer-join-queue";
 import { useOrganizerAlerts } from "@/hooks/use-organizer-alerts";
+import { useSessionNotices } from "@/hooks/use-session-notices";
 import { OrganizerCenterAlert } from "@/components/organizer/organizer-center-alert";
 import { OrganizerSessionHeader } from "@/components/organizer/session-header";
 import { EditMatchDialog } from "@/components/organizer/edit-match-dialog";
@@ -112,6 +113,18 @@ export function OrganizerDashboard({
   }, []);
 
   const {
+    notices: sessionNotices,
+    refresh: refreshSessionNotices,
+    receive: receiveSessionNotice,
+  } = useSessionNotices(session.id);
+  const handleNoticeRealtimeStatus = useCallback(
+    (connected: boolean) => {
+      if (connected) void refreshSessionNotices();
+    },
+    [refreshSessionNotices]
+  );
+
+  const {
     session: liveSession,
     courts,
     queue,
@@ -151,6 +164,8 @@ export function OrganizerDashboard({
     onSessionClosed: handleSessionClosed,
     onBroadcastStatus: handleClosedWatcherStatus,
     onQueueNotice,
+    onSessionNotice: receiveSessionNotice,
+    onRealtimeStatus: handleNoticeRealtimeStatus,
   });
 
   const [reviewNotice, setReviewNotice] = useState<SessionNotification | null>(null);
@@ -431,6 +446,9 @@ export function OrganizerDashboard({
         setShareOpen={setShareOpen}
         setCoOrgShareOpen={setCoOrgShareOpen}
         setCloseOpen={setCloseOpen}
+        notices={sessionNotices}
+        refreshNotices={refreshSessionNotices}
+        receiveNotice={receiveSessionNotice}
         tabs={tabs}
         activeTab={activeTab}
         setActiveTab={setActiveTab}

@@ -30,6 +30,7 @@ import type {
   DraftsPublishedPayload,
   RematchDeferredPayload,
 } from "@/lib/broadcast";
+import type { SessionNoticeBroadcastPayload } from "@/lib/session-notice";
 
 type TypedClient = SupabaseClient<Database>;
 type ChangeHandler<T extends Record<string, unknown>> = (
@@ -396,6 +397,8 @@ export type OrganizerBroadcastHandlers = {
   onQueueNotice?: (payload: QueueNoticePayload) => void;
   /** Fired when an organizer publishes one or more drafts. Organizer boards only. */
   onDraftsPublished?: (payload: DraftsPublishedPayload) => void;
+  /** Fired when a live organizer notice is sent or removed. */
+  onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void;
   /**
    * Optional connection-state callback, same contract as the postgres_changes
    * subscribers. It exists because this channel went private (migration
@@ -447,6 +450,7 @@ export function subscribeToOrganizerBroadcast(
     onDraftCapPhaseChanged,
     onQueueNotice,
     onDraftsPublished,
+    onSessionNotice,
     onStatus,
   } = handlers;
   const channelName = `session-events:${sessionId}`;
@@ -506,6 +510,13 @@ export function subscribeToOrganizerBroadcast(
           { event: "drafts_published" },
           (msg: { payload: DraftsPublishedPayload }) => {
             onDraftsPublished?.(msg.payload);
+          }
+        )
+        .on(
+          "broadcast",
+          { event: "session_notice" },
+          (msg: { payload: SessionNoticeBroadcastPayload }) => {
+            onSessionNotice?.(msg.payload);
           }
         )
         .subscribe(statusHandler),

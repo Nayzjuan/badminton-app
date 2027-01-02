@@ -30,6 +30,7 @@ import { useMatchup } from "@/hooks/use-matchup";
 import { useSessionData } from "@/hooks/use-session-data";
 import { useVisibilityRefresh } from "@/hooks/use-visibility-refresh";
 import { useOrganizerBroadcast } from "@/hooks/use-organizer-broadcast";
+import { useSessionNotices } from "@/hooks/use-session-notices";
 import { useMatchAlerts } from "@/hooks/use-match-alerts";
 import { NotificationEnrollment } from "@/components/notifications/notification-enrollment";
 import { InstallPrompt } from "@/components/notifications/install-prompt";
@@ -41,6 +42,7 @@ import { LiveCourtsTab } from "./live-courts-tab";
 import { WaitlistTab } from "./waitlist-tab";
 import { SkillBadge } from "@/components/ui/skill-badge";
 import { VipTag } from "@/components/ui/vip-tag";
+import { SessionNoticeBanner } from "@/components/session-notice-banner";
 import { checkoutPlayer } from "@/app/actions/queue";
 import { toast } from "sonner";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -83,6 +85,7 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
   const [checkingOut, setCheckingOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(new Set());
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -191,7 +194,17 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
   // Show a toast when the organizer clears an on-deck match or cancels
   // a match that this player is part of. Prevents silent state changes
   // from looking like app glitches.
-  useOrganizerBroadcast(session.id, profile.id);
+  const {
+    notices: sessionNotices,
+    receive: receiveSessionNotice,
+    refresh: refreshSessionNotices,
+  } = useSessionNotices(session.id);
+  useOrganizerBroadcast(session.id, profile.id, {
+    onSessionNotice: receiveSessionNotice,
+    onRealtimeStatus: (connected) => {
+      if (connected) void refreshSessionNotices();
+    },
+  });
 
   // Fire audio + push notifications when the player transitions to
   // on_deck (warning chime) or gets a court assigned (court call arpeggio).
@@ -206,6 +219,19 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
   // Include drafted players in the waiting count — they occupy a session
   // slot and are waiting for their match to publish.
   const totalWaiting = queue.filter((q) => q.status === "waiting" || q.status === "drafted").length;
+  const latestSessionNotice = useMemo(
+    () => sessionNotices.find((notice) => !dismissedNoticeIds.has(notice.id)) ?? null,
+    [sessionNotices, dismissedNoticeIds]
+  );
+
+  function dismissSessionNotice(id: string) {
+    setDismissedNoticeIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }
 
   // Court-call auto-focus: when the player is pulled into a match
   // (hasActiveMatch false→true) while browsing another tab, jump to My Status so
@@ -412,6 +438,10 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
             </div>
           </div>
 
+          {latestSessionNotice && (
+            <SessionNoticeBanner notice={latestSessionNotice} onDismiss={dismissSessionNotice} />
+          )}
+
           {/* ── Tab Bar — 4 tabs, mobile-stretch ────────────── */}
           <div
             role="tablist"
@@ -483,6 +513,7 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
                           isMixedLevel: currentMatch.match.is_mixed_level,
                           onDeckPosition: currentMatch.onDeckPosition,
                           totalOnDeck: currentMatch.totalOnDeck,
+                          notice: latestSessionNotice,
                           readyAt: myEntry?.status === "on_deck" ? myEntry.ready_at : null,
                           onToggleReady: setMyReady,
                           // Intentionally NOT passing onLeaveQueue: this overlay

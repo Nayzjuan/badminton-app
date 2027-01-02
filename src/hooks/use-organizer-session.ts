@@ -30,6 +30,7 @@ import type {
   QueueNoticePayload,
   DraftsPublishedPayload,
 } from "@/lib/broadcast";
+import type { SessionNoticeBroadcastPayload } from "@/lib/session-notice";
 import type { Session } from "@/types/database";
 
 // Organizer-facing copy for a co-organizer's intervention. Distinct from the
@@ -138,6 +139,8 @@ export function useOrganizerSession(
     onSessionClosed?: (payload: SessionClosedPayload) => void;
     onBroadcastStatus?: () => void;
     onQueueNotice?: (payload: QueueNoticePayload) => void;
+    onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void;
+    onRealtimeStatus?: (connected: boolean) => void;
   }
 ): {
   liveSession: Session;
@@ -293,8 +296,12 @@ export function useOrganizerSession(
         setSession((prev) => ({ ...prev, is_active: false }));
         closeHooksRef.current?.onSessionClosed?.(payload);
       },
-      onStatus: () => {
+      onStatus: (_channelId, connected) => {
         closeHooksRef.current?.onBroadcastStatus?.();
+        closeHooksRef.current?.onRealtimeStatus?.(connected);
+      },
+      onSessionNotice: (payload: SessionNoticeBroadcastPayload) => {
+        closeHooksRef.current?.onSessionNotice?.(payload);
       },
       onAutoMatchmakingToggled: (payload: AutoMatchmakingToggledPayload) => {
         // Invalidate any in-flight fetchSession poll (F3 fix).

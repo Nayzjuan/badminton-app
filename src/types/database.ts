@@ -266,6 +266,24 @@ export type SessionNotificationUpdate = Partial<
   Pick<SessionNotification, "status" | "resolved_by" | "resolved_at" | "payload">
 >;
 
+/** session_notices table (migration 20270103010000) */
+export type SessionNotice = {
+  id: string;
+  session_id: string;
+  body: string;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+  removed_at: string | null;
+};
+
+export type SessionNoticeInsert = Pick<SessionNotice, "session_id" | "body" | "expires_at"> &
+  Partial<Pick<SessionNotice, "created_by" | "removed_at">>;
+
+export type SessionNoticeUpdate = Partial<
+  Pick<SessionNotice, "body" | "expires_at" | "removed_at">
+>;
+
 /** courts table */
 export type Court = {
   id: string;
@@ -908,6 +926,12 @@ export type Database = {
         Row: SessionNotification;
         Insert: SessionNotificationInsert;
         Update: SessionNotificationUpdate;
+        Relationships: [];
+      };
+      session_notices: {
+        Row: SessionNotice;
+        Insert: SessionNoticeInsert;
+        Update: SessionNoticeUpdate;
         Relationships: [];
       };
       courts: {

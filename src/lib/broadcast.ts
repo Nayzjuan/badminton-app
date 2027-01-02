@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { SessionNoticeBroadcastPayload } from "@/lib/session-notice";
+
 // ============================================================
 // Server-side Realtime Broadcast Helpers
 // ============================================================
@@ -488,6 +490,18 @@ export async function broadcastQueueNotice(
   payload: QueueNoticePayload
 ): Promise<void> {
   await postBroadcast(`session-events:${sessionId}`, "queue_notice", payload);
+}
+
+/**
+ * Emit a live organizer-notice update on the existing private session channel.
+ * `session_notice` carries a sent notice (deduped by id) or a removed id. Also
+ * sent for removals; no separate channel and no push notification.
+ */
+export async function broadcastSessionNotice(
+  sessionId: string,
+  payload: SessionNoticeBroadcastPayload
+): Promise<void> {
+  await postBroadcast(`session-events:${sessionId}`, "session_notice", payload);
 }
 
 /**

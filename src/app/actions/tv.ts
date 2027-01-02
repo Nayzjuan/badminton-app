@@ -12,6 +12,9 @@
 import { createServiceClient } from "@/utils/supabase/service";
 import { isValidUUID } from "@/lib/validate";
 import type { SkillLevel } from "@/types/database";
+import type { ActiveSessionNotice } from "@/lib/session-notice";
+
+export type TvNotice = ActiveSessionNotice;
 
 /** Slim session info for the TV header */
 export interface TvSession {
@@ -43,8 +46,9 @@ export interface TvMatch {
 export async function getTvData(sessionId: string): Promise<{
   session: TvSession | null;
   matches: TvMatch[];
+  notices: TvNotice[];
 }> {
-  if (!isValidUUID(sessionId)) return { session: null, matches: [] };
+  if (!isValidUUID(sessionId)) return { session: null, matches: [], notices: [] };
   const supabase = createServiceClient();
 
   // Was 5 sequential round trips (session → matches → courts → match_players →
@@ -70,7 +74,7 @@ export async function getTvData(sessionId: string): Promise<{
     }[];
   };
 
-  const [sessionRes, matchesRes] = await Promise.all([
+  const [sessionRes, matchesRes, noticesRes] = await Promise.all([
     supabase.from("sessions").select("id, name, is_active, club_id").eq("id", sessionId).single(),
     supabase
       .from("matches")
@@ -79,10 +83,17 @@ export async function getTvData(sessionId: string): Promise<{
       )
       .eq("session_id", sessionId)
       .or("status.eq.in_progress,and(status.eq.pending,is_published.eq.true)"),
+    supabase
+      .from("session_notices")
+      .select("id, body, created_at, expires_at")
+      .eq("session_id", sessionId)
+      .is("removed_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false }),
   ]);
 
   const session = sessionRes.data;
-  if (!session) return { session: null, matches: [] };
+  if (!session) return { session: null, matches: [], notices: [] };
 
   const rows = (matchesRes.data ?? []) as unknown as TvMatchRow[];
 
@@ -104,5 +115,22 @@ export async function getTvData(sessionId: string): Promise<{
     })),
   }));
 
-  return { session, matches: enriched };
+  type TvNoticeRow = {
+    id: string;
+    body: string;
+    created_at: string;
+    expires_at: string;
+  };
+  const noticeRows =
+    session.is_active && !noticesRes.error
+      ? ((noticesRes.data ?? []) as unknown as TvNoticeRow[])
+      : [];
+  const notices: TvNotice[] = noticeRows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  }));
+
+  return { session, matches: enriched, notices };
 }

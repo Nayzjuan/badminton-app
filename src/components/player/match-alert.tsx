@@ -20,9 +20,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarClock, Check } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, Megaphone } from "lucide-react";
 import type { Court, Profile, SkillLevel } from "@/types/database";
 import type { MatchupStory } from "@/lib/matchup-story";
+import type { ActiveSessionNotice } from "@/lib/session-notice";
 import { MatchupLine } from "./matchup-line";
 
 // ── Types ─────────────────────────────────────────────────────
@@ -48,6 +49,8 @@ interface MatchAlertProps {
    * the queue hook above this overlay, so the exiting layer keeps it too.
    */
   onToggleReady?: (ready: boolean) => Promise<{ error?: string } | void>;
+  /** Latest active organizer notice (null/absent hides the line). */
+  notice?: ActiveSessionNotice | null;
   /**
    * F-01 matchup story for the other three players. Null while loading,
    * after a failed read, or for a match with no readable history.
@@ -216,6 +219,28 @@ function MixedLevelBanner({ tone }: { tone: "amber" | "navy" }) {
   );
 }
 
+function MatchAlertNotice({
+  notice,
+  tone,
+}: {
+  notice: ActiveSessionNotice | null;
+  tone: "amber" | "navy";
+}) {
+  if (!notice) return null;
+  return (
+    <div
+      className={`mx-6 mt-3 flex items-center gap-2 rounded-lg px-3 py-2 ring-1 ${
+        tone === "amber"
+          ? "bg-amber-900/10 text-amber-950 ring-amber-900/25"
+          : "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30"
+      }`}
+    >
+      <Megaphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <p className="truncate text-xs font-semibold leading-snug">{notice.body}</p>
+    </div>
+  );
+}
+
 // ── Main Export ───────────────────────────────────────────────
 
 export function MatchAlert({
@@ -231,6 +256,7 @@ export function MatchAlert({
   onLeaveQueue,
   readyAt = null,
   onToggleReady,
+  notice = null,
   matchup = null,
   scoreSlot,
   upcomingReserved = null,
@@ -300,6 +326,7 @@ export function MatchAlert({
         </div>
 
         {isMixedLevel && <MixedLevelBanner tone="navy" />}
+        <MatchAlertNotice notice={notice} tone="navy" />
 
         <div className="my-5 mx-6 h-px bg-border" />
 
@@ -397,6 +424,7 @@ export function MatchAlert({
       </div>
 
       {isMixedLevel && <MixedLevelBanner tone="amber" />}
+      <MatchAlertNotice notice={notice} tone="amber" />
 
       <div className="my-5 mx-6 h-px bg-amber-900/25" />
 

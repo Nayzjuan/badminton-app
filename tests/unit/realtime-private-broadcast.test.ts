@@ -284,7 +284,7 @@ describe("private session-events broadcast", () => {
     releaseAuth();
     await flush();
 
-    expect(chan.on).toHaveBeenCalledTimes(9);
+    expect(chan.on).toHaveBeenCalledTimes(10);
     expect(chan.send).not.toHaveBeenCalled();
     unsub();
     expect(client.removeChannel).toHaveBeenCalledTimes(1);
