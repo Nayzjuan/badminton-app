@@ -170,6 +170,16 @@ describe("NightRecapView — printed results sheet", () => {
     );
   });
 
+  it("exposes the roster as a list and announces each player's rank", () => {
+    render(<NightRecapView data={data()} />);
+
+    const players = screen.getByRole("list", { name: "Player results" });
+    expect(players.tagName).toBe("OL");
+    expect(players).toHaveAttribute("role", "list");
+    expect(within(players).getByText("1.")).not.toHaveAttribute("aria-hidden");
+    expect(within(players).getAllByText("Rank")).toHaveLength(3);
+  });
+
   it("renders an empty night without share controls or player rows", () => {
     const empty = data({
       recap: buildNightRecap({ statsRows: [], matches: [] }),

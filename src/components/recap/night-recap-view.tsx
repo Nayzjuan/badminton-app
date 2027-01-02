@@ -158,14 +158,21 @@ export function NightRecapView({ data }: { data: NightRecapData }) {
               <h2 id="night-recap-players" className={styles.sectionLabel}>
                 Players
               </h2>
-              <ol className={styles.playerList} aria-label="Player results">
+              <ol className={styles.playerList} aria-label="Player results" role="list">
                 {recap.players.map((player) => {
                   const titles = player.awards.slice(0, 2).map(awardTitle);
                   const extraAwards = player.awards.length - titles.length;
                   return (
                     <li key={player.playerId} className={styles.playerRow}>
-                      <span className={styles.playerRank} aria-hidden="true">
-                        {player.sessionRank !== null ? `${player.sessionRank}.` : "—"}
+                      <span className={styles.playerRank}>
+                        {player.sessionRank !== null ? (
+                          <>
+                            <span className="sr-only">Rank </span>
+                            <span>{player.sessionRank}.</span>
+                          </>
+                        ) : (
+                          <span aria-hidden="true">—</span>
+                        )}
                       </span>
                       <div className={styles.playerMain}>
                         <Link

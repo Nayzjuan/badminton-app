@@ -96,23 +96,28 @@ export async function loadNightRecap(
     const names = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
     const nameOf = (id: string) => names.get(id) ?? "Player";
 
-    const teamNames = new Map<string, { a: string[]; b: string[] }>();
+    // Keep team slots as player ids until after de-duplication: two distinct
+    // players can share a display name (and several missing profiles all read
+    // "Player"), so deduping names would drop a real teammate.
+    const teamPlayers = new Map<string, { a: string[]; b: string[] }>();
     for (const row of matchPlayerRows) {
-      const entry = teamNames.get(row.match_id) ?? { a: [], b: [] };
-      if (row.team === "a") entry.a.push(nameOf(row.player_id));
-      else if (row.team === "b") entry.b.push(nameOf(row.player_id));
-      teamNames.set(row.match_id, entry);
+      const entry = teamPlayers.get(row.match_id) ?? { a: [], b: [] };
+      if (row.team === "a") entry.a.push(row.player_id);
+      else if (row.team === "b") entry.b.push(row.player_id);
+      teamPlayers.set(row.match_id, entry);
     }
 
     const matches: NightRecapMatch[] = matchRows.map((row) => {
-      const teams = teamNames.get(row.id) ?? { a: [], b: [] };
+      const teams = teamPlayers.get(row.id) ?? { a: [], b: [] };
+      const teamNames = (ids: string[]) =>
+        [...new Set(ids)].map(nameOf).sort((a, b) => a.localeCompare(b));
       return {
         id: row.id,
         status: row.status,
         teamAScore: row.team_a_score,
         teamBScore: row.team_b_score,
-        teamANames: [...new Set(teams.a)].sort((a, b) => a.localeCompare(b)),
-        teamBNames: [...new Set(teams.b)].sort((a, b) => a.localeCompare(b)),
+        teamANames: teamNames(teams.a),
+        teamBNames: teamNames(teams.b),
       };
     });
 

@@ -182,6 +182,34 @@ describe("loadNightRecap — happy path", () => {
     expect(await loadNightRecap(SESSION_ID, "chillax")).not.toBeNull();
   });
 
+  it("keeps two distinct teammates who share a display name (and dedupes by player id)", async () => {
+    stubService(
+      happyResponses({
+        match_players: {
+          data: [
+            ...MATCH_PLAYERS,
+            // Duplicate roster row for the same player id: still one slot.
+            { match_id: M1, player_id: P1, team: "a" },
+          ],
+          error: null,
+        },
+        profiles: {
+          data: [
+            { id: P1, display_name: "Ben" },
+            { id: P2, display_name: "Ben" },
+            { id: P3, display_name: "Cid" },
+            { id: P4, display_name: "Dee" },
+          ],
+          error: null,
+        },
+      })
+    );
+
+    const data = await loadNightRecap(SESSION_ID, "chillax");
+    expect(data!.recap.widestWin?.winnerNames).toEqual(["Ben", "Ben"]);
+    expect(data!.recap.widestWin?.loserNames).toEqual(["Cid", "Dee"]);
+  });
+
   it("an empty night returns an empty recap, not null, and skips match/player reads", async () => {
     const stub = stubService(
       happyResponses({
