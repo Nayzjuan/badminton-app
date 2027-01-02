@@ -1039,6 +1039,14 @@ Post-session awards summary — the "Spotify Wrapped" for a badminton night.
 
 **Computation**: `compute_session_wrapped(p_session_id)` RPC runs server-side, computing all stats and upsert-ing `session_wrapped_stats` rows for every player in the session. Triggered when the organizer closes the session.
 
+#### Session share card (F-10a)
+
+**Files:** `src/lib/session-wrapped-share-card.ts`, `src/components/wrapped/share-canvas.ts`, `src/components/wrapped/session-wrapped-share.ts`, `src/components/wrapped/wrapped-shell.tsx`, `src/app/actions/wrapped.ts`
+
+The Wrapped footer offers one primary **Share** (native file share when `navigator.canShare` allows it, otherwise a download), with **Save image** and **Copy link** as secondary. A 0-game player gets no image option: only Copy link and Back to Lobby render. A cancelled share is silent; a failed non-cancel share falls back to download; a failed card build shows an inline alert. Copy link uses `sessionWrappedSharePath`: the club route under a club slug, `/wrapped/[sessionId]/[playerId]` on the root route, never `window.location.href`, so `?recap=1` never leaks.
+
+`buildSessionShareCardModel` is pure: the record as W–L, games, rounded win %, rank (or —), signed point difference, at most three awards rarest-first with rendered subtitle, session name and date (Asia/Manila, from the session's `created_at`), and club name. `drawSessionShareCard` renders the 1080×1350 scoreboard card: the W–L record dominates the upper half, four stat columns sit on one rule, the awards are a numbered typeset list, and the club name signs off. `getWrappedData` also returns `sessionName`, `sessionDate` and `clubName`; both Wrapped pages thread them into `WrappedShell`. Tests: `tests/unit/session-wrapped-share-card.test.ts`, `tests/unit/session-share-canvas.test.ts`, `tests/unit/wrapped-shell-share.test.tsx`, plus `tests/unit/wrapped-actions.test.ts` and `tests/unit/club-paths.test.ts`.
+
 **Intro Overlay** (`wrapped-intro.tsx` / `SessionWrappedIntro` component):
 
 - Full-screen dark navy takeover (`#0E1C3A` background) with staged CSS animation sequence:

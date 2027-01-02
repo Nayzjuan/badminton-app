@@ -40,6 +40,21 @@ export function clubWrapped(slug: string, sessionId: string, playerId: string): 
   return `/c/${slug}/wrapped/${sessionId}/${playerId}`;
 }
 
+/**
+ * Canonical share link for Session Wrapped. On a club route it is the club
+ * path; on the public root route it is /wrapped/... . Never built from
+ * window.location, so a `?recap=1` visit cannot leak into a shared link.
+ */
+export function sessionWrappedSharePath(
+  clubSlug: string | null,
+  sessionId: string,
+  playerId: string
+): string {
+  return clubSlug
+    ? clubWrapped(clubSlug, sessionId, playerId)
+    : `/wrapped/${sessionId}/${playerId}`;
+}
+
 /** Year Wrapped self launch/replay — /c/[slug]/wrapped/year/[year] */
 export function clubYearWrapped(slug: string, year: number | string): string {
   return `/c/${slug}/wrapped/year/${year}`;

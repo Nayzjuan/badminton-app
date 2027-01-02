@@ -41,6 +41,9 @@ export default async function WrappedPage({ params, searchParams }: WrappedPageP
       playerId={playerId}
       matchHistory={data.matchHistory}
       introDismissed={data.introDismissed || recap === "1"}
+      sessionName={data.sessionName}
+      sessionDate={data.sessionDate}
+      clubName={data.clubName}
     />
   );
 }

@@ -11,14 +11,17 @@
 // data-fetching logic — just presentation.
 // ============================================================
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Share2 } from "lucide-react";
 import { WrappedIntro } from "@/components/wrapped/wrapped-intro";
 import { topAwardsByRarity } from "@/lib/wrapped-awards";
 import { dismissWrappedIntro } from "@/app/actions/wrapped";
 import { useClubSlug } from "@/hooks/use-club-slug";
-import { clubBase } from "@/lib/club-paths";
+import { clubBase, sessionWrappedSharePath } from "@/lib/club-paths";
+import { buildSessionShareCardModel } from "@/lib/session-wrapped-share-card";
+import { copyShareText } from "./share-canvas";
+import { downloadSessionShareCard, shareSessionShareCard } from "./session-wrapped-share";
 import { WrappedStatsCard } from "./wrapped-stats-card";
 import { WrappedAwardsFeed } from "./wrapped-awards-feed";
 import { WrappedMatchRecap } from "./wrapped-match-recap";
@@ -47,7 +50,27 @@ interface WrappedShellProps {
   matchHistory: MatchHistoryRow[];
   /** True when intro_dismissed_at is already set in DB — skip the overlay immediately. */
   introDismissed: boolean;
+  sessionName: string;
+  /** Session created_at (ISO) — the night's local Manila date on the card. */
+  sessionDate: string | null;
+  clubName: string | null;
 }
+
+const secondaryButtonStyle = {
+  flex: 1,
+  minHeight: 44,
+  padding: "0.75rem",
+  borderRadius: "0.875rem",
+  border: "1px solid rgba(255,255,255,0.12)",
+  background: "rgba(255,255,255,0.05)",
+  color: "rgba(255,255,255,0.78)",
+  fontSize: "0.8125rem",
+  fontWeight: 700,
+  cursor: "pointer",
+} as const;
+
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400";
 
 // ── Component ──────────────────────────────────────────────────
 
@@ -57,6 +80,9 @@ export function WrappedShell({
   playerId,
   matchHistory,
   introDismissed,
+  sessionName,
+  sessionDate,
+  clubName,
 }: WrappedShellProps) {
   // If the player already dismissed the intro (DB flag set), skip it immediately.
   // This prevents the overlay from reappearing on every page load / device.
@@ -64,11 +90,90 @@ export function WrappedShell({
   // Guard against double-click: set true before the async action, reset on error.
   const [isDismissing, setIsDismissing] = useState(false);
   const [dismissError, setDismissError] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareMessage, setShareMessage] = useState<{
+    kind: "status" | "error";
+    text: string;
+  } | null>(null);
   const router = useRouter();
   // Resolves to the club slug when rendered under /c/[clubSlug]/wrapped/... and
   // null on the root /wrapped/... route — same pathname-derived pattern as
   // PwaNavBar's "go home" button, no prop threading needed.
   const clubSlug = useClubSlug();
+
+  const shareModel = useMemo(
+    () =>
+      buildSessionShareCardModel({
+        playerName: stats.playerName,
+        sessionName,
+        sessionDate,
+        clubName,
+        games: stats.games,
+        wins: stats.wins,
+        losses: stats.losses,
+        pointDiff: stats.pointDiff,
+        winPct: stats.winPct,
+        sessionRank: stats.sessionRank,
+        earnedAwards: stats.earnedAwards,
+        awardData: stats.awardData,
+      }),
+    [stats, sessionName, sessionDate, clubName]
+  );
+
+  // Built from the canonical path, never window.location.href: a visit with
+  // ?recap=1 must share the clean link, and the query never leaks.
+  const shareUrl = useCallback(
+    () => `${window.location.origin}${sessionWrappedSharePath(clubSlug, sessionId, playerId)}`,
+    [clubSlug, sessionId, playerId]
+  );
+
+  const handleShare = useCallback(async () => {
+    if (shareBusy || !shareModel.hasGames) return;
+    setShareBusy(true);
+    setShareMessage(null);
+    try {
+      const outcome = await shareSessionShareCard(shareModel, { url: shareUrl() });
+      if (outcome === "downloaded") {
+        setShareMessage({ kind: "status", text: "Image saved." });
+      } else if (outcome === "error") {
+        setShareMessage({ kind: "error", text: "Couldn't build the card. Try again." });
+      }
+      // "shared" is shown by the OS share sheet; "cancelled" is silent.
+    } catch (err) {
+      console.error("[WrappedShell] shareSessionShareCard threw:", err);
+      setShareMessage({ kind: "error", text: "Couldn't build the card. Try again." });
+    } finally {
+      setShareBusy(false);
+    }
+  }, [shareBusy, shareModel, shareUrl]);
+
+  const handleSaveImage = useCallback(async () => {
+    if (shareBusy || !shareModel.hasGames) return;
+    setShareBusy(true);
+    setShareMessage(null);
+    try {
+      const outcome = await downloadSessionShareCard(shareModel);
+      if (outcome === "downloaded") {
+        setShareMessage({ kind: "status", text: "Image saved." });
+      } else {
+        setShareMessage({ kind: "error", text: "Couldn't build the card. Try again." });
+      }
+    } catch (err) {
+      console.error("[WrappedShell] downloadSessionShareCard threw:", err);
+      setShareMessage({ kind: "error", text: "Couldn't build the card. Try again." });
+    } finally {
+      setShareBusy(false);
+    }
+  }, [shareBusy, shareModel]);
+
+  const handleCopyLink = useCallback(async () => {
+    const ok = await copyShareText(shareUrl());
+    setShareMessage(
+      ok
+        ? { kind: "status", text: "Link copied." }
+        : { kind: "error", text: "Couldn't copy the link." }
+    );
+  }, [shareUrl]);
 
   // Top 6 by rarity — keeps the feed scannable on phone screens and
   // guarantees the most prestigious tier (legendary/rare) appears first
@@ -222,63 +327,104 @@ export function WrappedShell({
               {dismissError}
             </p>
           )}
+          {shareMessage && (
+            <p
+              role={shareMessage.kind === "error" ? "alert" : "status"}
+              aria-live={shareMessage.kind === "error" ? undefined : "polite"}
+              style={{
+                padding: "0 1.25rem",
+                margin: 0,
+                color: shareMessage.kind === "error" ? "#FCA5A5" : "rgba(255,255,255,0.68)",
+                fontSize: "0.8rem",
+                textAlign: "center",
+              }}
+            >
+              {shareMessage.text}
+            </p>
+          )}
           <div
             style={{
               padding: "1rem 1.25rem",
+              width: "100%",
+              maxWidth: "640px",
+              margin: "0 auto",
               display: "flex",
+              flexDirection: "column",
               gap: "0.75rem",
               animation: "wi-up 400ms cubic-bezier(0.22,1,0.36,1) 300ms both",
             }}
           >
-            <button
-              onClick={() => {
-                // Share API — copy URL to clipboard as fallback
-                const url = window.location.href;
-                if (navigator.share) {
-                  navigator
-                    .share({
-                      title: `${stats.playerName}'s Session Wrapped`,
-                      text: `I played ${stats.games} games and won ${stats.wins} tonight 🏸`,
-                      url,
-                    })
-                    .catch(() => {});
-                } else {
-                  navigator.clipboard.writeText(url).catch(() => {});
-                }
-              }}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "0.5rem",
-                padding: "0.875rem",
-                borderRadius: "0.875rem",
-                border: "1px solid rgba(255,255,255,0.12)",
-                background: "rgba(255,255,255,0.05)",
-                color: "rgba(255,255,255,0.7)",
-                fontSize: "0.875rem",
-                fontWeight: "700",
-                cursor: "pointer",
-              }}
-            >
-              <Share2 size={16} />
-              Share
-            </button>
+            {shareModel.hasGames && (
+              <button
+                type="button"
+                onClick={handleShare}
+                aria-disabled={shareBusy}
+                aria-busy={shareBusy}
+                className={focusRing}
+                style={{
+                  width: "100%",
+                  minHeight: 48,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.5rem",
+                  padding: "0.875rem",
+                  borderRadius: "0.875rem",
+                  background: shareBusy ? "rgba(245,158,11,0.55)" : "#F59E0B",
+                  color: "#060D1B",
+                  fontSize: "0.875rem",
+                  fontWeight: 900,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  border: "none",
+                  cursor: shareBusy ? "default" : "pointer",
+                }}
+              >
+                <Share2 size={16} aria-hidden="true" />
+                {shareBusy ? "Preparing…" : "Share"}
+              </button>
+            )}
+
+            <div style={{ display: "flex", gap: "0.75rem" }}>
+              {shareModel.hasGames && (
+                <button
+                  type="button"
+                  onClick={handleSaveImage}
+                  aria-disabled={shareBusy}
+                  className={focusRing}
+                  style={{
+                    ...secondaryButtonStyle,
+                    opacity: shareBusy ? 0.55 : 1,
+                    cursor: shareBusy ? "default" : "pointer",
+                  }}
+                >
+                  Save image
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className={focusRing}
+                style={secondaryButtonStyle}
+              >
+                Copy link
+              </button>
+            </div>
 
             <button
               onClick={handleDone}
+              className={focusRing}
               style={{
-                flex: 2,
+                width: "100%",
+                minHeight: 44,
                 padding: "0.875rem",
                 borderRadius: "0.875rem",
-                background: "#F59E0B",
-                color: "#060D1B",
+                border: "1px solid rgba(255,255,255,0.16)",
+                background: "rgba(255,255,255,0.04)",
+                color: "rgba(255,255,255,0.82)",
                 fontSize: "0.875rem",
-                fontWeight: "900",
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-                border: "none",
+                fontWeight: 800,
+                letterSpacing: "0.04em",
                 cursor: "pointer",
               }}
             >

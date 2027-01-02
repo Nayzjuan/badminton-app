@@ -92,6 +92,10 @@ export interface WrappedData {
    *  resolved. Used by the club-namespaced page's session↔club cross-check
    *  (mirrors the TV board's `session.club_id !== club.id` 404 guard). */
   sessionClubId: string | null;
+  sessionName: string;
+  /** Session created_at — the night's date, formatted in Manila by the card model. */
+  sessionDate: string | null;
+  clubName: string | null;
   profile: { display_name: string } | null;
   stats: WrappedStats;
   matchHistory: MatchHistory[];
@@ -123,6 +127,9 @@ export async function getWrappedData(sessionId: string, playerId: string): Promi
   if (!isValidUUID(sessionId) || !isValidUUID(playerId)) {
     return {
       sessionClubId: null,
+      sessionName: "",
+      sessionDate: null,
+      clubName: null,
       profile: null,
       stats: EMPTY_STATS,
       matchHistory: [],
@@ -134,7 +141,11 @@ export async function getWrappedData(sessionId: string, playerId: string): Promi
 
   const [{ data: session }, { data: statsRow }, { data: profile }, { data: matchHistory }] =
     await Promise.all([
-      service.from("sessions").select("club_id").eq("id", sessionId).maybeSingle(),
+      service
+        .from("sessions")
+        .select("club_id, name, created_at")
+        .eq("id", sessionId)
+        .maybeSingle(),
       service
         .from("session_wrapped_stats")
         .select("*")
@@ -151,15 +162,32 @@ export async function getWrappedData(sessionId: string, playerId: string): Promi
     ]);
 
   const sessionClubId = session?.club_id ?? null;
+  const sessionName = session?.name ?? "";
+  const sessionDate = session?.created_at ?? null;
 
   if (!profile) {
     return {
       sessionClubId,
+      sessionName,
+      sessionDate,
+      clubName: null,
       profile: null,
       stats: EMPTY_STATS,
       matchHistory: [],
       introDismissed: false,
     };
+  }
+
+  // The card signs off with the club name. Failure here is cosmetic only:
+  // the card falls back to its own sign-off.
+  let clubName: string | null = null;
+  if (sessionClubId) {
+    const { data: club } = await service
+      .from("clubs")
+      .select("name")
+      .eq("id", sessionClubId)
+      .maybeSingle();
+    clubName = club?.name ?? null;
   }
 
   const stats: WrappedStats = statsRow
@@ -180,6 +208,9 @@ export async function getWrappedData(sessionId: string, playerId: string): Promi
 
   return {
     sessionClubId,
+    sessionName,
+    sessionDate,
+    clubName,
     profile: { display_name: profile.display_name },
     stats,
     matchHistory: matchHistory ?? [],
