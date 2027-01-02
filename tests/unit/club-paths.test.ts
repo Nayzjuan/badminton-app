@@ -12,6 +12,7 @@ import {
   clubAdmin,
   clubTv,
   clubWrapped,
+  clubRecap,
   sessionWrappedSharePath,
   clubLeaderboard,
   clubJoin,
@@ -44,6 +45,10 @@ describe("club-paths", () => {
 
   it("CP-6: clubWrapped", () => {
     expect(clubWrapped("chillax", "sess-1", "player-9")).toBe("/c/chillax/wrapped/sess-1/player-9");
+  });
+
+  it("CP-6c: clubRecap is the public night recap path", () => {
+    expect(clubRecap("chillax", "sess-1")).toBe("/c/chillax/recap/sess-1");
   });
 
   it("CP-6b: sessionWrappedSharePath covers both route families with no query", () => {

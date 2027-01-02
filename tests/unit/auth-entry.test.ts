@@ -62,6 +62,9 @@ describe("auth entry helpers", () => {
     expect(isYearWrappedRefreshPath("/wrapped/year/2026")).toBe(false);
     expect(isYearWrappedRefreshPath("/c/chillax/wrapped/year/2026")).toBe(false);
     expect(isYearWrappedRefreshPath("/c/chillax/wrapped/session-1/player-1")).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/recap/session-1")).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/recap")).toBe(false);
+    expect(isYearWrappedRefreshPath("/c/chillax/recap-notes")).toBe(true);
     expect(isYearWrappedRefreshPath("/offline")).toBe(false);
     expect(isYearWrappedRefreshPath("/")).toBe(false);
     expect(isYearWrappedRefreshPath("/?next=%2Fplay")).toBe(false);

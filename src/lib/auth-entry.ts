@@ -68,6 +68,7 @@ export function isYearWrappedRefreshPath(path: string): boolean {
   if (pathname === "/clubs/new" || pathname.startsWith("/clubs/new/")) return false;
   if (pathname === "/wrapped" || pathname.startsWith("/wrapped/")) return false;
   if (/^\/c\/[^/]+\/wrapped(?:\/|$)/.test(pathname)) return false;
+  if (/^\/c\/[^/]+\/recap(?:\/|$)/.test(pathname)) return false;
   return true;
 }
 

@@ -61,6 +61,10 @@ export function PwaNavBar() {
   // variant at /c/[clubSlug]/wrapped/...
   if (pathname.includes("/wrapped/")) return null;
 
+  // Night Recap is a public printed-results sheet with its own chrome; the
+  // fixed URL bar would cover the footer/last rows. Hide it like Wrapped.
+  if (pathname.includes("/recap/")) return null;
+
   // Home would bounce straight back here on these routes:
   //   /          → /play → / (unauthenticated)
   //   /welcome   → /play → /welcome (no primary club)

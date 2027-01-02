@@ -14,7 +14,6 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 05 | F-13 | Night Recap | no | M | — |
 | 06 | F-07a | "I'm ready" | **yes** | M | — |
 | 07 | F-07b | Queue ETA, gated by a backtest | no | M | 06 |
 | 08 | F-16 | Live notices | **yes** | M | 07 |
@@ -140,26 +139,6 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 - **Accessibility:** WCAG AA contrast, visible focus, real buttons. Use `aria-live="polite"` for notices and pick results, never for the ETA.
 
 **Visual check per UI PR:** 360×640, 390×844 and desktop; light and dark where the surface supports both; reduced motion; a 24-character name; and an organizer board at 1280 px. Attach screenshots to the PR.
-
----
-
-## 5. PR-05: read-only features
-
-### PR-05 — F-13 Night Recap
-Branch `feat/night-recap`
-
-**Tasks**
-1. `src/lib/night-recap.ts`: pure. Players, matches, total points, widest win, plus `night-best` and up to three rare awards. Milestones come from stored `award_data`, not `club_milestones`.
-2. `src/lib/night-recap-data.ts`: `server-only` loader using the service client. It checks that the session belongs to the club and is closed.
-3. Route `src/app/c/[clubSlug]/recap/[sessionId]/page.tsx`, **outside** the `(app)` and `(full)` groups because those require membership. Include metadata and `robots: noindex`.
-4. Add `clubRecap(slug, sessionId)` to `club-paths.ts`. Hide `PwaNavBar` on `/recap/` and exclude it in `isYearWrappedRefreshPath`.
-5. `SessionRecap` header: "Share night recap" and "Preview".
-6. PNG card using PR-02's `share-canvas.ts`.
-7. Names link to that player's Wrapped; the footer links to the public session leaderboard.
-
-**Design:** a printed results sheet. Date and club as masthead, three totals in one line, then a ruled list of names and feats. No tile grid of big numbers. Organizer buttons use `cc-*` tokens.
-
-**Tests:** empty night, cancelled matches excluded, open session and wrong club return 404, hidden session still opens by link, logged-out access works, no `profiles` columns beyond the name, `closeSession` unchanged.
 
 ---
 
