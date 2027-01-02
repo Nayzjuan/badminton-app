@@ -71,6 +71,28 @@ describe("fitCanvasText — grapheme-safe fitting", () => {
     expect(graphemes(out).length * 10).toBeLessThanOrEqual(40);
   });
 
+  it("does not split a ZWJ family when Intl.Segmenter is unavailable", () => {
+    const Segmenter = Intl.Segmenter;
+    // Simulate an older webview without Intl.Segmenter.
+    delete (Intl as { Segmenter?: unknown }).Segmenter;
+    try {
+      const family = "👨‍👩‍👧‍👦";
+      const width = (value: string) =>
+        [...value].reduce((total, ch) => total + (ch === "\u200D" ? 0 : ch === "…" ? 10 : 20), 0);
+      const ctx = {
+        measureText: (value: string) => ({ width: width(value) }),
+      } as unknown as CanvasRenderingContext2D;
+
+      expect("Segmenter" in Intl).toBe(false);
+      // The family is one unit and alone exceeds the width: no dangling ZWJ.
+      expect(fitCanvasText(ctx, family, 70)).toBe("…");
+      expect(fitCanvasText(ctx, `${family}王小明`, 100)).toBe(`${family}…`);
+      expect(fitCanvasText(ctx, "Miggy", 100)).toBe("Miggy");
+    } finally {
+      (Intl as { Segmenter?: unknown }).Segmenter = Segmenter;
+    }
+  });
+
   it("leaves text that already fits untouched", () => {
     expect(fitCanvasText(fakeCtx(), "Miggy", 100)).toBe("Miggy");
   });
