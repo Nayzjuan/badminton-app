@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+vi.mock("@/components/wrapped/wrapped-compare", () => ({ WrappedCompare: () => null }));
 vi.mock("@/components/wrapped/wrapped-match-recap", () => ({
   WrappedMatchRecap: ({ matchHistory }: { matchHistory: unknown[] }) => (
     <div data-testid="match-recap">matches:{matchHistory.length}</div>
@@ -114,6 +115,8 @@ function renderStory(overrides: Partial<Parameters<typeof WrappedStory>[0]> = {}
     <WrappedStory
       stats={STATS}
       matchHistory={MATCHES}
+      sessionId="session-1"
+      playerId="player-1"
       sessionName="Friday Night"
       sessionDate="2027-01-02T12:00:00Z"
       clubName="Chillax"

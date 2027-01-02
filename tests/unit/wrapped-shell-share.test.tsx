@@ -32,6 +32,7 @@ vi.mock("@/app/actions/wrapped", () => ({ dismissWrappedIntro: dismiss }));
 vi.mock("@/components/wrapped/wrapped-intro", () => ({ WrappedIntro: () => null }));
 vi.mock("@/components/wrapped/wrapped-stats-card", () => ({ WrappedStatsCard: () => null }));
 vi.mock("@/components/wrapped/wrapped-awards-feed", () => ({ WrappedAwardsFeed: () => null }));
+vi.mock("@/components/wrapped/wrapped-compare", () => ({ WrappedCompare: () => null }));
 vi.mock("@/components/wrapped/wrapped-match-recap", () => ({ WrappedMatchRecap: () => null }));
 vi.mock("@/components/wrapped/session-wrapped-share", () => ({
   shareSessionShareCard: shareMock,

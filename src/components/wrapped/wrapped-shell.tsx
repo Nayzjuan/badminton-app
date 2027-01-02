@@ -298,6 +298,8 @@ export function WrappedShell({
           <WrappedStory
             stats={stats}
             matchHistory={matchHistory}
+            sessionId={sessionId}
+            playerId={playerId}
             sessionName={sessionName}
             sessionDate={sessionDate}
             clubName={clubName}
