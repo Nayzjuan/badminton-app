@@ -83,64 +83,13 @@ export function fitCanvasText(
     return fitShareCardText(measure, text, maxWidth);
   }
 
-  // Intl.Segmenter is absent in some older webviews. fitShareCardText's own
-  // fallback splits by code point, which can cut a ZWJ family emoji or a flag
-  // mid-sequence. Keep this wrapper's grapheme promise in that environment
-  // with a small cluster-aware fallback; Year Wrapped's module is untouched.
+  // Intl.Segmenter is absent in some older webviews, and guessing a boundary
+  // by code point can cut a ZWJ family, a tag flag, Indic/Thai marks or Hangul
+  // jamo mid-cluster. Do not guess: show the text whole when it fits, and only
+  // the ellipsis when it does not. That is the one fallback that can never
+  // split a grapheme. The full fitter above is still the normal path.
   if (measure(text) <= maxWidth) return text;
-  const units = fallbackGraphemeUnits(text);
-  while (units.length > 0 && measure(`${units.join("")}…`) > maxWidth) {
-    units.pop();
-  }
-  return units.length > 0 ? `${units.join("")}…` : "…";
-}
-
-function fallbackGraphemeUnits(text: string): string[] {
-  const units: string[] = [];
-  let joinNext = false;
-  let regionalOpen = false;
-
-  const isRegional = (cp: number) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
-  const isTone = (cp: number) => cp >= 0x1f3fb && cp <= 0x1f3ff;
-  const isCombining = (cp: number) =>
-    (cp >= 0x0300 && cp <= 0x036f) ||
-    (cp >= 0x1ab0 && cp <= 0x1aff) ||
-    (cp >= 0x1dc0 && cp <= 0x1dff) ||
-    (cp >= 0x20d0 && cp <= 0x20ff) ||
-    (cp >= 0xfe20 && cp <= 0xfe2f) ||
-    cp === 0x20e3;
-
-  for (const ch of text) {
-    const cp = ch.codePointAt(0) ?? 0;
-    const attach =
-      joinNext ||
-      cp === 0x200d ||
-      cp === 0xfe0f ||
-      cp === 0x20e3 ||
-      isTone(cp) ||
-      isCombining(cp) ||
-      (isRegional(cp) && regionalOpen);
-
-    if (attach && units.length > 0) {
-      units[units.length - 1] += ch;
-    } else {
-      units.push(ch);
-    }
-
-    if (cp === 0x200d) {
-      joinNext = true;
-    } else if (cp !== 0xfe0f && !isTone(cp) && !isCombining(cp) && cp !== 0x20e3) {
-      joinNext = false;
-    }
-
-    if (isRegional(cp)) {
-      regionalOpen = !regionalOpen;
-    } else {
-      regionalOpen = false;
-    }
-  }
-
-  return units;
+  return "…";
 }
 
 export function roundedRectPath(

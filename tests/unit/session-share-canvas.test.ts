@@ -71,7 +71,7 @@ describe("fitCanvasText — grapheme-safe fitting", () => {
     expect(graphemes(out).length * 10).toBeLessThanOrEqual(40);
   });
 
-  it("does not split a ZWJ family when Intl.Segmenter is unavailable", () => {
+  it("never splits a cluster when Intl.Segmenter is unavailable", () => {
     const Segmenter = Intl.Segmenter;
     // Simulate an older webview without Intl.Segmenter.
     delete (Intl as { Segmenter?: unknown }).Segmenter;
@@ -84,9 +84,15 @@ describe("fitCanvasText — grapheme-safe fitting", () => {
       } as unknown as CanvasRenderingContext2D;
 
       expect("Segmenter" in Intl).toBe(false);
-      // The family is one unit and alone exceeds the width: no dangling ZWJ.
+      // Whole text when it fits; otherwise only the ellipsis. No guessing a
+      // boundary by code point, so no dangling ZWJ / tag / combining mark.
+      expect(fitCanvasText(ctx, family, 80)).toBe(family);
       expect(fitCanvasText(ctx, family, 70)).toBe("…");
-      expect(fitCanvasText(ctx, `${family}王小明`, 100)).toBe(`${family}…`);
+      expect(fitCanvasText(ctx, `${family}王小明`, 100)).toBe("…");
+      const england = "🏴󠁧󠁢󠁥󠁮󠁧󠁿"; // tag sequence, 7 code points
+      expect(fitCanvasText(ctx, `${england}X`, 20)).toBe("…");
+      expect(fitCanvasText(ctx, "हिंदी", 20)).toBe("…"); // Devanagari marks
+      expect(fitCanvasText(ctx, "か\u3099", 20)).toBe("…"); // combining dakuten
       expect(fitCanvasText(ctx, "Miggy", 100)).toBe("Miggy");
     } finally {
       (Intl as { Segmenter?: unknown }).Segmenter = Segmenter;
