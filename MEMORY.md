@@ -17,11 +17,17 @@
 
 ---
 
+## 2027-01-02 — Interactive features: planned, not started
+
+- Plan: `docs/plans/INTERACTIVE_FEATURES_IMPLEMENTATION.md` (PR-00 to PR-15). It overrides the brief beside it. Both are UNCOMMITTED until PR-00.
+- Career page (PR-12b): club players only. It cannot open to other players until the leaked `service_role` key below is revoked.
+- 🔴 OPEN, live today: `ensureClubMembershipById` reactivates a removed member with their OLD role, so a removed admin who opens a join link is an admin again. Fix is PR-12a; it can ship any time after PR-00.
+
 ## 2027-01-02 — Court release retry; sim report corrections
 
-- End/cancel free a court through `release_court_if_idle`. `start_match_on_court` locks the court and refuses an occupied one. Migration `20270102010000_court_release_occupancy` is UNAPPLIED in prod. Tests: `court-release-retry.test.ts`.
+- End/cancel free a court through `release_court_if_idle`. `start_match_on_court` locks the court and refuses an occupied one. Prod stamp `20270101185119` (`court_release_occupancy`). Tests: `court-release-retry.test.ts`.
 - Sim harness fails a stuck court and a court idle ≥30 min while another court starts. Seed-1205 idle cause not proven.
-- Total cap stays OFF. Cap on vs off is within run-to-run noise. No session since the rematch flag was enabled (last 2026-12-19).
+- Total cap stays OFF. Cap on vs off is within run-to-run noise. First session since the rematch flag was enabled ran 2027-01-02 (58 completed matches); its rematch behaviour has not been analysed.
 
 ## 2027-01-01 — QA: auth/login review
 
@@ -29,11 +35,6 @@
 - Auth login/OAuth files pinned to the unit coverage ratchet (auth.ts 94% lines); continue-google/reconnect tests added.
 - `reconnectPlayer` fails closed on `getUserById` error (never strips Google link; RP-7).
 - Open: R-2a probe-timeout fallback (OBC-10d); scenario-c toast flake.
-
-## 2027-01-01 — JVL identity merge
-
-- Production: `JV Laguer` play history merged into `JVL` via `merge_guest_play_into_profile`. JVL 2026 Wrapped is now 181 games; July 33, August 34; April and June still 0. Details: `docs/incidents/2027-01-01-jvl-laguer-merge.md`.
-- JVL's 2026 Wrapped launch record was cleared so his next signed-in full-page refresh opens the updated 181-game recap. The leftover Laguer Google auth user was deleted so that Google account can be linked again. JVL is still the anonymous PIN account.
 
 ## 2026-12-31 — Year Wrapped
 
@@ -101,9 +102,8 @@ from serving the key but does not remove it from history, and does not revoke it
 Narrative for each is in `docs/archive/MEMORY_HISTORY.md` (grep the phrase). These are here because
 they bind the *next* change, not because they record a past one.
 
-- **Nothing on GitHub gates a merge here, and nothing can.** Private repo on a free plan; branch
-  protection and rulesets both answer `403 "Upgrade to GitHub Pro or make this repository public"`.
-  `.husky/pre-push` (tsc + lint + unit, in CI's order) is the only gate — and 🪤 **a local hook is
+- **Nothing on GitHub gates a merge here.** The repo is public, and on 2027-01-02 `main` had no branch
+  protection and no rulesets configured. `.husky/pre-push` (tsc + lint + unit, in CI's order) is the only gate — and 🪤 **a local hook is
   not a merge gate**: `--no-verify` skips it and it binds one machine.
 - **`ALTER DEFAULT PRIVILEGES` differs between prod and local.** `FOR ROLE postgres IN SCHEMA public`
   is `arwdDxtm` on prod, `Dxtm` locally, so a `CREATE TABLE` carrying no explicit grants ships **two
@@ -152,7 +152,7 @@ Resolve a suspected gap file by file, never by count — and check that doc befo
 
 | Applied | Stamp |
 |---|---|
-| `20270102010000_court_release_occupancy` | **UNAPPLIED** — lock the court in release and start; refuse a second live match |
+| `20270102010000_court_release_occupancy` | `20270101185119` (`court_release_occupancy`) |
 | `20270102000000_court_status_version` | `20270101171632` (`court_status_version`) |
 | `20261231000005_annual_leaderboard` | `20261231100921` (`annual_leaderboard`) |
 | `20261229000000_lookup_active_session_reject_ended` | `20261229062220` |
@@ -219,57 +219,8 @@ matches. Both lines are now written the way prod stores them; the body is byte-i
 **6412 bytes, md5 `2cdfc65fd399c295f26425b388aa0bb8`**, verified against `btrim(prosrc, E'\n')`.
 Keep in-body comments ASCII.
 
-| File | What it does | Risk if left unapplied | Risk of applying |
-|---|---|---|---|
-| ~~`supabase/migrations/20260810000000_declare_compute_session_wrapped.sql`~~ | Declares `compute_session_wrapped` exactly as prod defines it (verbatim `pg_get_functiondef` capture, md5 `ec5c724c4fd8705449d0fd014d57b82d`) | ✅ **APPLIED 2026-08-10**, stamp `20260810151122` | Was a **proven** strict no-op: an md5 convergence guard was embedded in the applied file, and the post-apply md5 is still `ec5c724c…` — byte-identical body, ACL untouched |
-| ~~`supabase/migrations/20260810000001_extend_draft_firewall_to_match_players.sql`~~ | Folds the draft-firewall CASE into `has_match_access`, closing audit finding **#11** | ✅ **APPLIED 2026-08-10**, stamp `20260810151355` — **#11 is CLOSED** | Applied after the code deploy reached READY. 4-check `DO $$` block passed; both dependent policies provably untouched. Verified functionally through real `authenticated`/`anon` roles. Zero existing rows lost visibility (every prod match is `completed`/`cancelled`). Revert **only** via `supabase/rollbacks/20260810000001_rollback_has_match_access.sql` — never `DROP FUNCTION` |
-| ~~`supabase/migrations/20260811000000_one_time_milestone_awards.sql`~~ | Makes the six all-time-threshold awards one-time per player via a `_prior_awards` ledger; also stops a recompute from deleting the club's `first_to_100` holder (APP_MANIFEST §3.7.1) | ✅ **APPLIED 2026-08-11**, stamp `20260810173410` | Applied via `--apply-sql` (below). Post-apply verified: live `md5(prosrc)` = `e3689008fe20a015421a0c69afc49375` = the repo file's body byte-for-byte, 49438 B, 7 gates present, advisory lock present, ACL still exactly `postgres=X*/postgres,service_role=X/postgres`, `SECURITY DEFINER` + `search_path` intact |
-| ~~`supabase/migrations/20260811000001_repair_duplicate_milestone_awards.sql`~~ | Strips the 188 historical duplicate grants the RPC fix cannot reach | ✅ **APPLIED 2026-08-11**, stamp `20260810173605` | Rewrote **128 real, player-visible wraps**. Outcome matched the dry-run exactly: 252 grants → **64**, 188 revoked, 48 dup groups → **0**, **0 wraps emptied**, 0 orphaned `award_data` keys across all 638 wraps. Every slug now has `grants == distinct players`. See the applied-form note below |
-| ~~`supabase/migrations/20260812000000_clear_on_deck_never_unseats_a_playing_body.sql`~~ | `CREATE OR REPLACE clear_on_deck_match_atomic` — narrows its `match_players` delete so it can only touch bodies whose match is still on deck. Without it the P5 hold-age cancel unseats a body that is **mid-game** on another court | ✅ **APPLIED 2026-08-12**, stamp `20260812092029` | This one is a **hard prerequisite for P5, not an optional companion**: unapplied, cross-court produces **zero** matches, i.e. it re-ships the feature dead. Injection-verified after apply (Suite J). Function-body-only change; no table, column, policy or grant touched |
-
-**Order:** ~~`20260810000000` first (it is inert), then `20260810000001`,~~ **← both done 2026-08-10** —
-~~then `20260811000000`, then `20260811000001`.~~ **← both done 2026-08-11, in that order.** The last
-two were **strictly ordered** for a reason worth keeping: the repair leaves the DB in a state the new
-RPC agrees with on every subsequent recompute, but running the repair while the OLD function is still
-installed means the next session close re-adds duplicates for everyone who plays.
-
-### 🔧 How the two `20260811*` were actually applied — read before re-running either
-
-There is no `psql`, no Supabase CLI and no DB URL on this host; the **only** channel is the Supabase
-MCP. That forced two deliberate deviations from the repo files. Both are safe, but they are not
-what the files say:
-
-1. **`20260811000000` was applied by server-side reconstruction, not by shipping the body.**
-   `python3 scripts/gen-one-time-milestone-awards-migration.py --apply-sql <path>` emits the
-   mutating twin of `--verify-sql`: it reads prod's own `pg_proc.prosrc`, replays the 10 anchored
-   `replace()` calls **on the server**, asserts each anchor matched exactly once, asserts the rebuilt
-   `md5` equals `e3689008fe20a015421a0c69afc49375`, and only then issues the `CREATE OR REPLACE`.
-   Any failed check raises *before* the DDL, so a bad run applies nothing. It short-circuits if the
-   body is already at the target md5, so it is idempotent. **Why:** the alternative was reproducing
-   49 KB of plpgsql character-perfect by hand, where a silent slip still compiles. This makes
-   byte-correctness a *proven precondition* instead of a hope.
-2. **`20260811000001` was applied as ONE `DO $repair$` block**, not as the file's
-   `begin;…commit;` + `_emptied_wraps` temp table. Same logic, same ordering, same fallback payload;
-   the temp table became a `uuid[]` local and the post-conditions moved *inside* the block so a bad
-   result rolls the whole repair back. **Why:** it makes atomicity independent of how the runner
-   batches statements, which the file's form does not guarantee through an MCP.
-
-⚠️ **The repo files are still the reviewed, human-readable artifacts and are what a `psql` apply
-should use.** The applied forms are equivalent, not identical — if you ever diff prod against the
-files, expect the function body to match exactly and the repair to have left no trace beyond its data.
-
-✅ **The `20260810000001` post-apply checks were run and passed.** Its 4-check `DO $$` block passed at
-apply time, and the helper was then verified *functionally* — not just structurally — inside a
-rolled-back transaction against prod, reading `match_players` back through real `authenticated` and
-`anon` roles with real JWT claims:
-
-| actor | pending+unpublished | pending+published | completed | in_progress | orphan `match_id` |
-|---|---|---|---|---|---|
-| plain member | **false** ← the only change | true | true | true | NULL → deny |
-| organizer | true | true | true | true | NULL → deny |
-| anon | false | false | false | false | NULL → deny |
-
-End-to-end `SELECT`: member 6 of 8 roster rows, organizer 8, anon 0. Rolled back clean.
+Apply notes for the 2026-08-10 to 08-12 migrations are in `docs/archive/MEMORY_HISTORY.md`
+(grep `20260811000001`). Read them before re-running either `20260811*` file.
 
 **The `use-player-match.ts` `queue_entries` subscription is now load-bearing — do not remove it.**
 Once the firewall hides a draft's `match_players` rows from the very player it reserves, the
