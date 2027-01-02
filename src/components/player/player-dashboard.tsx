@@ -11,7 +11,7 @@
 // when the player has an active match assignment.
 // ============================================================
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
   User,
@@ -26,6 +26,7 @@ import {
 import { LeaderboardPage } from "@/components/leaderboard/leaderboard-page";
 import { useQueue } from "@/hooks/use-queue";
 import { usePlayerMatch } from "@/hooks/use-player-match";
+import { useMatchup } from "@/hooks/use-matchup";
 import { useSessionData } from "@/hooks/use-session-data";
 import { useVisibilityRefresh } from "@/hooks/use-visibility-refresh";
 import { useOrganizerBroadcast } from "@/hooks/use-organizer-broadcast";
@@ -147,6 +148,28 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
     loading: matchLoading,
     refresh: refreshMatch,
   } = usePlayerMatch(session.id, profile.id);
+
+  // F-01: the three other people in the current match. Keyed by id, so
+  // two players with the same display name remain separate records.
+  const matchupRoster = useMemo(
+    () =>
+      currentMatch
+        ? [
+            ...currentMatch.teammates.map((person) => ({
+              id: person.id,
+              displayName: person.display_name,
+              role: "partner" as const,
+            })),
+            ...currentMatch.opponents.map((person) => ({
+              id: person.id,
+              displayName: person.display_name,
+              role: "opponent" as const,
+            })),
+          ]
+        : [],
+    [currentMatch]
+  );
+  const { story: matchupStory } = useMatchup(currentMatch?.match.id ?? null, matchupRoster);
 
   const {
     inProgressMatches,
@@ -455,6 +478,7 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
                           mySkillLevel: profile.skill_level,
                           teammates: currentMatch.teammates,
                           opponents: currentMatch.opponents,
+                          matchup: matchupStory,
                           isMixedLevel: currentMatch.match.is_mixed_level,
                           onDeckPosition: currentMatch.onDeckPosition,
                           totalOnDeck: currentMatch.totalOnDeck,
