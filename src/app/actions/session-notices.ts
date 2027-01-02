@@ -129,6 +129,13 @@ export async function sendSessionNotice(
     .select("id, body, created_at, expires_at")
     .single();
   if (insertError || !row) {
+    const message = insertError?.message ?? "";
+    if (message.includes("session_notice_cap")) {
+      return { success: false, error: "Three notices are already live. Remove one first." };
+    }
+    if (message.includes("session_notice_cooldown")) {
+      return { success: false, error: "Give it a few seconds before sending another notice." };
+    }
     return { success: false, error: "Couldn't send the notice. Try again." };
   }
 

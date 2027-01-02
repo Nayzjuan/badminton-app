@@ -139,6 +139,23 @@ describe("session_notices — real database", () => {
     expect(capped.error).toMatch(/three notices/i);
   });
 
+  it("serializes parallel sends so limiter races cannot add multiple notices", async () => {
+    const { organizer, session } = await makeOrgSession();
+    mockAuthAs(organizer.id);
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((i) => sendSessionNotice(session.id, `Parallel ${i}`, 15))
+    );
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+
+    const stored = await serviceClient()
+      .from("session_notices")
+      .select("id")
+      .eq("session_id", session.id);
+    expect(stored.error).toBeNull();
+    expect(stored.data).toHaveLength(1);
+  });
+
   it("removal is session-bound; expiry, removal and close each hide a notice", async () => {
     const { organizer, session } = await makeOrgSession();
     const second = await makeSession({ faker, organizer: organizer.id });
@@ -237,5 +254,13 @@ describe("session_notices — real database", () => {
        where schemaname = 'public' and tablename = 'session_notices'`
     );
     expect(publication.rows[0].n).toBe(0);
+
+    const trigger = await queryCommitted(
+      `select p.proname from pg_trigger t
+       join pg_proc p on p.oid = t.tgfoid
+       where t.tgname = 'trg_guard_session_notice_limits'
+         and t.tgrelid = 'public.session_notices'::regclass`
+    );
+    expect(trigger.rows[0]?.proname).toBe("guard_session_notice_limits");
   });
 });

@@ -194,8 +194,17 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
   // Show a toast when the organizer clears an on-deck match or cancels
   // a match that this player is part of. Prevents silent state changes
   // from looking like app glitches.
-  const { notices: sessionNotices, receive: receiveSessionNotice } = useSessionNotices(session.id);
-  useOrganizerBroadcast(session.id, profile.id, { onSessionNotice: receiveSessionNotice });
+  const {
+    notices: sessionNotices,
+    receive: receiveSessionNotice,
+    refresh: refreshSessionNotices,
+  } = useSessionNotices(session.id);
+  useOrganizerBroadcast(session.id, profile.id, {
+    onSessionNotice: receiveSessionNotice,
+    onRealtimeStatus: (connected) => {
+      if (connected) void refreshSessionNotices();
+    },
+  });
 
   // Fire audio + push notifications when the player transitions to
   // on_deck (warning chime) or gets a court assigned (court call arpeggio).
@@ -429,7 +438,7 @@ export function PlayerDashboard({ profile, session, hasGoogleLinked }: PlayerDas
             </div>
           </div>
 
-          {latestSessionNotice && !hasActiveMatch && (
+          {latestSessionNotice && (
             <SessionNoticeBanner notice={latestSessionNotice} onDismiss={dismissSessionNotice} />
           )}
 

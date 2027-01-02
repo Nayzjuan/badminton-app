@@ -41,7 +41,10 @@ const TOAST_MESSAGES: Record<OrganizerInterventionPayload["type"], string> = {
 export function useOrganizerBroadcast(
   sessionId: string,
   playerId: string,
-  options?: { onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void }
+  options?: {
+    onSessionNotice?: (payload: SessionNoticeBroadcastPayload) => void;
+    onRealtimeStatus?: (connected: boolean) => void;
+  }
 ): void {
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
 
@@ -59,6 +62,10 @@ export function useOrganizerBroadcast(
   const onSessionNoticeRef = useRef(options?.onSessionNotice);
   useEffect(() => {
     onSessionNoticeRef.current = options?.onSessionNotice;
+  });
+  const onRealtimeStatusRef = useRef(options?.onRealtimeStatus);
+  useEffect(() => {
+    onRealtimeStatusRef.current = options?.onRealtimeStatus;
   });
 
   // Callbacks are re-created whenever the watcher's identity changes; hold them
@@ -104,8 +111,9 @@ export function useOrganizerBroadcast(
       onSessionNotice: (payload) => {
         onSessionNoticeRef.current?.(payload);
       },
-      onStatus: () => {
+      onStatus: (_channelId, connected) => {
         handleChannelStatusRef.current();
+        onRealtimeStatusRef.current?.(connected);
       },
     });
 

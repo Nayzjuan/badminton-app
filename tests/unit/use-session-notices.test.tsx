@@ -39,7 +39,7 @@ describe("useSessionNotices", () => {
     expect(result.current.notices.map((n) => n.id)).toEqual(["newer", "older"]);
   });
 
-  it("keeps a broadcast received before load and does not duplicate it", async () => {
+  it("keeps a sent broadcast received while a load is in flight", async () => {
     let resolveLoad!: (value: unknown) => void;
     mocks.getActive.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -52,13 +52,32 @@ describe("useSessionNotices", () => {
     act(() => result.current.receive({ action: "sent", notice: sent }));
     expect(result.current.notices.map((n) => n.id)).toEqual(["sent"]);
 
-    const older = notice("older", 10_000);
     await act(async () => {
-      resolveLoad({ success: true, notices: [sent, older] });
+      resolveLoad({ success: true, notices: [] });
       await Promise.resolve();
     });
-    await waitFor(() => expect(result.current.notices).toHaveLength(2));
-    expect(result.current.notices.map((n) => n.id)).toEqual(["sent", "older"]);
+    await waitFor(() => expect(result.current.notices.map((n) => n.id)).toEqual(["sent"]));
+  });
+
+  it("does not resurrect a removed notice when a stale load resolves", async () => {
+    let resolveLoad!: (value: unknown) => void;
+    mocks.getActive.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveLoad = resolve;
+      })
+    );
+
+    const { result } = renderHook(() => useSessionNotices("sess-1"));
+    const one = notice("one");
+    act(() => result.current.receive({ action: "sent", notice: one }));
+    act(() => result.current.receive({ action: "removed", id: "one" }));
+    expect(result.current.notices).toEqual([]);
+
+    await act(async () => {
+      resolveLoad({ success: true, notices: [one] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.notices).toEqual([]));
   });
 
   it("removes a notice from a removal broadcast", async () => {

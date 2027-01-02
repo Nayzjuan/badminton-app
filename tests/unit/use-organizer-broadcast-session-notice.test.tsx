@@ -15,6 +15,7 @@ type NoticePayload =
 
 type CapturedHandlers = {
   onSessionNotice?: (payload: NoticePayload) => void;
+  onStatus?: (channelId: string, connected: boolean) => void;
 };
 
 const captured = vi.hoisted(() => ({ handlers: null as CapturedHandlers | null }));
@@ -23,7 +24,11 @@ vi.mock("@/lib/realtime", () => ({
   subscribeToOrganizerBroadcast: (
     _client: unknown,
     _sessionId: string,
-    handlers: { onIntervention: () => void; onSessionNotice?: (payload: NoticePayload) => void }
+    handlers: {
+      onIntervention: () => void;
+      onSessionNotice?: (payload: NoticePayload) => void;
+      onStatus?: (channelId: string, connected: boolean) => void;
+    }
   ) => {
     captured.handlers = handlers;
     return () => {
@@ -75,5 +80,26 @@ describe("useOrganizerBroadcast — session notices", () => {
     });
     expect(second).toHaveBeenCalledWith(sent);
     expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards channel status through the latest callback without re-registering", () => {
+    const firstStatus = vi.fn();
+    const secondStatus = vi.fn();
+    const { rerender } = renderHook(
+      ({ callback }) => useOrganizerBroadcast("sess-1", "player-1", { onRealtimeStatus: callback }),
+      { initialProps: { callback: firstStatus } }
+    );
+
+    act(() => {
+      captured.handlers?.onStatus?.("session-events:sess-1", false);
+    });
+    expect(firstStatus).toHaveBeenLastCalledWith(false);
+
+    rerender({ callback: secondStatus });
+    act(() => {
+      captured.handlers?.onStatus?.("session-events:sess-1", true);
+    });
+    expect(secondStatus).toHaveBeenLastCalledWith(true);
+    expect(firstStatus).toHaveBeenCalledTimes(1);
   });
 });

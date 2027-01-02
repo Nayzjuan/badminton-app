@@ -66,6 +66,10 @@ export function useSessionNotices(sessionId: string): {
   }, [refresh]);
 
   const receive = useCallback((payload: SessionNoticeBroadcastPayload) => {
+    // A broadcast is newer than any load already in flight: invalidate that
+    // response so a stale snapshot cannot wipe a sent notice or resurrect a
+    // removed one.
+    seqRef.current += 1;
     setNotices((prev) => {
       if (payload.action === "removed") {
         return prev.filter((notice) => notice.id !== payload.id);
