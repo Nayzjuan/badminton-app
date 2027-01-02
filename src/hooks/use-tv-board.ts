@@ -12,6 +12,7 @@ import { trailingDebounce } from "@/lib/trailing-debounce";
 import { REALTIME_REFETCH_DEBOUNCE_MS } from "@/lib/constants";
 import type { TvMatch } from "@/app/actions/tv";
 import type { MatchStatus } from "@/types/database";
+import type { ActiveSessionNotice } from "@/lib/session-notice";
 
 // Typed constants — prevent silent breakage if MatchStatus values change.
 const IN_PROGRESS: MatchStatus = "in_progress";
@@ -56,22 +57,26 @@ const PENDING: MatchStatus = "pending";
  */
 export function useTvBoard(
   sessionId: string,
-  initialMatches: TvMatch[]
+  initialMatches: TvMatch[],
+  initialNotices: ActiveSessionNotice[] = []
 ): {
   inProgress: TvMatch[];
   onDeck: TvMatch[];
+  notices: ActiveSessionNotice[];
   lastUpdated: Date | null;
 } {
   const [matches, setMatches] = useState<TvMatch[]>(initialMatches);
+  const [notices, setNotices] = useState<ActiveSessionNotice[]>(initialNotices);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
   const refreshSeq = useRef(0);
 
   const refresh = useCallback(async () => {
     const mySeq = ++refreshSeq.current;
-    const { matches: fresh } = await getTvData(sessionId);
+    const { matches: fresh, notices: freshNotices = [] } = await getTvData(sessionId);
     if (mySeq !== refreshSeq.current) return;
     setMatches(fresh);
+    setNotices(freshNotices);
     setLastUpdated(new Date());
   }, [sessionId]);
 
@@ -106,5 +111,5 @@ export function useTvBoard(
   const inProgress = useMemo(() => matches.filter((m) => m.status === IN_PROGRESS), [matches]);
   const onDeck = useMemo(() => matches.filter((m) => m.status === PENDING), [matches]);
 
-  return { inProgress, onDeck, lastUpdated };
+  return { inProgress, onDeck, notices, lastUpdated };
 }

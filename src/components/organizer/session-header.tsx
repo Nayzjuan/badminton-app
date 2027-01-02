@@ -44,6 +44,7 @@ import {
 import { DraftCapPopover } from "./draft-cap-popover";
 import { DevTools } from "./dev-tools";
 import { OrganizerNoticeInbox } from "@/components/organizer/organizer-notice-inbox";
+import { SessionNoticeComposer } from "@/components/organizer/session-notice-composer";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { useClubSlug } from "@/hooks/use-club-slug";
 import { clubBase, clubOrganizer, clubTv } from "@/lib/club-paths";
@@ -287,6 +288,7 @@ export function OrganizerSessionHeader({
                 )}
               </div>
             )}
+            <SessionNoticeComposer sessionId={session.id} isClosed={isClosed} />
           </div>
         </div>
 

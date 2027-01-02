@@ -6917,3 +6917,34 @@ rolled-back transaction against prod, reading `match_players` back through real 
 | anon | false | false | false | false | NULL → deny |
 
 End-to-end `SELECT`: member 6 of 8 roster rows, organizer 8, anon 0. Rolled back clean.
+
+---
+
+## 2027-01-03 — Interactive features: PR-06 "I'm ready" shipped
+
+- F-07a: migration `20270103000000_queue_ready_at.sql` adds `queue_entries.ready_at` + `BEFORE UPDATE OF status, is_paused` trigger `clear_queue_ready_at` (clears unless the new row is on_deck and unpaused; covers start/requeue/kick/pause/close) and recreates `v_queue_full_with_wait_time` with `ready_at` trailing, `security_invoker` and SELECT grants. `setMyReady` (queue.ts) authenticates with auth.getUser then updates via service client bound to caller/session/on_deck/not paused; zero rows re-reads to say paused vs no longer on deck. `useQueue.setMyReady` owns optimistic `my_entry.ready_at` with double-tap guard and rollback; pending `MatchAlert` renders the full-width toggle "I'm ready" ↔ "Ready. Organizer can see it." (aria-pressed/disabled/busy, inline refusal alert) and state survives exit via the queue hook. Organizer derives ready ids from the existing queue prop: `SortableCard` shows N/4 ready and `TeamsGrid` a check per ready player, no new query/channel. Tests: queue-ready unit, use-queue Q-READY, match-alert-ready, on-deck-ready; real-DB integration queue-ready (create_match_with_players → start_match_on_court → complete_match_with_score → requeue_finished_players → next on_deck, pause/kick/close, sibling row untouched, view RLS). Migration applied to production 2027-01-03 (stamp 20270102182031); verified column, trigger and view security_invoker. PR-07+ remain.
+
+## 2027-01-03 — Interactive features: PR-05 Night Recap shipped
+
+- F-13: public printed results sheet at `/c/<slug>/recap/<sessionId>` (outside `(app)`/`(full)`, `noindex`, hidden sessions still open by link). Pure `night-recap.ts` (players, completed matches, total points, widest win, night best, up to 3 distinct non-milestone rare awards, milestones from stored award_data: first_to_100/century_club/the_veteran); server-only `loadNightRecap` (service client, closed session + club match, profiles `id, display_name` only, never reads club_milestones; null on refusal/error). `NightRecapView` + 1080×1350 card via `share-canvas.ts`; `SessionRecap` header gains Share night recap / Preview (cc-* buttons); player/award/milestone names link to `clubWrapped`; footer to public `/leaderboard/<sessionId>`. `clubRecap` added; PwaNavBar hides and Year Wrapped refresh gate excludes `/recap/`. No migration. PR-06+ remain.
+
+## 2027-01-03 — Interactive features: PR-04 Night's best + Compare shipped
+
+- C13 stale-wrap fix (own commit): `refreshLedgersAfterMatchCorrection` moved to server-only `src/lib/match-correction-refresh.ts`; `updateMatchDetails` unchanged; `resolveScoreCorrection` calls it only when the session is closed, logs failures, never undoes the saved score. Tests: `tests/integration/score-correction-wrapped.test.ts` (open correction = no ledger write; closed = ledgers + Wrapped recomputed).
+- F-09: pure `night-best.ts` + `wrapped-compare.ts`; public `wrapped-social.ts` actions `getNightBoard(sessionId, clubSlug?)` and `getWrappedComparison(sessionId, a, b)` (stored rows required, profiles only `id, display_name`); `WrappedCompare` inside the story before the share/Done footer: Night's best, in-place searchable Compare picker, name A | metric | name B table with weight+▲ better markers (not green/red), rank "3rd of 24", rarest-award last. No migration. PR-05+ remain.
+
+## 2027-01-02 — Interactive features: PR-03 Session Wrapped story shipped
+
+- F-10b: `buildSessionStory` + `WrappedStory` (chapters: night, numbers, awards, people, every match; empty awards/people/matches omitted). Fixed Prev/Next chapter bar with `aria-live` label; top 3 awards then "See all N awards" in place; all content in DOM at mount. `WrappedShell` now renders the story + existing share/Done footer; old `WrappedStatsCard` / `WrappedAwardsFeed` are no longer rendered (files remain). Chapter scroll is deferred one rAF so the last hop is not dropped. Manifest §3.7 updated; shipped PR-00–03 sections/rows deleted from the implementation plan. No migration. PR-04+ remain.
+
+## 2027-01-02 — Interactive features: PR-02 Session share card shipped
+
+- F-10a: `buildSessionShareCardModel` + `drawSessionShareCard` (1080×1350) + `shareOrDownloadFile`; `WrappedShell` footer = Share (native file share → download fallback) / Save image / Copy link; no image option at 0 games. Canonical link via `sessionWrappedSharePath` (club route in a club, root otherwise). `getWrappedData` returns `sessionName`, `sessionDate` (Asia/Manila from `created_at`), `clubName`. No migration. PR-03+ remain.
+
+## 2027-01-02 — Interactive features: PR-01 Matchup Card shipped
+
+- Plan: `docs/plans/INTERACTIVE_FEATURES_IMPLEMENTATION.md` (PR-00 to PR-15). It overrides the brief beside it. PR-00 merged (#139).
+- F-01 Matchup Card: `get_player_matchup` (service_role only) + `getMyMatchup` + `useMatchup` + a line under the roster in both `MatchAlert` layouts. Migration `20270102020000_get_player_matchup.sql`; prod stamp `20270102142710`. `MatchAlertPresence` keeps latest same-status props.
+- Career page (PR-12b): club players only. It cannot open to other players until the leaked `service_role` key below is revoked.
+- 🔴 OPEN, live today: `ensureClubMembershipById` reactivates a removed member with their OLD role, so a removed admin who opens a join link is an admin again. Fix is PR-12a; it can ship any time after PR-00.
+

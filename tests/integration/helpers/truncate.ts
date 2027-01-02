@@ -197,6 +197,7 @@ async function truncateViaDeletes(client: ReturnType<typeof serviceClient>): Pro
       throw new Error(`[truncate] engine_events wipe failed: ${error.message}`);
     }
   }
+  await wipe(client.from("session_notices").delete().neq("id", ZERO_UUID), "session_notices");
   await wipe(client.from("courts").delete().neq("id", ZERO_UUID), "courts");
   await wipe(client.from("session_organizers").delete().neq("id", ZERO_UUID), "session_organizers");
   await wipe(client.from("sessions").delete().neq("id", ZERO_UUID), "sessions");

@@ -12,6 +12,7 @@
 // ============================================================
 
 import { useEffect, useState } from "react";
+import { Megaphone } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { MatchTimer } from "@/components/ui/match-timer";
 import { VipTag } from "@/components/ui/vip-tag";
@@ -19,6 +20,7 @@ import type { TvMatch, TvSession } from "@/app/actions/tv";
 import { useTvBoard } from "@/hooks/use-tv-board";
 import { SKILL_META } from "@/lib/constants";
 import type { SkillLevel } from "@/types/database";
+import type { ActiveSessionNotice } from "@/lib/session-notice";
 
 // ─── Props ────────────────────────────────────────────────────
 
@@ -26,12 +28,17 @@ type TvBoardProps = {
   sessionId: string;
   session: TvSession;
   initialMatches: TvMatch[];
+  initialNotices?: ActiveSessionNotice[];
 };
 
 // ─── Root board ───────────────────────────────────────────────
 
-export function TvBoard({ sessionId, session, initialMatches }: TvBoardProps) {
-  const { inProgress, onDeck, lastUpdated } = useTvBoard(sessionId, initialMatches);
+export function TvBoard({ sessionId, session, initialMatches, initialNotices = [] }: TvBoardProps) {
+  const { inProgress, onDeck, notices, lastUpdated } = useTvBoard(
+    sessionId,
+    initialMatches,
+    initialNotices
+  );
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#FAFAF7] dark:bg-background">
@@ -98,6 +105,8 @@ export function TvBoard({ sessionId, session, initialMatches }: TvBoardProps) {
         </section>
       </div>
 
+      {notices[0] && <TvNoticeBand notice={notices[0]} />}
+
       {/* ── Footer ─────────────────────────────────────────── */}
       <footer
         className="shrink-0 border-t border-slate-200 dark:border-border
@@ -119,6 +128,23 @@ export function TvBoard({ sessionId, session, initialMatches }: TvBoardProps) {
         )}
       </footer>
     </div>
+  );
+}
+
+export function TvNoticeBand({ notice }: { notice: ActiveSessionNotice }) {
+  return (
+    <section
+      aria-label="Live notice"
+      data-testid="tv-notice-band"
+      className="shrink-0 border-t-2 border-amber-600 bg-amber-400 px-8 py-4 text-amber-950"
+    >
+      <div className="flex items-start gap-4">
+        <Megaphone className="mt-1 h-8 w-8 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 break-words text-2xl font-black leading-tight xl:text-3xl">
+          {notice.body}
+        </p>
+      </div>
+    </section>
   );
 }
 

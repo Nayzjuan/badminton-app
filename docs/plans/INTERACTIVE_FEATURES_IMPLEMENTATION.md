@@ -14,7 +14,6 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 | PR | Feature | Delivers | Migration | Size | Depends on |
 |---|---|---|---|---|---|
-| 08 | F-16 | Live notices | **yes** | M | — |
 | 09 | F-11a | Session Momentum lens + lens selector | no | S | — |
 | 10 | F-11b | Club scope: Duos and Rivals | **yes** | M | 09 |
 | 11 | F-11c | Monthly rank movement | no | S | 09 |
@@ -33,7 +32,7 @@ One PR at a time, in this order. Each starts from fresh `origin/main` and is mer
 
 PR-12a fixes a hole that exists today, so it can move up to any point after PR-00. Nothing depends on PR-12b: if its launch condition is not met, merge it at stage `self` and continue.
 
-**Stop points:** after PR-08 and PR-12b, check one real club night before continuing.
+**Stop points:** after PR-12b, check one real club night before continuing.
 
 ---
 
@@ -137,38 +136,6 @@ Design context comes from `PRODUCT.md` and `.impeccable.md`. Existing fonts and 
 - **Accessibility:** WCAG AA contrast, visible focus, real buttons. Use `aria-live="polite"` for notices and pick results, never for the ETA.
 
 **Visual check per UI PR:** 360×640, 390×844 and desktop; light and dark where the surface supports both; reduced motion; a 24-character name; and an organizer board at 1280 px. Attach screenshots to the PR.
-
----
-
-## 6. PR-08: live features
-
-### PR-08 — F-16 Live notices
-Branch `feat/session-notices`
-
-**Migration:** `session_notices`
-- `id`, `session_id` (cascade), `body` (trimmed length 1–280), `created_by` (**nullable, `ON DELETE SET NULL`**), `created_at`, `expires_at` (not null), `removed_at`.
-- Partial index on `(session_id, created_at DESC) WHERE removed_at IS NULL`.
-- RLS on, no client policies, service role only. Not added to the Realtime publication.
-
-**Tasks**
-1. `src/lib/session-notice.ts`: pure validation and active filter. Strip control characters and collapse line breaks.
-2. `src/app/actions/session-notices.ts`:
-   - `sendSessionNotice`: authenticate → `isSessionOrganizer(user.id, sessionId)` → require an active session → at most 3 active notices and 1 per 10 seconds → insert.
-   - `removeSessionNotice`: same gate; the update is bound to both the notice and the session.
-   - `getActiveSessionNotices`: requires `canReadSession`. Returns `id`, `body`, `createdAt`, `expiresAt` only.
-   - `isSessionActive` returns true on a read error, so use a strict check when sending.
-3. `broadcastSessionNotice` in `broadcast.ts`, sent inside `after()`, for both sent and removed.
-4. Add `onSessionNotice` to `OrganizerBroadcastHandlers` and pass it through `useOrganizerBroadcast` with the existing ref pattern. No new channel.
-5. `use-session-notices.ts`: load on mount, on visibility and on reconnect; merge broadcasts by id; drop expired ones with a timer. Players who cannot join the private channel still get them on load and refocus.
-6. TV: add notices to `getTvData`, then to `useTvBoard` and `TvBoard`.
-7. Surfaces: composer in the organizer header, `SessionNoticeBanner` above the player tabs, and one line inside `MatchAlert`, because the overlay hides the banner.
-
-**Design**
-- Composer: text field, duration (15 min / 1 hour / Until close) and "Send to everyone". Show the character count only in the last 40. Active notices sit beneath with Remove. "Until close" stores 12 hours; closing hides it earlier.
-- Player: full-width strip with the message as the headline and its age. Dismiss hides it on that device until reload. **No toast as well**: one message, one place.
-- TV: a bottom band, one notice at a time, sized to read across the hall. It must not cover a court.
-
-**Tests:** co-organizer allowed, player and anonymous refused; another session's notice cannot be removed; expiry, removal and close each hide it; broadcast before load does not duplicate; **PIN reconnect of the author succeeds**; existing broadcast events unaffected; no author id in the TV payload.
 
 ---
 
@@ -419,9 +386,9 @@ Opening pages to the public later is a new decision. It would need each player's
 | Risk | Where | Control |
 |---|---|---|
 | A new trigger blocks match completion | PR-13 | Exception block, forced-error test, off switch, ships with no UI |
-| Reconnect breaks on a new foreign key | PR-08, 13 | `SET NULL`, identity move, reconnect tests |
+| Reconnect breaks on a new foreign key | PR-13 | `SET NULL`, identity move, reconnect tests |
 | A draft lineup leaks | PR-01, 13, 14 | Published check; identical errors |
-| Overlay crowds out score entry | PR-01, 08 | 360×640 check; new content yields first |
+| Overlay crowds out score entry | PR-01 | 360×640 check; new content yields first |
 | Reconnect or merge drops a hide or removal flag | PR-12a | Identity trigger, true wins, reconnect and merge tests |
 | Career data reaches the wrong person | PR-12b | One database function checks and reads; refuses on error; hide setting; staged launch; off switch |
 | The leaked `service_role` key bypasses all access rules | All, already true today | Revoke it; blocks PR-12b stage `club` |

@@ -22,9 +22,16 @@ export default async function ClubTvPage({ params }: PageProps) {
   const club = await getClubBySlug(clubSlug);
   if (!club) notFound();
 
-  const { session, matches } = await getTvData(sessionId);
+  const { session, matches, notices } = await getTvData(sessionId);
   if (!session) notFound();
   if (session.club_id !== club.id) notFound(); // session belongs to another club
 
-  return <TvBoard sessionId={sessionId} session={session} initialMatches={matches} />;
+  return (
+    <TvBoard
+      sessionId={sessionId}
+      session={session}
+      initialMatches={matches}
+      initialNotices={notices}
+    />
+  );
 }

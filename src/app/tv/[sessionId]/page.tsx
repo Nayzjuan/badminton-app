@@ -17,7 +17,7 @@ interface PageProps {
 export default async function TvPage({ params }: PageProps) {
   const { sessionId } = await params;
 
-  const { session, matches } = await getTvData(sessionId);
+  const { session, matches, notices } = await getTvData(sessionId);
 
   if (!session) notFound();
 
@@ -26,6 +26,7 @@ export default async function TvPage({ params }: PageProps) {
       sessionId={sessionId}
       session={session}
       initialMatches={matches}
+      initialNotices={notices}
     />
   );
 }
